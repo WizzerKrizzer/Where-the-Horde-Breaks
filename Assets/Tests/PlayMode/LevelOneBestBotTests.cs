@@ -138,7 +138,8 @@ namespace TowerDefense.Tests
                 {
                     var line = $"BOT run {session.DevBestBotAttemptCount}: {(session.Won ? "WON" : "lost")} after {gameSeconds - runStart:F1} s, " +
                                $"kills {session.EnemiesKilled}, towers {towers.TowerCount}, " +
-                               $"Kill Essence {session.Profile.GetCurrency(CurrencyType.KillEssence)}, wall {(LevelWall.Active != null ? LevelWall.Active.CurrentHealth : -1f):F0}";
+                               $"Kill Essence {session.Profile.GetCurrency(CurrencyType.KillEssence)}, wall {(LevelWall.Active != null ? LevelWall.Active.CurrentHealth : -1f):F0}" +
+                               (string.IsNullOrEmpty(session.LastChallengeResult) ? "" : $", challenge {session.LastChallengeResult}");
                     Debug.Log(line);
                     log.AppendLine(line);
                     lastAttempt = session.DevBestBotAttemptCount;

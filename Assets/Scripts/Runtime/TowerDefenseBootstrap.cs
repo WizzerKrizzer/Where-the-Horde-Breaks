@@ -561,6 +561,12 @@ namespace TowerDefense.Runtime
             levelOneWave.roadHalfWidth = 2f;
             levelOneWave.hordeNavigationMode = HordeNavigationMode.Corridor;
             levelOneWave.entries = new[] { new WaveEntry { enemy = runner, count = 200 } };
+            // Level 1's hard challenge (user, 2026-11-19): 400 goblins coming twice as fast.
+            var levelOneDoubleWave = UnityEngine.Object.Instantiate(levelOneWave);
+            levelOneDoubleWave.id = "wave_01_double";
+            levelOneDoubleWave.totalEnemyCount = 400;
+            levelOneDoubleWave.continuousSpawnRate = 20f;
+            levelOneDoubleWave.entries = new[] { new WaveEntry { enemy = runner, count = 400 } };
 
             var level = ScriptableObject.CreateInstance<LevelDefinition>();
             level.id = "level_01";
@@ -593,6 +599,22 @@ namespace TowerDefense.Runtime
             level.bossClearReward = new CurrencyAmount(CurrencyType.BossCore, 1);
             level.challengeReward = new CurrencyAmount(CurrencyType.ChallengeToken, 1);
             level.recommendedTactics = "Goblins pile up where the road turns: put slingers there.";
+            // Level 1's challenges (user, 2026-11-19): open after its first win, picked before a run,
+            // each paid once in Challenge Sigils. Each gives a budget to spend on a fresh tree (user,
+            // 2026-11-19). Aimed at about 2, 4 and 7 tries. TEMPORARY rules, budgets and rewards.
+            level.challenges = new[]
+            {
+                new ChallengeRule { id = "small_outpost", difficulty = "Easy", displayName = "Small Outpost", description = "at most 3 towers",
+                    maxTowers = 3, reward = new CurrencyAmount(CurrencyType.ChallengeToken, 1),
+                    budget = new[] { new CurrencyAmount(CurrencyType.KillEssence, 135) } },
+                new ChallengeRule { id = "no_spear", difficulty = "Medium", displayName = "No Spear", description = "the spear is not thrown",
+                    disallowActiveWeapon = true, reward = new CurrencyAmount(CurrencyType.ChallengeToken, 2),
+                    budget = new[] { new CurrencyAmount(CurrencyType.KillEssence, 150), new CurrencyAmount(CurrencyType.ChallengeToken, 1) } },
+                // 400 goblins in the time of 200, and no wall: one goblin through loses (user, 2026-11-19).
+                new ChallengeRule { id = "double_horde", difficulty = "Hard", displayName = "Double Horde", description = "400 goblins, twice as fast, no wall",
+                    disableWall = true, wave = levelOneDoubleWave, reward = new CurrencyAmount(CurrencyType.ChallengeToken, 3),
+                    budget = new[] { new CurrencyAmount(CurrencyType.KillEssence, 185), new CurrencyAmount(CurrencyType.ChallengeToken, 2) } }
+            };
 
             var levelTwoWave = ScriptableObject.CreateInstance<WaveDefinition>();
             levelTwoWave.id = "wave_02_placeholder";
@@ -1099,10 +1121,11 @@ namespace TowerDefense.Runtime
                 // Spear upgrades (user, 2026-11-12), all prices and numbers TEMPORARY. The heavy spear and
                 // the volley are specials too (user, 2026-11-18), bought with Challenge Sigils like the
                 // precise strike, which has two upgrades of its own. They sit where the rock's upgrades were.
-                TreeNode("spear_heavy", "Heavy Spear", "The spear's blow shakes the ground: goblins within 0.7 m of its target take 40% of its damage. Each rank reaches 0.7 m further.", "heavyspear", new Vector2(115f, -118f), 3, CurrencyType.ChallengeToken, 2, 1.5f, "volley_core", true,
-                    TreeEffect(UpgradeEffectType.ActiveWeaponSplashRadiusFlat, 0.7f)),
-                TreeNode("spear_volley", "Volley", "One more spear flies with each click, at the goblins nearest it.", "volley", new Vector2(75f, 108f), 4, CurrencyType.ChallengeToken, 3, 1.5f, "volley_core", true,
-                    TreeEffect(UpgradeEffectType.ActiveWeaponExtraSpearsFlat, 1f)),
+                // Sigils only unlock them (user, 2026-11-19); their next ranks cost Kill Essence: 6, 8, 10.
+                LaterRanks(TreeNode("spear_heavy", "Heavy Spear", "The spear's blow shakes the ground: goblins within 0.7 m of its target take 40% of its damage. Each rank reaches 0.7 m further.", "heavyspear", new Vector2(115f, -118f), 3, CurrencyType.ChallengeToken, 2, 1.5f, "volley_core", true,
+                    TreeEffect(UpgradeEffectType.ActiveWeaponSplashRadiusFlat, 0.7f)), 6),
+                LaterRanks(TreeNode("spear_volley", "Volley", "One more spear flies with each click, at the goblins nearest it.", "volley", new Vector2(75f, 108f), 4, CurrencyType.ChallengeToken, 3, 1.5f, "volley_core", true,
+                    TreeEffect(UpgradeEffectType.ActiveWeaponExtraSpearsFlat, 1f)), 6),
                 TreeNode("spear_precise", "Precise Strike", "Special: each spear has a 15% chance to deal 3 times its damage.", "crit", new Vector2(-142f, 117f), 1, CurrencyType.ChallengeToken, 3, 1.2f, "volley_core", true,
                     TreeEffect(UpgradeEffectType.ActiveWeaponCritChancePercent, 15f)),
                 TreeNode("spear_precise_chance", "Keen Eye", "Precise Strike: 5% more chance.", "crit|plus", new Vector2(-195f, 233f), 5, CurrencyType.KillEssence, 6, 1.25f, "spear_precise", false,
@@ -1480,6 +1503,13 @@ namespace TowerDefense.Runtime
                 TreeNode("rock_shatter_damage", "Sharp Shards", "Shatter: each shard deals 10% more of the rock's damage.", "shatter|up", new Vector2(104f, -261f), 5, CurrencyType.KillEssence, 6, 1.25f, "rock_shatter", false,
                     TreeEffect(UpgradeEffectType.ActiveWeaponShatterDamagePercent, 10f)),
             };
+        }
+
+        private static SkillNodeDefinition LaterRanks(SkillNodeDefinition node, int killEssence)
+        {
+            node.laterRankCost = new CurrencyAmount(CurrencyType.KillEssence, killEssence);
+            node.laterRankGrowth = 1.25f;
+            return node;
         }
 
         private static SkillNodeDefinition RankCosts(SkillNodeDefinition node, params int[] costs)

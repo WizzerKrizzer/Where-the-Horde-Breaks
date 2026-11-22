@@ -49,6 +49,8 @@ namespace TowerDefense.UI
         private Text selectedTowerBody;
         private readonly Button[] selectedTowerTargetButtons = new Button[5];
         private Button startBattleButton;
+        private readonly List<Button> challengeButtons = new();
+        private Text challengeStatusText;
         private Slider devSpeedSlider;
         private Text devSpeedValueText;
         private float selectedTestSpeed = 1f;
@@ -190,6 +192,7 @@ namespace TowerDefense.UI
             CreateActiveWeaponSlot(parent);
             CreateSelectedTowerPanel(parent);
             CreateStartBattleButton(parent);
+            CreateChallengeButtons(parent);
             CreateResultPanel(parent);
             CreateDevAutoPurchasePanel(parent);
             CreateDevBestBotReportPanel(parent);
@@ -247,6 +250,7 @@ namespace TowerDefense.UI
             UpdateDevAutoPurchasePanel();
             UpdateDevBestBotReportPanel();
             UpdateStartBattleButton();
+            UpdateChallengeButtons();
             UpdateUpgradeShortcutButton();
             UpdateUpgradePanel();
             UpdateStatsPanel();
@@ -667,6 +671,8 @@ namespace TowerDefense.UI
 
             upgradeCurrencyText = CreateText("UpgradeCurrencies", upgradePanel.transform, Vector2.zero, TextAnchor.MiddleCenter, 13);
             ConfigureCenteredRect(upgradeCurrencyText.GetComponent<RectTransform>(), new Vector2(0f, -50f), new Vector2(680f, 24f), new Vector2(0.5f, 1f), new Vector2(0.5f, 0.5f));
+            // A challenge's rule goes in front of the balances and may run wider than the panel's middle.
+            upgradeCurrencyText.horizontalOverflow = HorizontalWrapMode.Overflow;
 
             var hint = CreateText("UpgradeHint", upgradePanel.transform, Vector2.zero, TextAnchor.MiddleCenter, 11);
             ConfigureCenteredRect(hint.GetComponent<RectTransform>(), new Vector2(0f, -72f), new Vector2(680f, 20f), new Vector2(0.5f, 1f), new Vector2(0.5f, 0.5f));
@@ -1554,6 +1560,56 @@ namespace TowerDefense.UI
             RegisterBlockingButton(startBattleButton);
             startBattleButton.onClick.AddListener(() => session.StartLevel());
             startBattleButton.gameObject.SetActive(false);
+        }
+
+        // Level challenges (user, 2026-11-19): a button each over START BATTLE once the level is won.
+        private void CreateChallengeButtons(Transform parent)
+        {
+            for (var i = 0; i < 3; i++)
+            {
+                var index = i;
+                var button = CreateAnchoredButton($"ChallengeButton{i}", parent, "", new Vector2(-180f, 92f + i * 30f), new Vector2(330f, 26f), new Vector2(1f, 0f), 11);
+                RegisterBlockingButton(button);
+                button.onClick.AddListener(() => session.SelectChallenge(index));
+                button.gameObject.SetActive(false);
+                challengeButtons.Add(button);
+            }
+
+            challengeStatusText = CreateText("ChallengeStatus", parent, Vector2.zero, TextAnchor.LowerRight, 13);
+            ConfigureCenteredRect(challengeStatusText.GetComponent<RectTransform>(), new Vector2(-180f, 92f + 3 * 30f + 46f), new Vector2(330f, 86f), new Vector2(1f, 0f), new Vector2(0.5f, 0.5f));
+        }
+
+        private void UpdateChallengeButtons()
+        {
+            if (challengeStatusText == null)
+            {
+                return;
+            }
+
+            var hidden = IsUpgradePanelOpen() || session.DevBestBotRunning;
+            var show = !hidden && session.IsPlanning && session.ChallengesUnlocked;
+            var challenges = session.Challenges;
+            for (var i = 0; i < challengeButtons.Count; i++)
+            {
+                var active = show && i < challenges.Length;
+                challengeButtons[i].gameObject.SetActive(active);
+                if (active)
+                {
+                    challengeButtons[i].GetComponentInChildren<Text>().text = session.DescribeChallenge(i);
+                    HighlightSpeedButton(challengeButtons[i], session.SelectedChallenge == i);
+                }
+            }
+
+            // The picked challenge's details while planning; its progress during and after the run.
+            var status = hidden ? string.Empty : session.ChallengeStatus;
+            if (!hidden && session.IsPlanning && session.SelectedChallenge >= 0)
+            {
+                var details = session.DescribeChallengeDetails(session.SelectedChallenge);
+                var block = session.ChallengeStartBlockReason;
+                status = string.IsNullOrEmpty(block) ? details : details + "\n" + block;
+            }
+            challengeStatusText.text = status;
+            challengeStatusText.gameObject.SetActive(!string.IsNullOrEmpty(status));
         }
 
         private void UpdateStartBattleButton()
@@ -2910,6 +2966,11 @@ namespace TowerDefense.UI
 
             var profile = session.Profile;
             upgradeCurrencyText.text = $"{FormatCurrencyBalance(profile, CurrencyType.KillEssence)}   {FormatCurrencyBalance(profile, CurrencyType.VictorySigil)}   {FormatCurrencyBalance(profile, CurrencyType.PerfectSigil)}   {FormatCurrencyBalance(profile, CurrencyType.ChallengeToken)}   {FormatCurrencyBalance(profile, CurrencyType.BossCore)}";
+            // In a challenge the tree is its budget's, and its rule is written over it (user, 2026-11-19).
+            if (session.InChallenge)
+            {
+                upgradeCurrencyText.text = session.ChallengeRuleLine + "   |   budget left: " + upgradeCurrencyText.text;
+            }
 
             UpdateUpgradeTreeVisibility();
 

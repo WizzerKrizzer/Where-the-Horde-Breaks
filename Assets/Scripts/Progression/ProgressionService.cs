@@ -37,10 +37,26 @@ namespace TowerDefense.Progression
             return GetMaxRank(node);
         }
 
+        // A challenge's fixed setup (user, 2026-11-19): nothing can be bought or refunded.
+        public bool ReadOnly { get; set; }
+
+        // A challenge's rule may forbid some upgrades (user, 2026-11-19: no 4th tower in Small Outpost).
+        public System.Func<SkillNodeDefinition, bool> IsNodeBlocked { get; set; }
+
         public bool CanPurchase(string nodeId)
         {
+            if (ReadOnly)
+            {
+                return false;
+            }
+
             var node = FindNode(nodeId);
             if (node == null || node.startsUnlocked || GetPurchasedRank(nodeId) >= GetMaxRank(node))
+            {
+                return false;
+            }
+
+            if (IsNodeBlocked != null && IsNodeBlocked(node))
             {
                 return false;
             }
@@ -77,6 +93,11 @@ namespace TowerDefense.Progression
 
         public bool CanRefundLatestRank(string nodeId)
         {
+            if (ReadOnly)
+            {
+                return false;
+            }
+
             var node = FindNode(nodeId);
             var currentRank = GetPurchasedRank(nodeId);
             if (node == null || node.startsUnlocked || currentRank <= 0)
@@ -138,6 +159,11 @@ namespace TowerDefense.Progression
 
         public void RefundAndResetPurchasedUpgrades()
         {
+            if (ReadOnly)
+            {
+                return;
+            }
+
             var purchaseCounts = profile.purchasedUpgradeIds.GroupBy(id => id);
             foreach (var purchaseCount in purchaseCounts)
             {
@@ -219,6 +245,13 @@ namespace TowerDefense.Progression
         private static CurrencyAmount[] ScaleCosts(SkillNodeDefinition node, int purchasedRank)
         {
             var scaled = ScaleCosts(node.costs, node.costGrowthMultiplier, purchasedRank);
+            // A special (user, 2026-11-19): Challenge Sigils only unlock it; its next ranks cost Kill Essence.
+            if (purchasedRank >= 1 && node.laterRankCost.amount > 0)
+            {
+                var growth = System.Math.Pow(System.Math.Max(1f, node.laterRankGrowth), purchasedRank - 1);
+                scaled = new[] { new CurrencyAmount(node.laterRankCost.currency, System.Math.Max(1, (int)System.Math.Ceiling(node.laterRankCost.amount * growth))) };
+            }
+
             if (scaled.Length > 0 && node.rankCosts != null && purchasedRank >= 0 &&
                 purchasedRank < node.rankCosts.Length && node.rankCosts[purchasedRank] > 0)
             {

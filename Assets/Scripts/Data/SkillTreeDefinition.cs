@@ -24,6 +24,9 @@ namespace TowerDefense.Data
         public CurrencyAmount[] costs;
         [Tooltip("Optional set price of the first cost for each rank (0 keeps the growth formula's price).")]
         public int[] rankCosts;
+        [Tooltip("Optional cost of the ranks after the first (a special: Sigils unlock it, Kill Essence upgrades it).")]
+        public CurrencyAmount laterRankCost;
+        [Min(1f)] public float laterRankGrowth = 1.25f;
         public UpgradeEffect[] effects;
         public bool isMajorUnlock;
         public bool startsUnlocked;

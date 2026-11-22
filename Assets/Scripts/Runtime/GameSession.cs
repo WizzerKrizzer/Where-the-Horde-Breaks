@@ -284,6 +284,7 @@ namespace TowerDefense.Runtime
             enemies?.StopWave();
             towers?.RemoveAll();
             level = nextLevel;
+            ClearChallengeSelection();
             profile.selectedLevelId = level.id;
             path = loadLevelMap != null ? loadLevelMap(level) : path;
             enemies?.SetLevelRoute(path);
@@ -345,6 +346,74 @@ namespace TowerDefense.Runtime
             {
                 activeWeapon.DevAutoActiveEnabled = true;
             }
+        }
+
+        // For the challenge tests (2026-11-19): spends a challenge's budget as the Smart bot would.
+        public int DevSpendBudgetSmartly()
+        {
+            if (!IsPlanning || !InChallenge)
+            {
+                return 0;
+            }
+
+            var bought = 0;
+            for (var guard = 0; guard < 300; guard++)
+            {
+                var node = PickSmartBotNode();
+                if (node == null || !progression.TryPurchase(node.id))
+                {
+                    break;
+                }
+
+                bought++;
+                towers.SetAvailableTowers(GetUnlockedTowers());
+                ApplyProgressionStats();
+            }
+
+            profileStore.Save(profile);
+            ResetToPlanning();
+            return bought;
+        }
+
+        public string DevPurchasedSummary()
+        {
+            var counts = new SortedDictionary<string, int>();
+            foreach (var id in profile.purchasedUpgradeIds)
+            {
+                counts.TryGetValue(id, out var count);
+                counts[id] = count + 1;
+            }
+
+            var parts = new List<string>();
+            foreach (var entry in counts)
+            {
+                parts.Add($"{entry.Key} {entry.Value}");
+            }
+
+            return string.Join(", ", parts) + $" | left: {profile.GetCurrency(CurrencyType.KillEssence)} KE, {profile.GetCurrency(CurrencyType.ChallengeToken)} Sigils";
+        }
+
+        // For the challenge tests (2026-11-19): builds every tower allowed where the Smart bot would.
+        public void DevPlaceSmartTowers()
+        {
+            if (!IsPlanning)
+            {
+                return;
+            }
+
+            towers.RemoveAll();
+            foreach (var definition in towers.AvailableTowers ?? Array.Empty<TowerDefinition>())
+            {
+                for (var count = towers.GetPerTypeLimit(definition); count > 0; count--)
+                {
+                    if (!TryPlaceSmartBotTower(definition))
+                    {
+                        break;
+                    }
+                }
+            }
+
+            SaveLayout();
         }
 
         public void ToggleDevBestBot()
@@ -849,6 +918,8 @@ namespace TowerDefense.Runtime
                 }
             }
 
+            // The bot plays with the player's own profile, never a challenge's.
+            ClearChallengeSelection();
             SaveLayout();
             enemies.StopWave();
             towers.RemoveAll();
@@ -1041,7 +1112,8 @@ namespace TowerDefense.Runtime
                 profile.AddCurrency(level.perfectClearReward.currency, level.perfectClearReward.amount);
             }
 
-            if (receivesChallenge && !progress.challengeClaimed)
+            // A level with challenges of its own pays them only when they are won.
+            if (receivesChallenge && !progress.challengeClaimed && Challenges.Length == 0)
             {
                 progress.challengeClaimed = true;
                 profile.AddCurrency(level.challengeReward.currency, level.challengeReward.amount);
@@ -2183,7 +2255,7 @@ namespace TowerDefense.Runtime
 
         public void StartLevel()
         {
-            if (!IsPlanning)
+            if (!IsPlanning || !string.IsNullOrEmpty(ChallengeStartBlockReason))
             {
                 return;
             }
@@ -2202,7 +2274,14 @@ namespace TowerDefense.Runtime
             activeWeapon.ResetRunStats();
             running = true;
             activeWeapon.CanFire = true;
-            enemies.BeginWave(level.wave, path, level.useDataHordePrototype);
+            challengeRunIndex = SelectedChallenge;
+            LastChallengeResult = string.Empty;
+            if (challengeRunIndex >= 0 && Challenges[challengeRunIndex].disallowActiveWeapon)
+            {
+                activeWeapon.CanFire = false;
+            }
+
+            enemies.BeginWave(RunWave, path, level.useDataHordePrototype);
             // The map's wall (if any, and bought) stands whole again and the horde can hit it.
             ConfigureLevelWall();
             LevelWall.Active?.BeginRun(enemies);
@@ -2226,7 +2305,7 @@ namespace TowerDefense.Runtime
             won = false;
             activeWeapon.CanFire = false;
             lastRunCurrencyDeltas.Clear();
-            enemies?.PrepareWave(level.wave, path, level.useDataHordePrototype);
+            enemies?.PrepareWave(RunWave, path, level.useDataHordePrototype);
             enemies.EnemyKilled += OnEnemyKilled;
             enemies.EnemyEscaped += OnEnemyEscaped;
         }
@@ -2304,7 +2383,11 @@ namespace TowerDefense.Runtime
             activeWeapon.CanFire = false;
             enemies.StopWave();
             var perfectClear = won && lives == maxLivesForRun && !devBestBotRunning;
-            rewards.ApplyLevelRewards(profile, level, won, perfectClear, rewardTestMultiplier);
+            if (!InChallenge)
+            {
+                rewards.ApplyLevelRewards(profile, level, won, perfectClear, rewardTestMultiplier);
+            }
+
             var progress = profile.GetOrCreateLevelProgress(level.id);
             if (won)
             {
@@ -2317,8 +2400,9 @@ namespace TowerDefense.Runtime
                 }
             }
 
+            ResolveChallengeRun(won);
             var levelEndEssenceBonus = Mathf.RoundToInt(progression.GetEffectTotal(UpgradeEffectType.LevelEndKillEssenceFlat));
-            if (levelEndEssenceBonus > 0)
+            if (levelEndEssenceBonus > 0 && !InChallenge)
             {
                 profile.AddCurrency(CurrencyType.KillEssence, levelEndEssenceBonus * rewardTestMultiplier);
             }
@@ -2529,6 +2613,7 @@ namespace TowerDefense.Runtime
 
         private void RestoreProfileAfterDevBestBot()
         {
+            ClearChallengeSelection();
             enemies.StopWave();
             towers.RemoveAll();
             profileStore = devBestBotOriginalProfileStore;
@@ -2576,6 +2661,12 @@ namespace TowerDefense.Runtime
 
         private void AwardKillEssenceForMass(float mass)
         {
+            // A challenge is played on its budget only (user, 2026-11-19).
+            if (InChallenge)
+            {
+                return;
+            }
+
             killRewardMassProgress += mass;
             var essenceReward = 0;
             // 1 Kill Essence for every 10 goblins killed (user, 2026-11-18; it was 2).
@@ -2614,7 +2705,7 @@ namespace TowerDefense.Runtime
         private List<EnemyDefinition> BuildRemainingEnemySequence()
         {
             var sequence = new List<EnemyDefinition>();
-            var wave = level != null ? level.wave : null;
+            var wave = level != null ? RunWave : null;
             if (wave?.entries == null)
             {
                 return sequence;
@@ -2646,7 +2737,7 @@ namespace TowerDefense.Runtime
 
         private float EstimateAutoResolveDamageBudget(int remainingEnemyCount)
         {
-            var wave = level != null ? level.wave : null;
+            var wave = level != null ? RunWave : null;
             var averageBurst = 1f;
             if (wave != null)
             {
@@ -2800,7 +2891,10 @@ namespace TowerDefense.Runtime
         {
             if (LevelWall.Active != null && progression != null)
             {
-                LevelWall.Active.Configure(progression.GetEffectTotal(UpgradeEffectType.UnlockWall) > 0f,
+                // A challenge may take the wall away for its run (user, 2026-11-19).
+                var challenge = SelectedChallenge;
+                var wallOff = challenge >= 0 && Challenges[challenge].disableWall;
+                LevelWall.Active.Configure(!wallOff && progression.GetEffectTotal(UpgradeEffectType.UnlockWall) > 0f,
                     progression.GetEffectTotal(UpgradeEffectType.WallHealthFlat));
             }
         }
@@ -3148,6 +3242,343 @@ namespace TowerDefense.Runtime
             Other
         }
 
+        // ---- Level challenges (user, 2026-11-19) ----
+        // After a level's first win its challenges open. The player picks one before a run; the rule
+        // holds for that run only and the upgrades stay. A won run that kept the rule pays its
+        // Challenge Sigils, once.
+
+        private int selectedChallenge = -1;
+        private int challengeRunIndex = -1;
+        // While a challenge is picked the session plays on its setup's own profile; these are the
+        // player's, put back when it is unpicked.
+        private PlayerProfile challengeHomeProfile;
+        private ProfileStore challengeHomeStore;
+        private ProgressionService challengeHomeProgression;
+
+        public bool InChallenge => challengeHomeProfile != null;
+        private PlayerProfile HomeProfile => challengeHomeProfile ?? profile;
+
+        public ChallengeRule[] Challenges => level?.challenges ?? Array.Empty<ChallengeRule>();
+        public bool ChallengesUnlocked => level != null && Challenges.Length > 0 && HomeProfile.clearedLevelIds.Contains(level.id);
+        public int SelectedChallenge => ChallengesUnlocked && selectedChallenge < Challenges.Length ? selectedChallenge : -1;
+        public string LastChallengeResult { get; private set; } = string.Empty;
+
+        public bool IsChallengeCompleted(int index)
+        {
+            return index >= 0 && index < Challenges.Length && HomeProfile.completedChallengeIds != null &&
+                   HomeProfile.completedChallengeIds.Contains(ChallengeKey(Challenges[index]));
+        }
+
+        public string DescribeChallenge(int index)
+        {
+            if (index < 0 || index >= Challenges.Length)
+            {
+                return string.Empty;
+            }
+
+            var rule = Challenges[index];
+            var reward = $"+{rule.reward.amount} Sigil{(rule.reward.amount == 1 ? "" : "s")}";
+            return $"{rule.difficulty?.ToUpperInvariant()}  {rule.displayName}: {rule.description}  " +
+                   (IsChallengeCompleted(index) ? "(done)" : $"({reward})");
+        }
+
+        // Clicking the picked challenge again plays the level without one.
+        public void SelectChallenge(int index)
+        {
+            if (!IsPlanning || !ChallengesUnlocked || index < 0 || index >= Challenges.Length)
+            {
+                return;
+            }
+
+            var next = selectedChallenge == index ? -1 : index;
+            SaveLayout();
+            ExitChallengeSetup();
+            selectedChallenge = next;
+            if (next >= 0)
+            {
+                EnterChallengeSetup(Challenges[next]);
+            }
+
+            ApplyChallengeLimits();
+            ResetToPlanning();
+        }
+
+        // The challenge's own profile: a fresh tree, its budget to spend on it, its own tower layout,
+        // all kept between visits in its own file. Its purchases are bought again from the budget
+        // each visit, so the budget never grows; nothing in it reaches the player's own profile.
+        private void EnterChallengeSetup(ChallengeRule rule)
+        {
+            challengeHomeProfile = profile;
+            challengeHomeStore = profileStore;
+            challengeHomeProgression = progression;
+            // "budget_": files from the fixed-setup version (2026-11-19) held that setup as a plan and
+            // would spend the whole budget on it.
+            profileStore = new ProfileStore($"challenge_budget_{level.id}_{rule.id}.json");
+            var setup = profileStore.LoadOrCreate();
+            var plan = new List<string>(setup.purchasedUpgradeIds ?? new List<string>());
+            setup.ClearCurrencies();
+            foreach (var amount in rule.budget ?? Array.Empty<CurrencyAmount>())
+            {
+                setup.AddCurrency(amount.currency, amount.amount);
+            }
+
+            setup.selectedLevelId = level.id;
+            setup.unlockedLevelIds = new List<string> { level.id };
+            setup.clearedLevelIds = new List<string> { level.id };
+            setup.purchasedUpgradeIds = new List<string>();
+            profile = setup;
+            progression = new ProgressionService(skillTree, profile);
+            progression.IsNodeBlocked = node => ChallengeForbids(rule, node);
+            foreach (var id in plan)
+            {
+                progression.TryPurchase(id);
+            }
+
+            profileStore.Save(profile);
+            towers.SetAvailableTowers(GetUnlockedTowers());
+            ApplyProgressionStats();
+        }
+
+        // The upgrades a challenge's rule makes useless cannot be bought in it: more towers than it
+        // allows, the spear when it is not thrown, the wall when there is none (user, 2026-11-19).
+        private bool ChallengeForbids(ChallengeRule rule, SkillNodeDefinition node)
+        {
+            foreach (var effect in node.effects ?? Array.Empty<UpgradeEffect>())
+            {
+                if (rule.maxTowers > 0 && effect.type == UpgradeEffectType.PerTypeTowerLimitFlat)
+                {
+                    var definition = GetTowerDefinition(effect.targetId);
+                    var limit = (definition != null ? definition.perTypeLimit : 0) +
+                                Mathf.RoundToInt(progression.GetEffectTotal(UpgradeEffectType.PerTypeTowerLimitFlat, effect.targetId));
+                    if (limit >= rule.maxTowers)
+                    {
+                        return true;
+                    }
+                }
+
+                if (rule.disallowActiveWeapon && effect.type.ToString().StartsWith("ActiveWeapon"))
+                {
+                    return true;
+                }
+
+                if (rule.disableWall && (effect.type == UpgradeEffectType.UnlockWall || effect.type == UpgradeEffectType.WallHealthFlat))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        // One line with the picked challenge's rule, for the tree and the run (user, 2026-11-19: the
+        // rules must be written out where they apply).
+        public string ChallengeRuleLine
+        {
+            get
+            {
+                var index = SelectedChallenge;
+                if (!InChallenge || index < 0)
+                {
+                    return string.Empty;
+                }
+
+                var rule = Challenges[index];
+                var rules = new List<string>();
+                if (rule.maxTowers > 0)
+                {
+                    rules.Add($"at most {rule.maxTowers} towers");
+                }
+
+                if (rule.disallowActiveWeapon)
+                {
+                    rules.Add("no spear (its upgrades are locked)");
+                }
+
+                if (rule.wave != null)
+                {
+                    rules.Add($"{rule.wave.totalEnemyCount} goblins, {rule.wave.continuousSpawnRate:0} a second");
+                }
+
+                if (rule.disableWall)
+                {
+                    rules.Add("no wall: one goblin through loses");
+                }
+
+                return $"CHALLENGE {rule.displayName.ToUpperInvariant()}: {string.Join(", ", rules)}";
+            }
+        }
+
+        private void ExitChallengeSetup()
+        {
+            if (!InChallenge)
+            {
+                return;
+            }
+
+            profile = challengeHomeProfile;
+            profileStore = challengeHomeStore;
+            progression = challengeHomeProgression;
+            challengeHomeProfile = null;
+            challengeHomeStore = null;
+            challengeHomeProgression = null;
+            towers.SetAvailableTowers(GetUnlockedTowers());
+            ApplyProgressionStats();
+        }
+
+        // What the challenge's info panel says: the rule, its setup (open the tree to see it) and reward.
+        public string DescribeChallengeDetails(int index)
+        {
+            if (index < 0 || index >= Challenges.Length)
+            {
+                return string.Empty;
+            }
+
+            var rule = Challenges[index];
+            var reward = $"{rule.reward.amount} Challenge Sigil{(rule.reward.amount == 1 ? "" : "s")}";
+            var budget = new List<string>();
+            foreach (var amount in rule.budget ?? Array.Empty<CurrencyAmount>())
+            {
+                budget.Add(amount.currency == CurrencyType.ChallengeToken
+                    ? $"{amount.amount} Challenge Sigil{(amount.amount == 1 ? "" : "s")}"
+                    : $"{amount.amount} Kill Essence");
+            }
+
+            return $"{rule.difficulty?.ToUpperInvariant()}: {rule.displayName}\n{(InChallenge && SelectedChallenge == index ? ChallengeRuleLine : rule.description)}\n" +
+                   $"Budget: {string.Join(", ", budget)}. Spend it in UPGRADES on a fresh tree; nothing is earned here.\n" +
+                   (IsChallengeCompleted(index) ? $"Reward: {reward} (already won)" : $"Reward: {reward}");
+        }
+
+        // The wave this run plays: the picked challenge's own, or the level's.
+        private WaveDefinition RunWave
+        {
+            get
+            {
+                var index = SelectedChallenge;
+                return index >= 0 && Challenges[index].wave != null ? Challenges[index].wave : level.wave;
+            }
+        }
+
+        // Why the picked challenge's run cannot start yet, or empty.
+        public string ChallengeStartBlockReason
+        {
+            get
+            {
+                var index = SelectedChallenge;
+                if (index < 0)
+                {
+                    return string.Empty;
+                }
+
+                var rule = Challenges[index];
+                if (rule.maxTowers > 0 && towers.TowerCount > rule.maxTowers)
+                {
+                    var extra = towers.TowerCount - rule.maxTowers;
+                    return $"{rule.displayName}: remove {extra} tower{(extra == 1 ? "" : "s")} (at most {rule.maxTowers})";
+                }
+
+                if (rule.requireWallUntouched && progression.GetEffectTotal(UpgradeEffectType.UnlockWall) <= 0f)
+                {
+                    return $"{rule.displayName}: build the Palisade first";
+                }
+
+                return string.Empty;
+            }
+        }
+
+        // The line over the challenge buttons: what is picked, or how the run's challenge goes.
+        public string ChallengeStatus
+        {
+            get
+            {
+                if (finished)
+                {
+                    return LastChallengeResult;
+                }
+
+                if (running)
+                {
+                    if (challengeRunIndex < 0)
+                    {
+                        return string.Empty;
+                    }
+
+                    var rule = Challenges[challengeRunIndex];
+                    return rule.requireWallUntouched && WallWasHit() ? $"{rule.displayName}: failed, the wall was hit" : ChallengeRuleLine;
+                }
+
+                var block = ChallengeStartBlockReason;
+                if (!string.IsNullOrEmpty(block))
+                {
+                    return block;
+                }
+
+                return SelectedChallenge >= 0 ? $"Challenge: {Challenges[SelectedChallenge].displayName}" : string.Empty;
+            }
+        }
+
+        private string ChallengeKey(ChallengeRule rule) => level.id + "/" + rule.id;
+
+        private static bool WallWasHit()
+        {
+            var wall = LevelWall.Active;
+            return wall == null || !wall.IsBuilt || wall.CurrentHealth < wall.MaximumHealth - 0.01f;
+        }
+
+        private void ApplyChallengeLimits()
+        {
+            var index = SelectedChallenge;
+            towers.MaxTotalTowers = index >= 0 ? Mathf.Max(0, Challenges[index].maxTowers) : 0;
+        }
+
+        private void ClearChallengeSelection()
+        {
+            ExitChallengeSetup();
+            selectedChallenge = -1;
+            challengeRunIndex = -1;
+            LastChallengeResult = string.Empty;
+            if (towers != null)
+            {
+                towers.MaxTotalTowers = 0;
+            }
+
+            ConfigureLevelWall();
+        }
+
+        private void ResolveChallengeRun(bool won)
+        {
+            if (challengeRunIndex < 0 || challengeRunIndex >= Challenges.Length)
+            {
+                LastChallengeResult = string.Empty;
+                return;
+            }
+
+            var rule = Challenges[challengeRunIndex];
+            if (!won)
+            {
+                LastChallengeResult = $"{rule.displayName}: lost";
+                return;
+            }
+
+            if (rule.requireWallUntouched && WallWasHit())
+            {
+                LastChallengeResult = $"{rule.displayName}: failed, the wall was hit";
+                return;
+            }
+
+            if (IsChallengeCompleted(challengeRunIndex))
+            {
+                LastChallengeResult = $"{rule.displayName}: won again (already paid)";
+                return;
+            }
+
+            var home = HomeProfile;
+            home.completedChallengeIds ??= new List<string>();
+            home.completedChallengeIds.Add(ChallengeKey(rule));
+            home.AddCurrency(rule.reward.currency, rule.reward.amount);
+            (challengeHomeStore ?? profileStore).Save(home);
+            LastChallengeResult = $"{rule.displayName}: COMPLETE, +{rule.reward.amount} Challenge Sigil{(rule.reward.amount == 1 ? "" : "s")}";
+        }
+
         // ---- The Smart bot (user, 2026-11-18) ----
 
         // Goblin health on level 1 runs from 8 to 14: the share of a goblin one hit of `damage` is
@@ -3190,8 +3621,19 @@ namespace TowerDefense.Runtime
             var towerRate = SmartTowerKillRate(towerCount, damage, interval);
             var spearRate = SmartSpearKillRate(activeWeapon.Damage, activeWeapon.CooldownSeconds);
             var value = 0f;
+            // A challenge's rules make some upgrades worth nothing (2026-11-19).
+            var rule = InChallenge && SelectedChallenge >= 0 ? Challenges[SelectedChallenge] : default;
             foreach (var effect in node.effects ?? Array.Empty<UpgradeEffect>())
             {
+                if (InChallenge &&
+                    (effect.type == UpgradeEffectType.LevelEndKillEssenceFlat ||
+                     (rule.maxTowers > 0 && effect.type == UpgradeEffectType.PerTypeTowerLimitFlat && towerCount >= rule.maxTowers) ||
+                     (rule.disallowActiveWeapon && effect.type.ToString().StartsWith("ActiveWeapon")) ||
+                     (rule.disableWall && (effect.type == UpgradeEffectType.WallHealthFlat || effect.type == UpgradeEffectType.UnlockWall))))
+                {
+                    continue;
+                }
+
                 switch (effect.type)
                 {
                     case UpgradeEffectType.PerTypeTowerLimitFlat when effect.targetId == "slingers" && unlocked:
@@ -3258,9 +3700,16 @@ namespace TowerDefense.Runtime
         private SkillNodeDefinition PickSmartBotNode()
         {
             var nodes = progression.GetNodes();
-            // The first tower, the wall, and then three Gatherers come first, saved up for.
+            // The first tower, the wall, and then three Gatherers come first, saved up for. In a
+            // challenge there is nothing to save up for and no income: no Gatherers.
+            var challengeRule = InChallenge && SelectedChallenge >= 0 ? Challenges[SelectedChallenge] : default;
             foreach (var id in new[] { "slingers_unlock", "wall_unlock" })
             {
+                if (id == "wall_unlock" && challengeRule.disableWall)
+                {
+                    continue;
+                }
+
                 var first = FindSmartNode(nodes, id);
                 if (SmartCanEverBuy(first))
                 {
@@ -3269,7 +3718,7 @@ namespace TowerDefense.Runtime
             }
 
             var gatherers = FindSmartNode(nodes, "essence_gatherers");
-            if (SmartCanEverBuy(gatherers) && progression.GetPurchasedRank(gatherers.id) < 3)
+            if (!InChallenge && SmartCanEverBuy(gatherers) && progression.GetPurchasedRank(gatherers.id) < 3)
             {
                 return progression.CanPurchase(gatherers.id) ? gatherers : null;
             }
@@ -3303,6 +3752,11 @@ namespace TowerDefense.Runtime
                     bestAffordableRatio = ratio;
                     bestAffordable = node;
                 }
+            }
+
+            if (InChallenge)
+            {
+                return bestAffordable;
             }
 
             // Saves up for the best one, unless something affordable now is nearly as good.

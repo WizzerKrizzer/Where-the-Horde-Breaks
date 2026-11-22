@@ -23,6 +23,9 @@ namespace TowerDefense.Runtime
         public IReadOnlyList<TowerActor> Towers => towers;
         public IReadOnlyList<TowerDefinition> AvailableTowers { get; private set; }
         public int TowerCount => towers.Count;
+        // A level challenge's cap on all towers (0: none). A saved layout still loads whole; the
+        // run will not start until it fits (user, 2026-11-19).
+        public int MaxTotalTowers { get; set; }
         public TowerActor SelectedTower => selectedTower;
 
         public void Initialize(EnemyManager enemyManager, PathRoute pathRoute, IReadOnlyList<TowerDefinition> towerDefinitions)
@@ -160,6 +163,11 @@ namespace TowerDefense.Runtime
             if (checkGround && LevelScenery.BlocksTower(route, position, BorderRadius(border, position)))
             {
                 return "Blocked by trees, rocks or water";
+            }
+
+            if (checkGround && MaxTotalTowers > 0 && towers.Count >= MaxTotalTowers)
+            {
+                return $"Challenge: at most {MaxTotalTowers} towers";
             }
 
             if (towers.Count(tower => tower.Definition == definition) >= GetPerTypeLimit(definition))

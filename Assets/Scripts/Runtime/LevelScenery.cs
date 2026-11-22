@@ -87,7 +87,9 @@ namespace TowerDefense.Runtime
                     var edge = Mathf.Min(p.x - area.xMin, area.xMax - p.x, p.z - area.yMin, area.yMax - p.z);
                     // Inside the map only a few trees near its edges; outside, a forest.
                     var chance = inside ? (edge < 3.5f ? 0.28f : 0.02f) : 0.8f;
-                    if (random.NextDouble() > chance || route.IsInsideCorridor(p, 2.4f) || NearRiver(river, p, 2.6f))
+                    // Inside the map no tree within 8 m of the road, where towers go (user, 2026-11-19:
+                    // they kept getting in the way). Outside it the forest comes up to the road.
+                    if (random.NextDouble() > chance || route.IsInsideCorridor(p, inside ? 8f : 2.4f) || NearRiver(river, p, 2.6f))
                     {
                         continue;
                     }

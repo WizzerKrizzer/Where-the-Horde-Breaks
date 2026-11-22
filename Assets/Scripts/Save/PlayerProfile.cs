@@ -13,6 +13,8 @@ namespace TowerDefense.Save
         public List<string> perfectClearedLevelIds = new();
         public List<string> encounteredEnemyIds = new();
         public List<string> purchasedUpgradeIds = new();
+        // Level challenges won, as "levelId/challengeId" (user, 2026-11-19); each pays once.
+        public List<string> completedChallengeIds = new();
         public List<LevelTowerLayout> towerLayouts = new();
         public List<LevelProgressRecord> levelProgress = new();
         public string selectedLevelId = "level_01";
@@ -44,6 +46,7 @@ namespace TowerDefense.Save
         {
             clearedLevelIds.Clear();
             perfectClearedLevelIds.Clear();
+            completedChallengeIds?.Clear();
             if (levelProgress != null)
             {
                 foreach (var record in levelProgress)
