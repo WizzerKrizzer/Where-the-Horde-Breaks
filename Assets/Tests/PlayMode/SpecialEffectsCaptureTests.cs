@@ -63,6 +63,62 @@ namespace TowerDefense.Tests
             yield return Record(world, camera, "slingers", 30 * 6);
         }
 
+        // User, 2026-11-23: every combination of the slingers' three specials, one clip each, under
+        // Logs/Captures/SpecialEffects/slingers_<combo>.
+        private static readonly string[] SlingerCombos =
+        {
+            "stun", "ricochet", "shrapnel", "stun_ricochet", "stun_shrapnel", "ricochet_shrapnel", "stun_ricochet_shrapnel"
+        };
+
+        [UnityTest, Explicit("Records each combination of the slingers' specials to Logs/Captures/SpecialEffects/slingers_<combo>.")]
+        public IEnumerator RecordSlingerSpecialCombo([ValueSource(nameof(SlingerCombos))] string combo)
+        {
+            RequireComputeShaders();
+            // The game starts itself behind the tests (TowerDefenseBootstrap) with the profile's
+            // level, whose rocks, wall and towers would stand on this test's road: hide it.
+            foreach (var root in UnityEngine.SceneManagement.SceneManager.GetActiveScene().GetRootGameObjects())
+            {
+                if (!root.name.ToLowerInvariant().Contains("test"))
+                {
+                    root.SetActive(false);
+                }
+            }
+
+            var world = CreateWorld(cleanup);
+            var slingers = FindTower("slingers");
+            var parts = new HashSet<string>(combo.Split('_'));
+            slingers.damage = 1f;
+            if (parts.Contains("stun"))
+            {
+                slingers.stunChance = 0.5f;
+                slingers.stunSeconds = 3f;
+            }
+
+            if (parts.Contains("ricochet"))
+            {
+                slingers.ricochetBounces = 2;
+                slingers.ricochetDamageFraction = 0.6f;
+            }
+
+            if (parts.Contains("shrapnel"))
+            {
+                slingers.shrapnelTargets = 3;
+                slingers.shrapnelDamageFraction = 0.4f;
+            }
+
+            world.Towers.SetAvailableTowers(new[] { slingers });
+            world.Towers.SetPerTypeLimitBonus("slingers", 1);
+            Assert.That(world.Towers.TryPlace(slingers, TowerSpot), Is.True);
+            var tower = world.Towers.Towers[0];
+            var wave = OnlyEnemy(world, "runner", 90, 400f);
+            world.Enemies.BeginWave(wave, world.Route, useDataHordePrototype: true);
+            yield return WaitUntil(() => tower.DamageDealt > 0f, 25f);
+            yield return new WaitForSeconds(1f);
+            var road = world.Route.GetNearestRoadPoint(TowerSpot, out _);
+            var camera = Scene(road + new Vector3(0f, 7.5f, -5.5f), road);
+            yield return Record(world, camera, $"slingers_{combo}", 30 * 6);
+        }
+
         [UnityTest, Explicit("Records the rock's specials to Logs/Captures/SpecialEffects/rock.")]
         public IEnumerator RecordRockSpecials()
         {

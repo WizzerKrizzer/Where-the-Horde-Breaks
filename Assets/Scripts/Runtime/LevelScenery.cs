@@ -128,6 +128,149 @@ namespace TowerDefense.Runtime
             return root;
         }
 
+        /// <summary>
+        /// Level 2, a stone gorge (Handoff 2026-11-22): cliffs of big boulders round the map, a few
+        /// boulders inside, a stream in the upper right, an abandoned hunting camp and mammoth
+        /// bones. Open ground stays along the long straight and by the gap, where a mammoth pen or
+        /// a cave would go, without forcing them there.
+        /// </summary>
+        public static LevelScenery CreateStoneGorge(Transform parent, PathRoute route, Rect area)
+        {
+            var root = new GameObject("LevelScenery").AddComponent<LevelScenery>();
+            root.route = route;
+            All.Add(root);
+            root.transform.SetParent(parent, false);
+            var random = new System.Random(20261122);
+
+            // The stream comes in at the top right and leaves at the right edge, far from the road.
+            var stream = new[]
+            {
+                new Vector3(area.xMax - 12f, 0f, area.yMax + 12f),
+                new Vector3(area.xMax - 11f, 0f, area.yMax - 2f),
+                new Vector3(area.xMax - 7f, 0f, area.yMax - 12f),
+                new Vector3(area.xMax - 1f, 0f, area.yMax - 19f),
+                new Vector3(area.xMax + 26f, 0f, area.yMax - 23f)
+            };
+            root.BuildRiver(stream, 2.2f, random);
+
+            // Cliffs: big boulders packed past the map's edges and along them, and up to the road
+            // outside the map, so the road runs between rock walls.
+            var outer = new Rect(area.xMin - 14f, area.yMin - 12f, area.width + 28f, area.height + 24f);
+            for (var x = outer.xMin; x < outer.xMax; x += 2.4f)
+            {
+                for (var z = outer.yMin; z < outer.yMax; z += 2.4f)
+                {
+                    var p = new Vector3(x + Jitter(random, 1f), 0f, z + Jitter(random, 1f));
+                    var inside = area.Contains(new Vector2(p.x, p.z));
+                    var edge = Mathf.Min(p.x - area.xMin, area.xMax - p.x, p.z - area.yMin, area.yMax - p.z);
+                    var chance = inside ? (edge < 3f ? 0.45f : 0f) : 0.85f;
+                    if (random.NextDouble() > chance || route.IsInsideCorridor(p, inside ? 6f : 2.2f) || NearRiver(stream, p, 2f))
+                    {
+                        continue;
+                    }
+
+                    root.Rock(p, 1.6f + (float)random.NextDouble() * 1.6f, random, inside);
+                }
+            }
+
+            // Rock walls on both sides of the gap, so it reads as a narrow passage.
+            for (var x = 2.6f; x <= 7.4f; x += 1.6f)
+            {
+                root.Rock(new Vector3(x, 0f, -12f + 1.9f + Jitter(random, 0.15f)), 1.3f, random, true);
+                root.Rock(new Vector3(x, 0f, -12f - 1.9f + Jitter(random, 0.15f)), 1.3f, random, true);
+            }
+
+            // A few boulders and stones on open ground.
+            for (var i = 0; i < 30; i++)
+            {
+                var p = new Vector3(Mathf.Lerp(area.xMin, area.xMax, (float)random.NextDouble()), 0f,
+                    Mathf.Lerp(area.yMin, area.yMax, (float)random.NextDouble()));
+                var big = i < 6;
+                if (route.IsInsideCorridor(p, big ? 5f : 1.4f) || NearRiver(stream, p, 1.6f))
+                {
+                    continue;
+                }
+
+                root.Rock(p, big ? 1.2f + (float)random.NextDouble() * 0.8f : 0.3f + (float)random.NextDouble() * 0.4f, random, true);
+            }
+
+            root.HuntingCamp(new Vector3(17f, 0f, 2f), random);
+            root.MammothBones(new Vector3(22f, 0f, -10f), random);
+
+            // Dry tufts here and there; towers may stand on them.
+            for (var i = 0; i < 35; i++)
+            {
+                var p = new Vector3(Mathf.Lerp(area.xMin, area.xMax, (float)random.NextDouble()), 0f,
+                    Mathf.Lerp(area.yMin, area.yMax, (float)random.NextDouble()));
+                if (route.IsInsideCorridor(p, 0.9f) || NearRiver(stream, p, 1f))
+                {
+                    continue;
+                }
+
+                root.Bush(p, 0.35f + (float)random.NextDouble() * 0.35f, random);
+            }
+
+            return root;
+        }
+
+        // Three hide tents round a cold fire ring.
+        private void HuntingCamp(Vector3 center, System.Random random)
+        {
+            var camp = new GameObject("HuntingCamp").transform;
+            camp.SetParent(transform, false);
+            camp.position = center;
+            var hide = new Color(0.52f, 0.42f, 0.31f);
+            for (var i = 0; i < 3; i++)
+            {
+                var angle = i * Mathf.PI * 2f / 3f + 0.4f;
+                var tent = new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * 2.4f;
+                Mesh(camp, Cone, hide * (0.9f + (float)random.NextDouble() * 0.15f), tent, new Vector3(2f, 2.2f, 2f));
+                Part(camp, PrimitiveType.Cylinder, new Color(0.3f, 0.24f, 0.18f), tent + Vector3.up * 2.3f, new Vector3(0.08f, 0.35f, 0.08f));
+            }
+
+            for (var i = 0; i < 8; i++)
+            {
+                var angle = i * Mathf.PI * 2f / 8f;
+                Mesh(camp, RockMesh, PlaceholderPalette.Grey(0.42f), new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * 0.7f, Vector3.one * 0.3f);
+            }
+
+            Part(camp, PrimitiveType.Cylinder, new Color(0.16f, 0.15f, 0.14f), new Vector3(0f, 0.01f, 0f), new Vector3(1.1f, 0.01f, 1.1f));
+            Blocked.Add(new Vector3(center.x, center.z, 4f));
+        }
+
+        // A fallen mammoth: a skull, two tusks and a row of ribs.
+        private void MammothBones(Vector3 center, System.Random random)
+        {
+            var bones = new GameObject("MammothBones").transform;
+            bones.SetParent(transform, false);
+            bones.position = center;
+            bones.rotation = Quaternion.Euler(0f, (float)random.NextDouble() * 360f, 0f);
+            var bone = new Color(0.82f, 0.78f, 0.68f);
+            Mesh(bones, RockMesh, bone, new Vector3(-2.2f, 0f, 0f), new Vector3(1.3f, 0.9f, 1.1f));
+            for (var side = -1; side <= 1; side += 2)
+            {
+                var tusk = new GameObject("Tusk").transform;
+                tusk.SetParent(bones, false);
+                tusk.localPosition = new Vector3(-3f, 0.3f, side * 0.45f);
+                tusk.localRotation = Quaternion.Euler(side * 20f, 0f, 70f);
+                Part(tusk, PrimitiveType.Capsule, bone, Vector3.zero, new Vector3(0.22f, 1.1f, 0.22f));
+            }
+
+            for (var i = 0; i < 6; i++)
+            {
+                for (var side = -1; side <= 1; side += 2)
+                {
+                    var rib = new GameObject("Rib").transform;
+                    rib.SetParent(bones, false);
+                    rib.localPosition = new Vector3(-1f + i * 0.55f, 0.45f, side * 0.55f);
+                    rib.localRotation = Quaternion.Euler(side * -35f, 0f, 0f);
+                    Part(rib, PrimitiveType.Capsule, bone, Vector3.zero, new Vector3(0.12f, 0.6f, 0.12f));
+                }
+            }
+
+            Blocked.Add(new Vector3(center.x, center.z, 2.8f));
+        }
+
         private void BuildRiver(Vector3[] points, float width, System.Random random)
         {
             var water = BootstrapMaterials.Get(new Color(0.24f, 0.29f, 0.33f));

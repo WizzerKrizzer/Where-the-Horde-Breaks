@@ -359,6 +359,11 @@ namespace TowerDefense.Runtime
         // 100 m the far level's vertices took most of the frame). 20 (was 48): beyond about 56 m.
         private const float TinyGoblinLodMaxHeightPixels = 20f;
         private const float LodReferenceScreenPixels = 1080f;
+        // Small hordes (levels 1 to about 4, 2026-11-22: 200 to 400 enemies) always draw the full
+        // model, from any height: the player asked for good-looking enemies while there are few of
+        // them. The cheaper levels come back for the big hordes (about 1000 and more).
+        private const int FullModelOnlyMaxAgents = 600;
+        private bool FullModelOnly => capacity <= FullModelOnlyMaxAgents;
         // For side-by-side clips only: draw without the tiny level (GoblinShowcaseCaptureTests, HORDE_NO_TINY).
         internal static bool TinyLevelOffForTests;
         private const float GoblinOutlineMetres = 0.022f;
@@ -466,8 +471,20 @@ namespace TowerDefense.Runtime
         private readonly Mesh corpseTinyMesh;
         private readonly MaterialPropertyBlock corpseFarProperties = new();
         private readonly MaterialPropertyBlock corpseTinyProperties = new();
+        // Fresh bodies near the camera keep the full model, then crossfade to the low one (user,
+        // 2026-11-23; HordeSimulation.compute CORPSE_NEAR_HOLD): their list follows the tiny one.
+        private readonly GraphicsBuffer corpseNearArgs;
+        private readonly Mesh corpseNearMesh;
+        private readonly MaterialPropertyBlock corpseNearProperties = new();
+        // The brutes' ring culled the same way: far list then near list.
+        private readonly GraphicsBuffer bruteCorpseVisible;
+        private readonly GraphicsBuffer bruteCorpseNearArgs;
+        private readonly Mesh bruteCorpseNearMesh;
+        private readonly MaterialPropertyBlock bruteCorpseFarProperties = new();
+        private readonly MaterialPropertyBlock bruteCorpseNearProperties = new();
         private readonly int clearCorpseVisibilityKernel;
         private readonly int cullCorpsesKernel;
+        private readonly int cullBruteCorpsesKernel;
         private readonly Material corpseMaterial;
         private readonly Material bruteCorpseMaterial;
         private readonly Mesh bruteCorpseMesh;
@@ -542,6 +559,10 @@ namespace TowerDefense.Runtime
         private readonly TargetQuery[] targetQueryUpload = new TargetQuery[MaxTargetQueries];
         private readonly TargetQueryKey[] inFlightTargetKeys = new TargetQueryKey[MaxTargetQueries];
         private readonly Dictionary<int, float> queuedDamage = new();
+        // Where each queued blow came from (x, z), so a kill falls away from it.
+        private readonly Dictionary<int, Vector2> queuedDamageFrom = new();
+        // HordeSimulation.compute NO_HIT_SOURCE: a blow from nowhere in particular.
+        private static readonly Vector2 NoHitSource = new(1e9f, 1e9f);
         private readonly Dictionary<int, StatusCommand> queuedStatus = new();
         private readonly DamageCommand[] damageUpload;
         private readonly StatusCommand[] statusUpload;
@@ -680,11 +701,26 @@ namespace TowerDefense.Runtime
         /// <summary>CombatFlags bit of a body drawn with the brute model (HordeSimulation.compute
         /// CullVisible and RecordCorpse).</summary>
         internal const uint BruteBodyFlag = 16u;
+        /// <summary>CombatFlags bits 16-23: a brute's splash damage in tenths (0 = 40% of the blow).</summary>
+        internal const int SplashDamageShift = 16;
+
+        internal static uint SplashDamageBits(EnemyDefinition definition)
+        {
+            if (definition == null || definition.splashDamage <= 0f)
+            {
+                return 0u;
+            }
+
+            return (uint)Mathf.Clamp(Mathf.RoundToInt(definition.splashDamage * 10f), 1, 255) << SplashDamageShift;
+        }
         /// <summary>The brutes' own corpse ring: few of them die, and their corpses use their model.</summary>
         public const int BruteCorpseCapacity = 256;
 
+        /// <summary>How many times longer a brute's fall takes than a goblin's (0.3 to 0.85 s; user 2026-11-23: faster, with weight). TEMPORARY.</summary>
+        internal const float BruteFallSlow = 1.3f;
+
         /// <summary>Values per corpse slot; must match CORPSE_STRIDE in HordeSimulation.compute.</summary>
-        public const int CorpseStride = 12;
+        public const int CorpseStride = 14;
 
         /// <summary>At most this many stunned goblins show stars; must match MAX_STUN_STARS.</summary>
         public const int MaxStunStars = 64;
@@ -871,6 +907,7 @@ namespace TowerDefense.Runtime
             cullVisibleKernel = compute.FindKernel("CullVisible");
             clearCorpseVisibilityKernel = compute.FindKernel("ClearCorpseVisibility");
             cullCorpsesKernel = compute.FindKernel("CullCorpses");
+            cullBruteCorpsesKernel = compute.FindKernel("CullBruteCorpses");
             finalizeActiveKernel = compute.FindKernel("FinalizeActiveDispatch");
             applyDynamicTargetCommandsKernel = compute.FindKernel("ApplyDynamicTargetCommands");
             clearDynamicTargetGridKernel = compute.FindKernel("ClearDynamicTargetGrid");
@@ -987,8 +1024,12 @@ namespace TowerDefense.Runtime
                     corpseMaterial.SetFloat("_OutlineFullAt", OutlineFullAt);
                     corpseMaterial.SetFloat("_GoblinHeight", goblin.Near.Mesh.bounds.max.y);
                     SetCorpseMesh(corpseMesh, 0f, 1f);
+                    // Goblins too fall over from their feet in the step they died in (user, 2026-11-23).
+                    corpseMaterial.SetFloat("_FallTurning", 1f);
+                    corpseMaterial.SetFloat("_FallProbe", TopVertex(corpseMesh));
+                    corpseMaterial.SetFloat("_StrideMetres", goblin.StrideMetres);
                     corpseTinyMesh = goblin.Tiny.Mesh;
-                    corpseVisible = new GraphicsBuffer(GraphicsBuffer.Target.Structured, CorpseCapacity * 2, sizeof(uint));
+                    corpseVisible = new GraphicsBuffer(GraphicsBuffer.Target.Structured, CorpseCapacity * 3, sizeof(uint));
                     corpseTinyArgs = new GraphicsBuffer(GraphicsBuffer.Target.IndirectArguments | GraphicsBuffer.Target.Raw, 5, sizeof(uint));
                     corpseTinyArgs.SetData(new[]
                     {
@@ -1005,6 +1046,19 @@ namespace TowerDefense.Runtime
                     corpseTinyProperties.SetFloat("_CorpseCulled", 1f);
                     corpseTinyProperties.SetTexture("_PoseTex", goblin.Tiny.Poses);
                     corpseTinyProperties.SetFloat("_OutlineWidth", 0f);
+                    corpseTinyProperties.SetFloat("_CorpseFade", 0f);
+                    corpseTinyProperties.SetFloat("_FallProbe", TopVertex(corpseTinyMesh));
+                    corpseFarProperties.SetFloat("_CorpseFade", 2f);
+                    corpseNearMesh = goblin.Near.Mesh;
+                    corpseNearArgs = NewCorpseArgs(corpseNearMesh);
+                    corpseNearProperties.SetBuffer("_CorpseVisible", corpseVisible);
+                    corpseNearProperties.SetInt("_CorpseVisibleOffset", CorpseCapacity * 2);
+                    corpseNearProperties.SetFloat("_CorpseCulled", 1f);
+                    corpseNearProperties.SetFloat("_CorpseFade", 1f);
+                    corpseNearProperties.SetTexture("_PoseTex", goblin.Near.Poses);
+                    corpseNearProperties.SetFloat("_FallProbe", TopVertex(corpseNearMesh));
+                    // Bound even without the brute model, for the kernel that clears the lists.
+                    bruteCorpseVisible = new GraphicsBuffer(GraphicsBuffer.Target.Structured, BruteCorpseCapacity * 2, sizeof(uint));
                 }
 
                 if (hasBruteModel)
@@ -1023,12 +1077,28 @@ namespace TowerDefense.Runtime
                     var bounds = bruteCorpseMesh.bounds;
                     bruteCorpseMaterial.SetFloat("_BodyHeight", Mathf.Max(0.01f, bounds.max.y));
                     bruteCorpseMaterial.SetFloat("_BodyRadius", Mathf.Max(0.01f, Mathf.Max(bounds.extents.x, bounds.extents.z)));
-                    bruteCorpseArgs = new GraphicsBuffer(GraphicsBuffer.Target.IndirectArguments, 5, sizeof(uint));
-                    bruteCorpseArgs.SetData(new[]
-                    {
-                        bruteCorpseMesh.GetIndexCount(0), (uint)BruteCorpseCapacity, bruteCorpseMesh.GetIndexStart(0),
-                        (uint)bruteCorpseMesh.GetBaseVertex(0), 0u
-                    });
+                    // It falls by turning over from its feet, more slowly than a goblin (user,
+                    // 2026-11-23: it flattened at once). Its top vertex tells the shader where the head lies.
+                    bruteCorpseMaterial.SetFloat("_FallTurning", 1f);
+                    bruteCorpseMaterial.SetFloat("_FallProbe", TopVertex(bruteCorpseMesh));
+                    bruteCorpseMaterial.SetFloat("_FallSlow", BruteFallSlow);
+                    bruteCorpseMaterial.SetFloat("_StrideMetres", brute.StrideMetres);
+                    bruteCorpseMaterial.SetFloat("_ModelBaseScale", BruteBaseScale);
+                    // Culled like the goblins' (CullBruteCorpses): the GPU writes the instance counts.
+                    bruteCorpseArgs = NewCorpseArgs(bruteCorpseMesh);
+                    bruteCorpseFarProperties.SetBuffer("_CorpseVisible", bruteCorpseVisible);
+                    bruteCorpseFarProperties.SetInt("_CorpseVisibleOffset", 0);
+                    bruteCorpseFarProperties.SetFloat("_CorpseCulled", 1f);
+                    bruteCorpseFarProperties.SetFloat("_CorpseFade", 2f);
+                    bruteCorpseNearMesh = brute.Near.Mesh;
+                    bruteCorpseNearArgs = NewCorpseArgs(bruteCorpseNearMesh);
+                    bruteCorpseNearProperties.SetBuffer("_CorpseVisible", bruteCorpseVisible);
+                    bruteCorpseNearProperties.SetInt("_CorpseVisibleOffset", BruteCorpseCapacity);
+                    bruteCorpseNearProperties.SetFloat("_CorpseCulled", 1f);
+                    bruteCorpseNearProperties.SetFloat("_CorpseFade", 1f);
+                    bruteCorpseNearProperties.SetTexture("_PoseTex", brute.Near.Poses);
+                    bruteCorpseNearProperties.SetFloat("_FallProbe", TopVertex(bruteCorpseNearMesh));
+                    bruteCorpseNearProperties.SetFloat("_BodyHeight", Mathf.Max(0.01f, bruteCorpseNearMesh.bounds.max.y));
                 }
             }
             dustArgs = new GraphicsBuffer(GraphicsBuffer.Target.IndirectArguments | GraphicsBuffer.Target.Raw, 5, sizeof(uint));
@@ -1197,6 +1267,19 @@ namespace TowerDefense.Runtime
                 compute.SetBuffer(cullCorpsesKernel, "_CorpseTinyDrawArgs", corpseTinyArgs);
                 compute.SetBuffer(cullCorpsesKernel, "_CorpseVisible", corpseVisible);
                 compute.SetBuffer(cullCorpsesKernel, "_Aux", auxiliary);
+                compute.SetBuffer(cullCorpsesKernel, "_CorpseNearDrawArgs", corpseNearArgs);
+                compute.SetInt("_CorpseNearEnabled", 1);
+                // The brutes' lists; without the brute model the goblins' near arguments stand in
+                // (CullBruteCorpses then does nothing, and the clear only zeroes counts).
+                var bruteFar = bruteCorpseArgs ?? corpseNearArgs;
+                var bruteNear = bruteCorpseNearArgs ?? corpseNearArgs;
+                compute.SetBuffer(clearCorpseVisibilityKernel, "_CorpseNearDrawArgs", corpseNearArgs);
+                compute.SetBuffer(clearCorpseVisibilityKernel, "_BruteCorpseDrawArgs", bruteFar);
+                compute.SetBuffer(clearCorpseVisibilityKernel, "_BruteCorpseNearDrawArgs", bruteNear);
+                compute.SetBuffer(cullBruteCorpsesKernel, "_Aux", auxiliary);
+                compute.SetBuffer(cullBruteCorpsesKernel, "_BruteCorpseVisible", bruteCorpseVisible);
+                compute.SetBuffer(cullBruteCorpsesKernel, "_BruteCorpseDrawArgs", bruteFar);
+                compute.SetBuffer(cullBruteCorpsesKernel, "_BruteCorpseNearDrawArgs", bruteNear);
             }
             compute.SetBuffer(finalizeActiveKernel, "_DustDrawArgs", dustArgs);
             compute.SetBuffer(finalizeActiveKernel, "_Aux", auxiliary);
@@ -1297,7 +1380,7 @@ namespace TowerDefense.Runtime
             // The tiny level only when every model drawn has one (or brutes would vanish).
             compute.SetFloat("_TinyLodMaxHeightPixels",
                 !TinyLevelOffForTests && tinyRenderMesh != null && (!hasBruteModel || variantTinyRenderMesh != null)
-                    ? TinyGoblinLodMaxHeightPixels : 0f);
+                    && !FullModelOnly ? TinyGoblinLodMaxHeightPixels : 0f);
             // 1: brutes (BruteBodyFlag) go to the second pair of lists, drawn with their own model.
             compute.SetInt("_GoblinVariantCulling", hasBruteModel ? 1 : 0);
             compute.SetInt("_VisibleListCapacity", capacity);
@@ -1504,7 +1587,8 @@ namespace TowerDefense.Runtime
                 CombatFlags = (definition != null && definition.drainsAllies ? 2u : 0u) |
                               (definition != null && definition.cannotBePushed ? 4u : 0u) |
                               (definition != null && definition.passesBlockers ? 8u : 0u) |
-                              (definition != null && definition.hordeBody == HordeBody.Brute ? BruteBodyFlag : 0u),
+                              (definition != null && definition.hordeBody == HordeBody.Brute ? BruteBodyFlag : 0u) |
+                              SplashDamageBits(definition),
                 DefinitionIndex = (uint)index
             };
         }
@@ -2196,7 +2280,7 @@ namespace TowerDefense.Runtime
             return true;
         }
 
-        public void QueueDamage(int index, float damage)
+        public void QueueDamage(int index, float damage, Vector3? from = null)
         {
             if (disposed || index < 0 || index >= capacity || damage <= 0f)
             {
@@ -2204,6 +2288,10 @@ namespace TowerDefense.Runtime
             }
 
             queuedDamage[index] = queuedDamage.TryGetValue(index, out var existing) ? existing + damage : damage;
+            if (from.HasValue)
+            {
+                queuedDamageFrom[index] = new Vector2(from.Value.x, from.Value.z);
+            }
         }
 
         public void QueueStatus(int index, float slowMultiplier, float slowDuration, float burnDamagePerSecond, float burnDuration, int maxBurnStacks)
@@ -2354,6 +2442,7 @@ namespace TowerDefense.Runtime
             {
                 compute.Dispatch(clearCorpseVisibilityKernel, 1, 1, 1);
                 compute.Dispatch(cullCorpsesKernel, DivideRoundUp(CorpseCapacity, ThreadGroupSize), 1, 1);
+                compute.Dispatch(cullBruteCorpsesKernel, DivideRoundUp(BruteCorpseCapacity, ThreadGroupSize), 1, 1);
             }
         }
 
@@ -2419,12 +2508,16 @@ namespace TowerDefense.Runtime
                 {
                     Graphics.DrawMeshInstancedIndirect(corpseTinyMesh, 0, corpseMaterial, drawBounds, corpseTinyArgs, 0,
                         corpseTinyProperties, ShadowCastingMode.Off, false, layer);
+                    Graphics.DrawMeshInstancedIndirect(corpseNearMesh, 0, corpseMaterial, drawBounds, corpseNearArgs, 0,
+                        corpseNearProperties, ShadowCastingMode.Off, false, layer);
                 }
                 if (bruteCorpseMaterial != null)
                 {
                     bruteCorpseMaterial.SetFloat("_CorpseClock", corpseClock - (1f - presentationAlpha) * lastSimulationDelta);
-                    Graphics.DrawMeshInstancedIndirect(bruteCorpseMesh, 0, bruteCorpseMaterial, drawBounds, bruteCorpseArgs, 0, null,
-                        ShadowCastingMode.Off, false, layer);
+                    Graphics.DrawMeshInstancedIndirect(bruteCorpseMesh, 0, bruteCorpseMaterial, drawBounds, bruteCorpseArgs, 0,
+                        bruteCorpseFarProperties, ShadowCastingMode.Off, false, layer);
+                    Graphics.DrawMeshInstancedIndirect(bruteCorpseNearMesh, 0, bruteCorpseMaterial, drawBounds, bruteCorpseNearArgs, 0,
+                        bruteCorpseNearProperties, ShadowCastingMode.Off, false, layer);
                 }
                 if (dustMaterial != null)
                 {
@@ -2581,6 +2674,30 @@ namespace TowerDefense.Runtime
         }
 
         /// <summary>
+        /// A corpse draw's arguments for `mesh`, its instance count left to the GPU.
+        private static GraphicsBuffer NewCorpseArgs(Mesh mesh)
+        {
+            var args = new GraphicsBuffer(GraphicsBuffer.Target.IndirectArguments | GraphicsBuffer.Target.Raw, 5, sizeof(uint));
+            args.SetData(new[] { mesh.GetIndexCount(0), 0u, mesh.GetIndexStart(0), (uint)mesh.GetBaseVertex(0), 0u });
+            return args;
+        }
+
+        // The highest vertex of a mesh (the brute's head, for its fall).
+        private static int TopVertex(Mesh mesh)
+        {
+            var vertices = mesh.vertices;
+            var top = 0;
+            for (var v = 1; v < vertices.Length; v++)
+            {
+                if (vertices[v].y > vertices[top].y)
+                {
+                    top = v;
+                }
+            }
+
+            return top;
+        }
+
         /// The shape a dead goblin is drawn with. Today it is the placeholder body, tipped over
         /// and squashed. When the real goblin model arrives, pass its mesh (or a ready-made
         /// lying pose of it) here: <paramref name="lieAngle"/> is how far the shader tips a
@@ -2711,6 +2828,9 @@ namespace TowerDefense.Runtime
             corpseArgs?.Dispose();
             corpseVisible?.Dispose();
             corpseTinyArgs?.Dispose();
+            corpseNearArgs?.Dispose();
+            bruteCorpseVisible?.Dispose();
+            bruteCorpseNearArgs?.Dispose();
             dustArgs?.Dispose();
             if (dustMaterial != null) UnityEngine.Object.Destroy(dustMaterial);
             if (dustMesh != null) UnityEngine.Object.Destroy(dustMesh);
@@ -2810,10 +2930,16 @@ namespace TowerDefense.Runtime
             var count = 0;
             foreach (var pair in queuedDamage)
             {
-                damageUpload[count++] = new DamageCommand { Index = (uint)pair.Key, Damage = pair.Value };
+                damageUpload[count++] = new DamageCommand
+                {
+                    Index = (uint)pair.Key,
+                    Damage = pair.Value,
+                    Padding = queuedDamageFrom.TryGetValue(pair.Key, out var from) ? from : NoHitSource
+                };
             }
 
             queuedDamage.Clear();
+            queuedDamageFrom.Clear();
             damageCommands.SetData(damageUpload, 0, 0, count);
             compute.SetInt("_DamageCommandCount", count);
             compute.SetBuffer(damageKernel, "_StatesRead", readStates);
@@ -3123,7 +3249,7 @@ namespace TowerDefense.Runtime
             compute.SetVector("_LodProjection", new Vector4(cameraPosition.y,
                 camera.orthographic ? LodReferenceScreenPixels / (2f * camera.orthographicSize) :
                     LodReferenceScreenPixels / (2f * Mathf.Tan(camera.fieldOfView * Mathf.Deg2Rad * 0.5f)),
-                camera.orthographic ? 1f : 0f, SimplifiedGoblinLodMaxHeightPixels));
+                camera.orthographic ? 1f : 0f, FullModelOnly ? 0f : SimplifiedGoblinLodMaxHeightPixels));
             compute.SetMatrix("_ViewProjection", projection * camera.worldToCameraMatrix);
         }
 

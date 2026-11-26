@@ -31,6 +31,9 @@ namespace TowerDefense.Simulation
         private readonly float[] corridorDirectionDistanceSq;
         private readonly byte[] clearance;
         private readonly Vector3 primaryStart;
+        // Where the horde comes in: the primary route's start, and the start of any other route
+        // that begins somewhere else (level 2, 2026-11-22: two entrances that merge).
+        private readonly Vector3[] entrances;
         private readonly Vector3 startForward;
         private readonly Vector3 exitForward;
         private readonly float startHalfWidth;
@@ -39,6 +42,7 @@ namespace TowerDefense.Simulation
         private readonly ExitSource[] exitSources;
 
         public Vector3 Exit { get; }
+        public int EntranceCount => entrances.Length;
         public float CellSize => cellSize;
         public Vector3 Origin => origin;
         public int Width => width;
@@ -81,6 +85,7 @@ namespace TowerDefense.Simulation
                         GetMaximumHalfWidth(secondaryWaypointHalfWidths, roadHalfWidth),
                         GetMaximumHalfWidth(tertiaryWaypointHalfWidths, roadHalfWidth))));
             primaryStart = primaryRoute[0];
+            entrances = BuildEntrances(primaryRoute, secondaryRoute, tertiaryRoute);
             startForward = FlatDirection(primaryRoute[0], primaryRoute[1]);
             startHalfWidth = GetWaypointHalfWidth(primaryWaypointHalfWidths, 0, roadHalfWidth);
             preferCorridorDirections = HasCompleteWidthProfile(primaryRoute, primaryWaypointHalfWidths);
@@ -195,6 +200,7 @@ namespace TowerDefense.Simulation
             cellSize = Mathf.Max(0.25f, definition.CellSize);
             corridorHalfWidth = Mathf.Max(cellSize, definition.GateHalfWidth);
             primaryStart = definition.Entrance;
+            entrances = new[] { definition.Entrance };
             startForward = FlatDirection(definition.Entrance, definition.Exit);
             exitForward = startForward;
             startHalfWidth = Mathf.Max(cellSize, definition.GateHalfWidth);
@@ -524,18 +530,38 @@ namespace TowerDefense.Simulation
             return current;
         }
 
-        public Vector3 GetSpawnPoint(float lateral01)
+        public Vector3 GetSpawnPoint(float lateral01, int entrance = 0)
         {
-            var start = FindNearestWalkable(primaryStart: true);
+            var start = entrance > 0 && entrance < entrances.Length
+                ? FindNearestWalkable(entrances[entrance])
+                : FindNearestWalkable(primaryStart: true);
             var forward = GetDirection(start);
             var side = Vector3.Cross(Vector3.up, forward).normalized;
             var candidate = start + side * lateral01;
             return IsWalkable(candidate) ? candidate : start;
         }
 
+        private static Vector3[] BuildEntrances(params IReadOnlyList<Vector3>[] routes)
+        {
+            var result = new List<Vector3> { routes[0][0] };
+            for (var i = 1; i < routes.Length; i++)
+            {
+                if (routes[i] != null && routes[i].Count > 1 && (routes[i][0] - routes[0][0]).sqrMagnitude > 4f)
+                {
+                    result.Add(routes[i][0]);
+                }
+            }
+
+            return result.ToArray();
+        }
+
         private Vector3 FindNearestWalkable(bool primaryStart)
         {
-            var target = primaryStart ? this.primaryStart : Exit;
+            return FindNearestWalkable(primaryStart ? this.primaryStart : Exit);
+        }
+
+        private Vector3 FindNearestWalkable(Vector3 target)
+        {
             if (TryWorldToCell(target, out var targetX, out var targetY) && IsWalkableCell(targetX, targetY))
             {
                 return CellCenter(targetX, targetY);

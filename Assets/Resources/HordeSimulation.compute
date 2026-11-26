@@ -12,6 +12,7 @@
 #pragma kernel CullVisible
 #pragma kernel ClearCorpseVisibility
 #pragma kernel CullCorpses
+#pragma kernel CullBruteCorpses
 #pragma kernel FinalizeActiveDispatch
 #pragma kernel ApplyDynamicTargetCommands
 #pragma kernel ClearDynamicTargetGrid
@@ -331,7 +332,7 @@ RWStructuredBuffer<float2> _Impulses;
 // One shared auxiliary buffer keeps kernels within the 8-UAV limit:
 //   [0]                       corpse ring cursor
 //   [1 + 2i], [2 + 2i]        fixed-point knockback exchanged by contact pairs (agent i)
-//   [_CorpseBase + 12s ..]    corpse slot s (CORPSE_STRIDE values, see RecordCorpse)
+//   [_CorpseBase + 14s ..]    corpse slot s (CORPSE_STRIDE values, see RecordCorpse)
 // The corpse ring is presentation only and never takes part in the XPBD contact solve.
 RWStructuredBuffer<int> _Aux;
 uint _CorpseCapacity;
@@ -357,7 +358,7 @@ uint _BruteCorpseCapacity;
 // The simulation clock (seconds) that corpse birth times are measured on; HordeCorpse.shader
 // gets the same clock and plays each body's fall from it.
 float _CorpseClock;
-#define CORPSE_STRIDE 12u
+#define CORPSE_STRIDE 14u
 // After the corpses, three counters of stunned bodies (HordeStatusMark.shader caps its stars when
 // many are stunned at once). Each step counts into _StunCountSlot and clears the slot after it,
 // so the slot before it always holds a whole step's count while it is drawn.
@@ -373,6 +374,16 @@ uint _StunCountSlot;
 RWByteAddressBuffer _CorpseDrawArgs;
 // How quickly a corpse sliding on the ground stops (the landing skid of a live body).
 #define CORPSE_GROUND_DRAG 5.4
+// How much of its walking speed a body killed on the ground slides on (0.3 m for a brute). TEMPORARY.
+#define CORPSE_WALK_CARRY 0.8
+// The killing blow from a direction (user, 2026-11-23: shot from in front it is pushed back and
+// falls back; from the side, sideways; from behind, forwards): this push, m/s (about 0.35 m), and
+// only a quarter of its walk carried on. TEMPORARY.
+#define CORPSE_HIT_PUSH 1.9
+#define CORPSE_HIT_WALK_CARRY 0.25
+#define NO_HIT_DIRECTION 1000.0
+// DamageCommand.padding.x at or above this: the blow came from nowhere in particular.
+#define NO_HIT_SOURCE 1e8
 #define CORPSE_MAX_GROUND_SPEED 6.0
 // A thrown body is faster than a thrown live goblin may be: the long throws at a blast's edge.
 #define CORPSE_MAX_AIR_SPEED 7.5
@@ -384,6 +395,21 @@ RWByteAddressBuffer _DustDrawArgs;
 RWStructuredBuffer<uint> _CorpseVisible;
 RWByteAddressBuffer _CorpseTinyDrawArgs;
 uint _CorpseCulling;
+// A fresh body near the camera keeps the full model (user, 2026-11-23: it lost its detail the
+// moment it died): CORPSE_NEAR_HOLD seconds whole, then over CORPSE_NEAR_FADE seconds the full
+// model dithers out as the low one dithers in (HordeCorpse.shader). The near list sits after the
+// far and tiny ones; a far entry with CORPSE_CROSSFADE_BIT set is the low half of a crossfade.
+#define CORPSE_NEAR_HOLD 5.0
+#define CORPSE_NEAR_FADE 10.0
+#define CORPSE_CROSSFADE_BIT 0x80000000u
+// Gone from sight after this long (HordeCorpse.shader CORPSE_LIE_SECONDS + CORPSE_SINK_SECONDS).
+#define CORPSE_GONE_SECONDS 24.0
+RWByteAddressBuffer _CorpseNearDrawArgs;
+uint _CorpseNearEnabled;
+// The brutes' corpse ring, culled the same way: far list, then near list (each _BruteCorpseCapacity).
+RWStructuredBuffer<uint> _BruteCorpseVisible;
+RWByteAddressBuffer _BruteCorpseDrawArgs;
+RWByteAddressBuffer _BruteCorpseNearDrawArgs;
 StructuredBuffer<float4> _FlowVectors;
 StructuredBuffer<float4> _FlowData;
 RWStructuredBuffer<uint> _CellCounts;
@@ -827,11 +853,18 @@ float2 CorpseMove(float2 current, float2 desired)
 //   6 flight seconds   7 start height   8 upward speed   9 horizontal speed
 //   10 fall direction (radians)   11 uint: definition index | death mark << 16
 //      (death mark: 1 burned, 2 poisoned), so a future per-kind or charred look can read it.
-void RecordCorpse(AgentState state, float2 toss, float lift)
+//   12 walked distance (its walk cycle at death: the fall starts from the step it was in).
+//   13 the way the killing blow pushed it (radians), or NO_HIT_DIRECTION: it falls away from it.
+void RecordCorpse(AgentState state, float2 toss, float lift, float2 hitDirection)
 {
     if (_CorpseCapacity == 0u) return;
-    float2 velocity = state.knockbackVelocity + toss;
+    bool hit = dot(hitDirection, hitDirection) > 0.0001;
+    if (hit) hitDirection *= rsqrt(max(0.0001, dot(hitDirection, hitDirection)));
     bool airborne = IsAirborne(state);
+    // It dies in its stride (user, 2026-11-23: like a rag doll): on the ground it carries part of
+    // its walk on, a short slide as it falls.
+    float2 velocity = state.knockbackVelocity + toss +
+        (airborne ? 0.0 : state.velocity * (hit ? CORPSE_HIT_WALK_CARRY : CORPSE_WALK_CARRY));
     float height = airborne ? max(0.0, state.airHeight) : 0.0;
     float rise = (airborne ? state.airSpeed : 0.0) + max(0.0, lift);
     float flight = height > 0.0 || rise > 0.0
@@ -871,8 +904,17 @@ void RecordCorpse(AgentState state, float2 toss, float lift)
     _Aux[offset + 7u] = asint(height);
     _Aux[offset + 8u] = asint(rise);
     _Aux[offset + 9u] = asint(speed);
-    _Aux[offset + 10u] = asint(atan2(direction.y, direction.x));
+    // A body that falls where it stood keeps the way it faced (HordeCorpse.shader turns it over
+    // from its feet); a thrown one goes the way it flies.
+    float2 heading = flight <= 0.3 && dot(state.facing, state.facing) > 0.0001
+        ? state.facing
+        : direction;
+    _Aux[offset + 10u] = asint(atan2(heading.y, heading.x));
     _Aux[offset + 11u] = (int)((state.definitionIndex & 0xFFFFu) | (mark << 16));
+    _Aux[offset + 12u] = asint(state.animationDistance);
+    // (Never atan2 of zero: with no blow the compiler would fold it and warn.)
+    float2 hitWay = hit ? hitDirection : float2(1.0, 0.0);
+    _Aux[offset + 13u] = asint(hit ? atan2(hitWay.y, hitWay.x) : NO_HIT_DIRECTION);
 }
 
 // A body a blast kills: the shove the blast gave it alive is mostly replaced by its death throw
@@ -881,13 +923,14 @@ void RecordCorpse(AgentState state, float2 toss, float lift)
 // The brute's swing is long enough to reach past the one it hits (user, 2026-11-16): up to
 // BRUTE_SPLASH_TARGETS more of our units standing behind the struck one, along the blow, take a
 // share of it. Only units (kind 1), never a barricade. TEMPORARY numbers: within 1.6 m behind,
-// 0.9 m to either side, for 40% of the blow.
+// 0.9 m to either side, for 40% of the blow, or the enemy's own splash damage when it has one
+// (combatFlags bits 16-23, in tenths: level 2's brute, 4 per unit).
 #define BRUTE_SPLASH_TARGETS 2u
 #define BRUTE_SPLASH_REACH 1.6
 #define BRUTE_SPLASH_WIDTH 0.9
 #define BRUTE_SPLASH_SHARE 0.4
 
-void BruteSplash(uint attacker, uint struck, float2 towardStruck, uint damageUnits)
+void BruteSplash(uint attacker, uint struck, float2 towardStruck, uint damageUnits, uint combatFlags)
 {
     float towardLength = length(towardStruck);
     if (towardLength < 0.0001) return;
@@ -931,7 +974,10 @@ void BruteSplash(uint attacker, uint struck, float2 towardStruck, uint damageUni
         }
     }
 
-    uint splashUnits = max(1u, (uint)round((float)damageUnits * BRUTE_SPLASH_SHARE));
+    uint ownSplashTenths = (combatFlags >> 16u) & 255u;
+    uint splashUnits = ownSplashTenths > 0u
+        ? ownSplashTenths * 1024u / 10u
+        : max(1u, (uint)round((float)damageUnits * BRUTE_SPLASH_SHARE));
     [unroll]
     for (uint hit = 0u; hit < BRUTE_SPLASH_TARGETS; hit++)
     {
@@ -942,13 +988,18 @@ void BruteSplash(uint attacker, uint struck, float2 towardStruck, uint damageUni
     }
 }
 
+void RecordCorpse(AgentState state, float2 toss, float lift)
+{
+    RecordCorpse(state, toss, lift, float2(0.0, 0.0));
+}
+
 void RecordBlastCorpse(AgentState state, float2 toss, float lift, float keep)
 {
     state.knockbackVelocity *= keep;
     // The death throw alone sets how it rises, so the upward shove the same blast gave it alive
     // does not send it straight up on top (user, 2026-11-14).
     state.airSpeed = min(state.airSpeed, 0.0);
-    RecordCorpse(state, toss, lift);
+    RecordCorpse(state, toss, lift, toss);
 }
 
 // The throw a blast gives the bodies it kills (user, 2026-11-14): away from where it landed, so a
@@ -1265,7 +1316,10 @@ void ApplyDamageCommands(uint3 id : SV_DispatchThreadID)
     {
         state.health = 0.0;
         state.status = 3;
-        RecordCorpse(state, float2(0.0, 0.0), 0.0);
+        // Pushed away from where the blow came from (DamageCommand.padding: its source).
+        float2 away = command.padding.x < NO_HIT_SOURCE ? state.position - command.padding : float2(0.0, 0.0);
+        away = dot(away, away) > 0.0001 ? normalize(away) : float2(0.0, 0.0);
+        RecordCorpse(state, away * CORPSE_HIT_PUSH, 0.0, away);
         EmitEvent(command.index, 1u, appliedDamage);
         _StatesWrite[command.index] = state;
     }
@@ -1792,8 +1846,11 @@ void ApplyProjectile(uint3 id : SV_DispatchThreadID)
                     if (state.health <= 0.0)
                     {
                         state.status = 3u;
-                        // A spear knocks its kill back along its flight with a small hop.
-                        RecordCorpse(state, float2(0.0, 0.0), command.knockback > 0.0 ? 1.6 : 0.0);
+                        // A spear knocks its kill back along its flight with a small hop; a shot
+                        // without knockback still pushes it on and it falls away from the shot.
+                        float2 shotWay = command.mode == 0u ? command.end - command.start : state.position - command.end;
+                        RecordCorpse(state, command.knockback > 0.0 || dot(shotWay, shotWay) < 0.0001 ? float2(0.0, 0.0) : normalize(shotWay) * CORPSE_HIT_PUSH,
+                            command.knockback > 0.0 ? 1.6 : 0.0, shotWay);
                         EmitEvent(agentIndex, 1u, appliedDamage);
                     }
                     else
@@ -2176,6 +2233,9 @@ void ClearCorpseVisibility(uint3 id : SV_DispatchThreadID)
 {
     _CorpseDrawArgs.Store(4, 0u);
     _CorpseTinyDrawArgs.Store(4, 0u);
+    _CorpseNearDrawArgs.Store(4, 0u);
+    _BruteCorpseDrawArgs.Store(4, 0u);
+    _BruteCorpseNearDrawArgs.Store(4, 0u);
 }
 
 bool CorpseOnScreen(float2 position)
@@ -2184,6 +2244,25 @@ bool CorpseOnScreen(float2 position)
     // Generous: a body lies about its length from its spot, and a thrown one is up in the air.
     float margin = max(1.5, clip.w * 0.12);
     return clip.w > 0.0 && abs(clip.x) <= clip.w + margin && abs(clip.y) <= clip.w + margin;
+}
+
+// Which models a corpse is drawn with: bit 0 tiny, bit 1 the full (near) model, bit 2 the low
+// model too (always, unless it is a fresh near body not yet fading). The same measure as the
+// living (CullVisible).
+uint CorpseLod(uint offset)
+{
+    float2 rest = float2(asfloat(_Aux[offset + 2u]), asfloat(_Aux[offset + 3u]));
+    float scale = asfloat(_Aux[offset + 4u]);
+    float cameraDistance = distance(rest, _LodCameraPosition);
+    float viewingDistance = sqrt(cameraDistance * cameraDistance + _LodProjection.x * _LodProjection.x);
+    float projectedHeight = 2.4 * scale * _LodProjection.y /
+        (_LodProjection.z > 0.5 ? 1.0 : max(0.1, viewingDistance));
+    bool tiny = _CullingEnabled != 0 && _TinyLodMaxHeightPixels > 0.0 && projectedHeight < _TinyLodMaxHeightPixels;
+    float age = _CorpseClock - asfloat(_Aux[offset + 5u]);
+    bool nearModel = _CorpseNearEnabled != 0u && !tiny && age < CORPSE_NEAR_HOLD + CORPSE_NEAR_FADE &&
+        projectedHeight >= _LodProjection.w;
+    bool lowModel = !nearModel || age > CORPSE_NEAR_HOLD;
+    return (tiny ? 1u : 0u) | (nearModel ? 2u : 0u) | (lowModel ? 4u : 0u);
 }
 
 [numthreads(64, 1, 1)]
@@ -2209,20 +2288,17 @@ void CullCorpses(uint3 id : SV_DispatchThreadID)
         return;
     }
 
-    // The tiny model by the same measure as the living (CullVisible).
-    bool tiny = false;
-    if (_CullingEnabled != 0 && _TinyLodMaxHeightPixels > 0.0)
+    if (_CorpseClock - asfloat(_Aux[offset + 5u]) > CORPSE_GONE_SECONDS) return;
+    uint lod = CorpseLod(offset);
+    uint visibleIndex;
+    if (lod & 2u)
     {
-        float scale = asfloat(_Aux[offset + 4u]);
-        float cameraDistance = distance(rest, _LodCameraPosition);
-        float viewingDistance = sqrt(cameraDistance * cameraDistance + _LodProjection.x * _LodProjection.x);
-        float projectedHeight = 2.4 * scale * _LodProjection.y /
-            (_LodProjection.z > 0.5 ? 1.0 : max(0.1, viewingDistance));
-        tiny = projectedHeight < _TinyLodMaxHeightPixels;
+        _CorpseNearDrawArgs.InterlockedAdd(4, 1u, visibleIndex);
+        _CorpseVisible[_CorpseCapacity * 2u + visibleIndex] = slot;
     }
 
-    uint visibleIndex;
-    if (tiny)
+    if ((lod & 4u) == 0u) return;
+    if (lod & 1u)
     {
         _CorpseTinyDrawArgs.InterlockedAdd(4, 1u, visibleIndex);
         _CorpseVisible[_CorpseCapacity + visibleIndex] = slot;
@@ -2230,8 +2306,38 @@ void CullCorpses(uint3 id : SV_DispatchThreadID)
     else
     {
         _CorpseDrawArgs.InterlockedAdd(4, 1u, visibleIndex);
-        _CorpseVisible[visibleIndex] = slot;
+        _CorpseVisible[visibleIndex] = slot | ((lod & 2u) != 0u ? CORPSE_CROSSFADE_BIT : 0u);
     }
+}
+
+[numthreads(64, 1, 1)]
+void CullBruteCorpses(uint3 id : SV_DispatchThreadID)
+{
+    uint slot = id.x;
+    if (_BruteCorpseCapacity == 0u || slot >= _BruteCorpseCapacity) return;
+    uint offset = _BruteCorpseBase + slot * CORPSE_STRIDE;
+    if (asfloat(_Aux[offset + 5u]) <= 0.0) return;
+    float2 start = float2(asfloat(_Aux[offset]), asfloat(_Aux[offset + 1u]));
+    float2 rest = float2(asfloat(_Aux[offset + 2u]), asfloat(_Aux[offset + 3u]));
+    if (_CullingEnabled != 0 && !CorpseOnScreen(rest) && !CorpseOnScreen(start) &&
+        !CorpseOnScreen((start + rest) * 0.5))
+    {
+        return;
+    }
+
+    if (_CorpseClock - asfloat(_Aux[offset + 5u]) > CORPSE_GONE_SECONDS) return;
+    // The brutes have no tiny corpse: tiny ones stay in the far list.
+    uint lod = CorpseLod(offset);
+    uint visibleIndex;
+    if (lod & 2u)
+    {
+        _BruteCorpseNearDrawArgs.InterlockedAdd(4, 1u, visibleIndex);
+        _BruteCorpseVisible[_BruteCorpseCapacity + visibleIndex] = slot;
+    }
+
+    if ((lod & 4u) == 0u) return;
+    _BruteCorpseDrawArgs.InterlockedAdd(4, 1u, visibleIndex);
+    _BruteCorpseVisible[visibleIndex] = slot | ((lod & 2u) != 0u ? CORPSE_CROSSFADE_BIT : 0u);
 }
 
 // -----------------------------------------------------------------------------
@@ -2241,6 +2347,10 @@ void CullCorpses(uint3 id : SV_DispatchThreadID)
 // An Orc Brute takes this much more room than its scale gives (user, 2026-11-14: its 2 m model is
 // much broader than a goblin's, and goblins stood inside it). TEMPORARY until balancing.
 #define BRUTE_RADIUS_SCALE 1.5
+// How much heavier an Orc Brute is against the goblins' pushes than its mass (3) says. TEMPORARY.
+#define BRUTE_CROWD_MASS_SCALE 4.0
+// How fast it turns its body, against a goblin's 0.2 a step (60 a second). TEMPORARY.
+#define BRUTE_TURN_BLEND 0.06
 
 float BruteRadiusScale(AgentState state)
 {
@@ -2571,7 +2681,8 @@ void IntegrateXpbdBody(uint index, AgentState state, float4 control, float simul
                     state.flags = (state.flags & ~(15u << BLOW_SHIFT_LANDED)) | (coming << BLOW_SHIFT_LANDED) | (next << BLOW_SHIFT_COMING)
                         | BLOW_LANDED_FLAG;
                     BruteSplash(index, targetIndex, target.position - state.position,
-                        max(1u, (uint)round(state.attackDamage * max(0.0, state.alliedDamageMultiplier) * 1024.0)));
+                        max(1u, (uint)round(state.attackDamage * max(0.0, state.alliedDamageMultiplier) * 1024.0)),
+                        state.combatFlags);
                 }
 
                 if (target.thornsDamage > 0.0)
@@ -2954,7 +3065,10 @@ void PrepareXpbdBodies(uint3 id : SV_DispatchThreadID)
     uint index = _ActiveIndicesRead[activeSlot];
     AgentState state = _StatesRead[index];
     bool alive = state.status == 1u;
-    _XpbdBodyA[index] = float4(state.position, rcp(max(0.1, state.mass)), alive ? ContactStrength(state) : -1.0);
+    // In the crowd an Orc Brute weighs BRUTE_CROWD_MASS_SCALE times its mass (user, 2026-11-23:
+    // the goblins hurrying past shoved it back, round and forward); the goblins go round it.
+    float crowdMass = max(0.1, state.mass) * ((state.combatFlags & BRUTE_BODY_FLAG) != 0u ? BRUTE_CROWD_MASS_SCALE : 1.0);
+    _XpbdBodyA[index] = float4(state.position, rcp(crowdMass), alive ? ContactStrength(state) : -1.0);
     _XpbdBodyB[index] = float4(state.scale, BruteRadiusScale(state), _Controls[index].x * state.slowMultiplier,
         state.locomotionSpeed);
     _XpbdBodyC[index] = float4(state.facing, state.knockbackVelocity);
@@ -3370,10 +3484,14 @@ void ApplyXpbdCorrections(uint3 id : SV_DispatchThreadID)
         // Level 2, 2026-11-14: it matches the real movement to within 1%).
         if (travelDistance > 0.00001) state.animationDistance += travelDistance;
         float2 facing = travelDistance > 0.00001 ? travel / travelDistance : SampleFlow(state.position);
+        bool brute = (state.combatFlags & BRUTE_BODY_FLAG) != 0u;
+        // An Orc Brute faces where it walks itself, not where the crowd pushes it, and turns slowly
+        // (user, 2026-11-23: it turned round and back among the goblins).
+        if (brute && dot(state.velocity, state.velocity) > 0.04) facing = normalize(state.velocity);
         // Turned gradually, so the body does not twitch with every push.
         if (dot(facing, facing) > 0.0001)
         {
-            float2 turned = lerp(state.facing, facing, 0.2);
+            float2 turned = lerp(state.facing, facing, brute ? BRUTE_TURN_BLEND : 0.2);
             state.facing = dot(turned, turned) > 0.0001 ? normalize(turned) : facing;
         }
         _StatesWrite[index] = state;

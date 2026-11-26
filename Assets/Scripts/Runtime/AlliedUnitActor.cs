@@ -436,7 +436,7 @@ namespace TowerDefense.Runtime
                 TestStrikes++;
             }
 
-            var appliedDamage = enemies.DamageHordeTarget(targetIndex, blow);
+            var appliedDamage = enemies.DamageHordeTarget(targetIndex, blow, transform.position);
             // Only the chief's blows hurt the goblins next to the one struck (user, 2026-11-11).
             if (appliedDamage > 0f && IsChief && definition.alliedUnitSplashTargets > 1)
             {

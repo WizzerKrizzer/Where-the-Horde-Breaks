@@ -33,7 +33,7 @@ Shader "TowerDefense/HordeCorpse"
     #include "HordeGoblinLooks.cginc"
 
     // Must match HordeSimulation.compute.
-    #define CORPSE_STRIDE 12u
+    #define CORPSE_STRIDE 14u
     #define AIR_GRAVITY 15.7
     #define AIR_DRAG 0.6
     #define CORPSE_GROUND_DRAG 5.4
@@ -57,20 +57,71 @@ Shader "TowerDefense/HordeCorpse"
     float _WalkPoses;
     float _OutlineWidth;
     float4 _OutlineColor;
+    // The Orc Brute falls by turning (user, 2026-11-23: it flattened onto the ground at once): its
+    // knees give, it tips over from its feet like a felled tree, gathering speed, and settles into
+    // its lying pose. _FallProbe is the top vertex (its head), which says where the head ends up;
+    // _FallSlow how much longer than a goblin's its fall takes.
+    float _FallTurning;
+    float _FallProbe;
+    float _FallSlow;
+    // The live walk's stride (HordeGoblin.cginc), to start the fall from the step it died in.
+    float _StrideMetres;
+    float _ModelBaseScale;
     // Corpse culling (GpuHordeSimulation, optimization 2026-11-16): instance n draws the slot at
     // _CorpseVisible[_CorpseVisibleOffset + n]; without it (the brutes' small ring) instance n is slot n.
     StructuredBuffer<uint> _CorpseVisible;
     uint _CorpseVisibleOffset;
     float _CorpseCulled;
 
+    // A fresh body near the camera is drawn with the full model, then dithered over to the low one
+    // (HordeSimulation.compute CORPSE_NEAR_HOLD / CORPSE_NEAR_FADE, user 2026-11-23). _CorpseFade:
+    // 0 nothing fades, 1 this draw is the full model (it dithers out), 2 the low model (an entry
+    // with the crossfade bit dithers in).
+    #define CORPSE_NEAR_HOLD 5.0
+    #define CORPSE_NEAR_FADE 10.0
+    #define CORPSE_CROSSFADE_BIT 0x80000000u
+    float _CorpseFade;
+
     uint CorpseSlot(uint instanceID)
     {
         if (_CorpseCulled > 0.5)
         {
-            return _CorpseVisible[_CorpseVisibleOffset + instanceID];
+            return _CorpseVisible[_CorpseVisibleOffset + instanceID] & ~CORPSE_CROSSFADE_BIT;
         }
 
         return instanceID;
+    }
+
+    // How much of the full model shows (0 to 1), or -1 when this body does not crossfade.
+    float CorpseNearShare(uint instanceID)
+    {
+        if (_CorpseFade < 0.5 || _CorpseCulled < 0.5) return -1.0;
+        uint entry = _CorpseVisible[_CorpseVisibleOffset + instanceID];
+        if (_CorpseFade > 1.5 && (entry & CORPSE_CROSSFADE_BIT) == 0u) return -1.0;
+        uint slot = entry & ~CORPSE_CROSSFADE_BIT;
+        float birth = asfloat(_Aux[_CorpseBase + slot * CORPSE_STRIDE + 5u]);
+        return 1.0 - saturate((_CorpseClock - birth - CORPSE_NEAR_HOLD) / CORPSE_NEAR_FADE);
+    }
+
+    // Screen-door crossfade: the full model keeps the pixels under its share, the low model the
+    // rest, so together they cover each pixel once.
+    void CorpseDither(float4 screenPosition, float share)
+    {
+        if (share < 0.0) return;
+        float noise = frac(52.9829189 * frac(dot(screenPosition.xy, float2(0.06711056, 0.00583715))));
+        clip(_CorpseFade < 1.5 ? share - noise - 0.0001 : noise - share);
+    }
+
+    // The dead lie CORPSE_LIE_SECONDS, then sink into the ground over CORPSE_SINK_SECONDS and are
+    // gone (user, 2026-11-23: smoothly, and not for ever, so the living horde stays easy to see).
+    // HordeSimulation.compute culls them after that.
+    #define CORPSE_LIE_SECONDS 20.0
+    #define CORPSE_SINK_SECONDS 4.0
+
+    // 0 lying, 1 sunk out of sight.
+    float CorpseSunk(float age)
+    {
+        return smoothstep(CORPSE_LIE_SECONDS, CORPSE_LIE_SECONDS + CORPSE_SINK_SECONDS, age);
     }
 
     struct CorpsePose
@@ -79,6 +130,7 @@ Shader "TowerDefense/HordeCorpse"
         float3 normal;
         float height;
         float valid;
+        float sunk;
         uint mark;
     };
 
@@ -156,7 +208,10 @@ Shader "TowerDefense/HordeCorpse"
         // Topples the way it was going (a still body picks a side of its own); a thrown one
         // tumbles a full turn in the air and lands lying down.
         float jitter = frac(sin((float)instance * 12.9898) * 43758.5453) - 0.5;
-        heading += jitter * (speed > 0.5 ? 0.6 : 6.2831853);
+        // A brute that falls by turning keeps the way it faced when it died (its heading, when
+        // nothing pushed it): no turn at the moment of death.
+        bool turningFall = _FallTurning > 0.5 && flight <= 0.3;
+        if (!turningFall) heading += jitter * (speed > 0.5 ? 0.6 : 6.2831853);
         // No two die alike (user, 2026-11-14): each body has its own way of lying, a slower or
         // quicker fall a moment later or sooner, and, thrown, its own number of turns about its own
         // axis and a twist about the upright.
@@ -168,7 +223,7 @@ Shader "TowerDefense/HordeCorpse"
         float3 fallDirection = float3(cos(heading), 0.0, sin(heading));
         float3 axis = float3(fallDirection.z, 0.0, -fallDirection.x);
         bool thrown = flight > 0.3;
-        float fallTime = lerp(0.22, 0.65, pace);
+        float fallTime = lerp(0.22, 0.65, pace) * max(1.0, _FallSlow);
         float fallDelay = (1.0 - pace) * 0.12;
         float topple = thrown
             ? smoothstep(0.0, flight, t)
@@ -198,12 +253,82 @@ Shader "TowerDefense/HordeCorpse"
             // From standing to lying on its back, head the way it falls, spinning about its middle
             // while it flies.
             uint still = (uint)_WalkPoses;
+            // Killed by a blow from somewhere (user, 2026-11-23): it falls away from it. Of the
+            // ways to lie, the one whose head already lies nearest that way (a little chance in
+            // it), and the body turns the rest of the way as it goes over.
+            float hitAngle = AuxFloat(offset + 13u);
+            float twistTo = 0.0;
+            if (turningFall && hitAngle < 100.0)
+            {
+                float2 hitWay = float2(cos(hitAngle), sin(hitAngle));
+                float2 f = fallDirection.xz;
+                float best = 1e9;
+                [unroll]
+                for (uint w = 0u; w < 4u; w++)
+                {
+                    float2 h = _PoseTex.Load(int3((int)_FallProbe, still + 3u + w * 2u, 0)).xz;
+                    h = dot(h, h) > 0.0001 ? normalize(h) : float2(0.0, 1.0);
+                    float2 lies = float2(h.x * f.y + h.y * f.x, -h.x * f.x + h.y * f.y);
+                    float turn = atan2(lies.x * hitWay.y - lies.y * hitWay.x, dot(lies, hitWay));
+                    float score = abs(turn) + frac(sin((float)instance * (17.3 + 7.1 * w)) * 43758.5453) * 0.7;
+                    if (score < best)
+                    {
+                        best = score;
+                        way = w;
+                        twistTo = turn;
+                    }
+                }
+            }
             uint row = still + 3u + way * 2u;
-            float3 standing = _PoseTex.Load(int3(vertexID, still, 0)).xyz;
+            // The step it was in when it died, as the living draw it (HordeGoblin.cginc); standing
+            // if it stood (fighting, held).
+            uint startPose = still;
+            if (turningFall && speed > 0.3 && _StrideMetres > 0.0)
+            {
+                uint agent = (uint)_Aux[offset + 11u] & 0xFFFFu;
+                float walked = AuxFloat(offset + 12u);
+                float size = lerp(0.9, 1.1, frac(sin((float)agent * 91.3458) * 43758.5453));
+                float stride = max(0.05, _StrideMetres * size * scale / (_ModelBaseScale > 0.0 ? _ModelBaseScale : 0.36));
+                float cycle = frac(walked / stride + frac(sin((float)agent * 12.9898) * 43758.5453));
+                startPose = (uint)min(floor(cycle * _WalkPoses), _WalkPoses - 1.0);
+            }
+            float3 standing = _PoseTex.Load(int3(vertexID, startPose, 0)).xyz;
             float3 lying = _PoseTex.Load(int3(vertexID, row, 0)).xyz;
             float3 lyingNormal = _PoseTex.Load(int3(vertexID, row + 1u, 0)).xyz;
-            local = lerp(standing, lying, topple);
-            float3 n = normalize(lerp(normal, lyingNormal, topple));
+            float3 n;
+            if (_FallTurning > 0.5 && !thrown)
+            {
+                float3 head = _PoseTex.Load(int3((int)_FallProbe, row, 0)).xyz;
+                float2 headWay = dot(head.xz, head.xz) > 0.0001 ? normalize(head.xz) : float2(0.0, 1.0);
+                float3 toward = float3(headWay.x, 0.0, headWay.y);
+                float3 tipAxis = float3(toward.z, 0.0, -toward.x);
+                // A dead weight (user, 2026-11-23: no weight, it stood a second first): from the
+                // step it died in it goes over at once, faster and faster as if falling, the knees
+                // giving; it hits the ground, rebounds a little, and its limbs flop into the way
+                // it lies.
+                float fallen = t / max(0.05, fallTime);
+                float tip = saturate(fallen);
+                float sinceImpact = max(0.0, t - fallTime);
+                float rebound = radians(9.0) * sin(saturate(sinceImpact / 0.24) * 3.14159265) * (fallen >= 1.0 ? 1.0 : 0.0);
+                // A little shove at the start (the blow), then gravity's quickening.
+                float angle = 1.5707963 * (0.3 * tip + 0.7 * tip * tip) - rebound;
+                float buckle = saturate(fallen * 3.0);
+                float settle = fallen >= 1.0 ? smoothstep(0.0, 0.3, sinceImpact) : 0.0;
+                float3 sunk = standing;
+                sunk.y *= 1.0 - 0.15 * buckle * (1.0 - settle);
+                float3 tipped = RotateAxis(sunk, tipAxis, angle);
+                // Turned over about the edge of its back (or belly), not its feet' middle, so the
+                // body does not sink into the ground as it goes down (user, 2026-11-23).
+                tipped.y += sin(max(0.0, angle)) * 0.16 * _BodyHeight;
+                tipped.y = max(tipped.y, 0.0);
+                local = lerp(tipped, lying + toward * (_BodyHeight * 0.45), settle);
+                n = normalize(lerp(RotateAxis(normal, tipAxis, angle), lyingNormal, settle));
+            }
+            else
+            {
+                local = lerp(standing, lying, topple);
+                n = normalize(lerp(normal, lyingNormal, topple));
+            }
             local += n * outline / max(scale, 0.01);
             // Face down falls head first, on its back head last; curled and sprawled any way. A
             // thrown body also twists about the upright as it flies.
@@ -219,7 +344,12 @@ Shader "TowerDefense/HordeCorpse"
             }
             float sy, cy;
             sincos(yaw, sy, cy);
-            float2 forward = -float2(fallDirection.x * cy - fallDirection.z * sy, fallDirection.x * sy + fallDirection.z * cy);
+            float twistNow = twistTo * saturate(t / max(0.05, fallTime) * 1.5);
+            float twistS, twistC;
+            sincos(twistNow, twistS, twistC);
+            float2 forward = turningFall
+                ? float2(fallDirection.x * twistC - fallDirection.z * twistS, fallDirection.x * twistS + fallDirection.z * twistC)
+                : -float2(fallDirection.x * cy - fallDirection.z * sy, fallDirection.x * sy + fallDirection.z * cy);
             local = float3(local.x * forward.y + local.z * forward.x, local.y, -local.x * forward.x + local.z * forward.y);
             n = float3(n.x * forward.y + n.z * forward.x, n.y, -n.x * forward.x + n.z * forward.y);
             float3 middle = float3(0.0, lerp(_BodyHeight * 0.45, 0.4, topple), 0.0);
@@ -230,6 +360,10 @@ Shader "TowerDefense/HordeCorpse"
             spun = RotateAxis(spun - rollMiddle, rollAxis, roll) + rollMiddle;
             float modelSize = scale * _VisualScaleMultiplier * (1.0 + 0.05 * height);
             pose.world = spun * modelSize + float3(position.x, height, position.y);
+            // Sinks a little deeper than it is thick, so nothing of it is left above the ground.
+            pose.sunk = CorpseSunk(t);
+            pose.world.y -= pose.sunk * (0.6 * _BodyHeight * modelSize + 0.1);
+            pose.valid *= pose.sunk < 0.999 ? 1.0 : 0.0;
             pose.normal = RotateAxis(RotateAxis(n, axis, spin), rollAxis, roll);
             pose.height = height;
             return pose;
@@ -246,6 +380,9 @@ Shader "TowerDefense/HordeCorpse"
         float size = scale * _VisualScaleMultiplier * airScale;
 
         pose.world = (turned + float3(0.0, restingMiddle, 0.0)) * size + float3(position.x, height, position.y);
+        pose.sunk = CorpseSunk(t);
+        pose.world.y -= pose.sunk * (_BodyHeight * size + 0.1);
+        pose.valid *= pose.sunk < 0.999 ? 1.0 : 0.0;
         pose.normal = RotateAxis(normal, axis, lie + spin);
         pose.height = height;
         return pose;
@@ -287,6 +424,7 @@ Shader "TowerDefense/HordeCorpse"
                 float2 uv : TEXCOORD3;
                 float3 world : TEXCOORD4;
                 float4 paint : TEXCOORD5;
+                float share : TEXCOORD6;
             };
 
             Varyings Vert(Attributes input)
@@ -311,11 +449,13 @@ Shader "TowerDefense/HordeCorpse"
                 output.mark = (float)pose.mark;
                 output.variation = frac(sin((float)slot * 78.233) * 43758.5453);
                 output.paint = input.held.x < 0.5 && input.held.y < 0.5 ? GoblinPaint(agent, input.vertex.xyz) : 0.0;
+                output.share = CorpseNearShare(input.instanceID);
                 return output;
             }
 
             fixed4 Frag(Varyings input) : SV_Target
             {
+                CorpseDither(input.position, input.share);
                 // The same soft key light as the living horde, so a corpse reads as a body.
                 float light = 0.68 + saturate(dot(normalize(input.normal), normalize(float3(0.35, 0.8, 0.25)))) * 0.32;
                 if (_ModelEnabled > 0.5)
@@ -377,12 +517,21 @@ Shader "TowerDefense/HordeCorpse"
                 return width * clamp(distance(position, _WorldSpaceCameraPos) / _OutlineFullAt, 0.25, 1.0);
             }
 
-            float4 VertOutline(Attributes input) : SV_POSITION
+            struct OutlineVaryings
             {
+                float4 position : SV_POSITION;
+                float share : TEXCOORD0;
+            };
+
+            OutlineVaryings VertOutline(Attributes input)
+            {
+                OutlineVaryings output;
+                output.share = CorpseNearShare(input.instanceID);
                 uint corpse = CorpseSlot(input.instanceID);
                 if (_ModelEnabled < 0.5 || _OutlineWidth <= 0.0 || CorpseHides(corpse, input.held))
                 {
-                    return float4(0.0, 0.0, -1.0, 1.0);
+                    output.position = float4(0.0, 0.0, -1.0, 1.0);
+                    return output;
                 }
 
                 uint slot = _CorpseBase + corpse * CORPSE_STRIDE;
@@ -391,11 +540,13 @@ Shader "TowerDefense/HordeCorpse"
                     OutlineWidthAt(lying, _OutlineWidth));
                 float3 world = pose.world;
                 world.y += (1.0 - pose.valid) * -100000.0;
-                return UnityWorldToClipPos(world);
+                output.position = UnityWorldToClipPos(world);
+                return output;
             }
 
-            fixed4 FragOutline() : SV_Target
+            fixed4 FragOutline(OutlineVaryings input) : SV_Target
             {
+                CorpseDither(input.position, input.share);
                 return _OutlineColor;
             }
             ENDCG
@@ -439,6 +590,7 @@ Shader "TowerDefense/HordeCorpse"
             {
                 float4 position : SV_POSITION;
                 float strength : TEXCOORD0;
+                float share : TEXCOORD1;
             };
 
             Varyings Vert(Attributes input)
@@ -449,23 +601,27 @@ Shader "TowerDefense/HordeCorpse"
                 {
                     output.position = float4(0.0, 0.0, -1.0, 1.0);
                     output.strength = 0.0;
+                    output.share = -1.0;
                     return output;
                 }
 
                 CorpsePose pose = PoseCorpse(slot, input.vertex.xyz, input.normal, input.vertexID, 0.0);
                 // The goblin model always has a shadow, lying down too; the placeholder only in the air.
-                float strength = pose.valid * (_ModelEnabled > 0.5 ? 1.0 : saturate(pose.height / 0.25));
+                // Its shadow goes as it sinks.
+                float strength = pose.valid * (1.0 - pose.sunk) * (_ModelEnabled > 0.5 ? 1.0 : saturate(pose.height / 0.25));
                 float3 world = pose.world;
                 world.xz -= ShadowDirection.xz / ShadowDirection.y * world.y;
                 world.y = 0.03;
                 world.y += strength > 0.0 ? 0.0 : -100000.0;
                 output.position = UnityWorldToClipPos(world);
                 output.strength = strength;
+                output.share = CorpseNearShare(input.instanceID);
                 return output;
             }
 
             fixed4 Frag(Varyings input) : SV_Target
             {
+                CorpseDither(input.position, input.share);
                 return float4(_ShadowColor.rgb, _ShadowColor.a * input.strength);
             }
             ENDCG

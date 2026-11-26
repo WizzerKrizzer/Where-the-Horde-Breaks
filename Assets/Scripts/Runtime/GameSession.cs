@@ -100,15 +100,15 @@ namespace TowerDefense.Runtime
         private const int DevBestBotSeedBase = 73001;
         private static readonly BestBotSkillProfile[] DevBestBotSkillProfiles =
         {
-            new("Best", 0.60f, 0.00f, 1.00f, 1.00f, 1.00f, 2, false, true, true),
-            new("Skilled", 0.58f, 0.03f, 0.98f, 0.96f, 0.96f, 2, true, true, false),
-            new("Average", 0.56f, 0.07f, 0.94f, 0.88f, 0.90f, 1, true, true, false),
-            new("Casual", 0.53f, 0.12f, 0.85f, 0.76f, 0.80f, 1, true, false, false),
-            new("Novice", 0.51f, 0.15f, 0.65f, 0.72f, 0.76f, 1, true, false, false),
+            new("Best", 0.60f, 0.00f, 1.00f, 1.00f, 1.00f, 2, false, true),
+            new("Skilled", 0.58f, 0.03f, 0.98f, 0.96f, 0.96f, 2, true, false),
+            new("Average", 0.56f, 0.07f, 0.94f, 0.88f, 0.90f, 1, true, false),
+            new("Casual", 0.53f, 0.12f, 0.85f, 0.76f, 0.80f, 1, true, false),
+            new("Novice", 0.51f, 0.15f, 0.65f, 0.72f, 0.76f, 1, true, false),
             // The smart player (user, 2026-11-18): the first tower and the wall first, then three
             // Gatherers, then whatever adds the most kills for its price; towers where the road
             // turns and before the wall. The "Best" profile above is kept as it was.
-            new("Smart", 0.60f, 0.00f, 1.00f, 1.00f, 1.00f, 0, false, true, true, true)
+            new("Smart", 0.60f, 0.00f, 1.00f, 1.00f, 1.00f, 0, false, true, true)
         };
         private static readonly DevAutoUpgradeGoal[] DevAutoUpgradePriority =
         {
@@ -142,6 +142,27 @@ namespace TowerDefense.Runtime
         public PlayerProfile Profile => profile;
         public LevelDefinition Level => level;
         public IReadOnlyList<LevelDefinition> AllLevels => allLevels ?? Array.Empty<LevelDefinition>();
+
+        // The levels the menus show (user, 2026-11-22): only the real level 1 and level 2. The test
+        // maps stay in the game for the tests, which select them by id, but are not listed.
+        private static readonly string[] ListedLevelIds = { "level_01", "level_02" };
+
+        public IReadOnlyList<LevelDefinition> ListedLevels
+        {
+            get
+            {
+                var listed = new List<LevelDefinition>();
+                foreach (var candidate in AllLevels)
+                {
+                    if (candidate != null && Array.IndexOf(ListedLevelIds, candidate.id) >= 0)
+                    {
+                        listed.Add(candidate);
+                    }
+                }
+
+                return listed;
+            }
+        }
         public int Lives => lives;
         public int EnemiesKilled => enemiesKilled;
         public bool IsPlanning => !running && !finished;
@@ -234,14 +255,15 @@ namespace TowerDefense.Runtime
                 return true;
             }
 
-            if (definition.id == "level_02")
+            // Level 2 is the stone gorge (2026-11-22); the old three-lane level 2 is a test map now.
+            if (definition.id == "level_02" || definition.id == "test_lanes")
             {
                 return profile.clearedLevelIds.Contains("level_01");
             }
 
             if (definition.id == "level_02_1")
             {
-                return profile.clearedLevelIds.Contains("level_02");
+                return profile.clearedLevelIds.Contains("test_lanes");
             }
 
             if (definition.id == "level_03")
@@ -357,6 +379,25 @@ namespace TowerDefense.Runtime
             }
 
             var bought = 0;
+            // A sigil plan (2026-11-24): the slingers first, then these specials, then the rest.
+            if (DevChallengeSigilPlan != null && DevChallengeSigilPlan.Length > 0)
+            {
+                foreach (var id in System.Linq.Enumerable.Concat(new[] { "slingers_unlock" }, DevChallengeSigilPlan))
+                {
+                    if (progression.TryPurchase(id))
+                    {
+                        bought++;
+                    }
+                    else
+                    {
+                        Debug.LogWarning($"BOT challenge plan could not buy {id}.");
+                    }
+                }
+
+                towers.SetAvailableTowers(GetUnlockedTowers());
+                ApplyProgressionStats();
+            }
+
             for (var guard = 0; guard < 300; guard++)
             {
                 var node = PickSmartBotNode();
@@ -373,6 +414,41 @@ namespace TowerDefense.Runtime
             profileStore.Save(profile);
             ResetToPlanning();
             return bought;
+        }
+
+        /// <summary>
+        /// For the challenge tests (user, 2026-11-24: a new try changes tactics a little): the
+        /// specials to buy first with a challenge's sigils, or null to let the Smart bot choose.
+        /// </summary>
+        public static string[] DevChallengeSigilPlan { get; set; }
+
+        /// <summary>
+        /// For the challenge tests: 0 plays the Smart bot as it is; above 0 each upgrade's worth and
+        /// each tower spot's score is scaled by up to that much either way, fixed by the seed.
+        /// </summary>
+        public static float DevSmartJitter { get; set; }
+        public static int DevSmartJitterSeed { get; set; }
+
+        private static float SmartJitter(string key, int salt)
+        {
+            if (DevSmartJitter <= 0f)
+            {
+                return 1f;
+            }
+
+            unchecked
+            {
+                var hash = (uint)(DevSmartJitterSeed * 73856093) ^ (uint)(salt * 19349663);
+                foreach (var c in key ?? string.Empty)
+                {
+                    hash = hash * 16777619u ^ c;
+                }
+
+                hash ^= hash >> 15;
+                hash *= 2246822519u;
+                hash ^= hash >> 13;
+                return 1f + DevSmartJitter * ((hash & 0xFFFF) / 32767.5f - 1f);
+            }
         }
 
         public string DevPurchasedSummary()
@@ -950,6 +1026,11 @@ namespace TowerDefense.Runtime
                 profile.unlockedLevelIds.Add(startingLevel.id);
             }
             progression = new ProgressionService(skillTree, profile);
+            if (snapshotProfile != null)
+            {
+                ApplyDevBestBotSigilPlan();
+            }
+
             level = startingLevel;
             path = loadLevelMap != null ? loadLevelMap(level) : path;
             enemies.SetLevelRoute(path);
@@ -1100,18 +1181,7 @@ namespace TowerDefense.Runtime
         private void ApplyDevBestBotClearEntitlements()
         {
             var progress = profile.GetOrCreateLevelProgress(level.id);
-            var receivesPerfect = RunningDevBestBotProfile.ReceivesPerfectReward;
             var receivesChallenge = RunningDevBestBotProfile.ReceivesChallengeReward;
-            if (receivesPerfect && !progress.perfectClearClaimed)
-            {
-                progress.perfectClearClaimed = true;
-                if (!profile.perfectClearedLevelIds.Contains(level.id))
-                {
-                    profile.perfectClearedLevelIds.Add(level.id);
-                }
-                profile.AddCurrency(level.perfectClearReward.currency, level.perfectClearReward.amount);
-            }
-
             // A level with challenges of its own pays them only when they are won.
             if (receivesChallenge && !progress.challengeClaimed && Challenges.Length == 0)
             {
@@ -1149,6 +1219,35 @@ namespace TowerDefense.Runtime
             });
         }
 
+        /// <summary>
+        /// For tests (user, 2026-11-24): the Challenge Sigils a player would bring from level 1's
+        /// challenges, and the specials they go on, in order (node ids, repeats allowed), or null.
+        /// Given and bought once, when the bot moves past level 1 or starts from the snapshot after it; sigils left over are
+        /// taken back, so the bot spends none on its own.
+        /// </summary>
+        public static int DevBestBotSigils { get; set; }
+        public static string[] DevBestBotSigilPlan { get; set; }
+
+        private void ApplyDevBestBotSigilPlan()
+        {
+            if (DevBestBotSigils <= 0 || allLevels[devBestBotCurrentLevelIndex - 1].id != "level_01")
+            {
+                return;
+            }
+
+            profile.AddCurrency(CurrencyType.ChallengeToken, DevBestBotSigils);
+            foreach (var nodeId in DevBestBotSigilPlan ?? System.Array.Empty<string>())
+            {
+                if (!progression.TryPurchase(nodeId))
+                {
+                    Debug.LogWarning($"BOT sigil plan: {nodeId} could not be bought.");
+                }
+            }
+
+            Debug.Log($"BOT sigil plan bought: {string.Join(", ", DevBestBotSigilPlan ?? System.Array.Empty<string>())}; {profile.GetCurrency(CurrencyType.ChallengeToken)} sigils taken back.");
+            profile.AddCurrency(CurrencyType.ChallengeToken, -profile.GetCurrency(CurrencyType.ChallengeToken));
+        }
+
         private void AdvanceDevBestBotCampaignLevel()
         {
             devBestBotCurrentLevelIndex++;
@@ -1162,6 +1261,7 @@ namespace TowerDefense.Runtime
             }
 
             progression = new ProgressionService(skillTree, profile);
+            ApplyDevBestBotSigilPlan();
             path = loadLevelMap != null ? loadLevelMap(level) : path;
             enemies.SetLevelRoute(path);
             towers.Initialize(enemies, path, GetUnlockedTowers());
@@ -2095,7 +2195,6 @@ namespace TowerDefense.Runtime
             {
                 CurrencyType.KillEssence => 1f,
                 CurrencyType.VictorySigil => 20f,
-                CurrencyType.PerfectSigil => 24f,
                 CurrencyType.ChallengeToken => 24f,
                 CurrencyType.BossCore => 40f,
                 _ => 1f
@@ -2310,6 +2409,44 @@ namespace TowerDefense.Runtime
             enemies.EnemyEscaped += OnEnemyEscaped;
         }
 
+        // CONTINUE after a win (user, 2026-11-24): a won challenge goes back to the level without
+        // one, a won level goes on to the next unlocked listed level, else back to planning.
+        public void ContinueAfterWin()
+        {
+            if (!Won)
+            {
+                return;
+            }
+
+            if (SelectedChallenge >= 0)
+            {
+                var challenge = SelectedChallenge;
+                ResetToPlanning();
+                SelectChallenge(challenge);
+                return;
+            }
+
+            var levels = ListedLevels;
+            var at = -1;
+            for (var i = 0; i < levels.Count; i++)
+            {
+                if (levels[i] == level)
+                {
+                    at = i;
+                }
+            }
+
+            for (var i = at + 1; at >= 0 && i < levels.Count; i++)
+            {
+                if (IsLevelUnlocked(levels[i]) && SelectLevel(levels[i].id))
+                {
+                    return;
+                }
+            }
+
+            ResetToPlanning();
+        }
+
         public void SurrenderRun()
         {
             if (!running || finished)
@@ -2382,10 +2519,9 @@ namespace TowerDefense.Runtime
             this.won = won;
             activeWeapon.CanFire = false;
             enemies.StopWave();
-            var perfectClear = won && lives == maxLivesForRun && !devBestBotRunning;
             if (!InChallenge)
             {
-                rewards.ApplyLevelRewards(profile, level, won, perfectClear, rewardTestMultiplier);
+                rewards.ApplyLevelRewards(profile, level, won, rewardTestMultiplier);
             }
 
             var progress = profile.GetOrCreateLevelProgress(level.id);
@@ -2600,10 +2736,6 @@ namespace TowerDefense.Runtime
         private string FormatDevBestBotRewardAccess()
         {
             var rewardsText = "normal";
-            if (RunningDevBestBotProfile.ReceivesPerfectReward)
-            {
-                rewardsText += " + perfect";
-            }
             if (RunningDevBestBotProfile.ReceivesChallengeReward)
             {
                 rewardsText += " + challenge";
@@ -2656,7 +2788,7 @@ namespace TowerDefense.Runtime
         private void OnEnemyKilled(EnemyDefinition enemy)
         {
             enemiesKilled++;
-            AwardKillEssenceForMass(Mathf.Max(0f, enemy?.mass ?? 1f));
+            AwardKillEssenceForMass(Mathf.Max(0f, enemy == null ? 1f : enemy.rewardMass > 0f ? enemy.rewardMass : enemy.mass));
         }
 
         private void AwardKillEssenceForMass(float mass)
@@ -2922,6 +3054,10 @@ namespace TowerDefense.Runtime
                 {
                     RestoreBaseTowerStats(towerDefinition);
                     var perTypeBonus = Mathf.RoundToInt(progression.GetEffectTotal(UpgradeEffectType.PerTypeTowerLimitFlat, towerDefinition.id));
+                    if (DevExtraTowerLimits != null && DevExtraTowerLimits.TryGetValue(towerDefinition.id, out var extraTowers))
+                    {
+                        perTypeBonus += extraTowers;
+                    }
                     var perTypeDamageFlat = progression.GetEffectTotal(UpgradeEffectType.TowerDamageFlat, towerDefinition.id);
                     var perTypeDamagePercent = progression.GetEffectTotal(UpgradeEffectType.TowerDamagePercent, towerDefinition.id);
                     var perTypeFireRateFlat = progression.GetEffectTotal(UpgradeEffectType.TowerFireRateFlat, towerDefinition.id);
@@ -3675,12 +3811,35 @@ namespace TowerDefense.Runtime
             return value;
         }
 
+        /// <summary>
+        /// For tests (2026-11-23: level 2 with the Slingers alone): the only towers the bot may
+        /// unlock, or null for any.
+        /// </summary>
+        public static string[] DevBestBotOnlyTowers { get; set; }
+
+        /// <summary>
+        /// For tests (2026-11-23: 5 Spear Throwers, 3 caves, 3 mammoths): more of a tower than the
+        /// tree allows, by its id, or null.
+        /// </summary>
+        public static Dictionary<string, int> DevExtraTowerLimits { get; set; }
+
         private bool SmartCanEverBuy(SkillNodeDefinition node)
         {
             if (node == null || !AreUpgradePrerequisitesMet(node) ||
                 progression.GetPurchasedRank(node.id) >= progression.GetMaxRank(node.id))
             {
                 return false;
+            }
+
+            if (DevBestBotOnlyTowers != null && node.effects != null)
+            {
+                foreach (var effect in node.effects)
+                {
+                    if (effect.type == UpgradeEffectType.UnlockTower && System.Array.IndexOf(DevBestBotOnlyTowers, effect.targetId) < 0)
+                    {
+                        return false;
+                    }
+                }
             }
 
             // Saving up only makes sense in Kill Essence; sigils come from elsewhere, so a sigil
@@ -3734,7 +3893,7 @@ namespace TowerDefense.Runtime
                     continue;
                 }
 
-                var value = SmartNodeValue(node);
+                var value = SmartNodeValue(node) * SmartJitter(node.id, progression.GetPurchasedRank(node.id));
                 if (value <= 0f)
                 {
                     continue;
@@ -3873,6 +4032,8 @@ namespace TowerDefense.Runtime
                         }
                     }
 
+                    score *= SmartJitter("spot", Mathf.RoundToInt(x) * 1000 + Mathf.RoundToInt(z));
+
                     if (score > bestScore)
                     {
                         bestScore = score;
@@ -3895,7 +4056,6 @@ namespace TowerDefense.Runtime
             public readonly float PlacementQuality;
             public readonly int IncomePolicy;
             public readonly bool AllowBaseLives;
-            public readonly bool ReceivesPerfectReward;
             public readonly bool ReceivesChallengeReward;
             public readonly bool Smart;
 
@@ -3908,7 +4068,6 @@ namespace TowerDefense.Runtime
                 float placementQuality,
                 int incomePolicy,
                 bool allowBaseLives,
-                bool receivesPerfectReward,
                 bool receivesChallengeReward,
                 bool smart = false)
             {
@@ -3921,7 +4080,6 @@ namespace TowerDefense.Runtime
                 PlacementQuality = Mathf.Clamp01(placementQuality);
                 IncomePolicy = Mathf.Clamp(incomePolicy, 0, 2);
                 AllowBaseLives = allowBaseLives;
-                ReceivesPerfectReward = receivesPerfectReward;
                 ReceivesChallengeReward = receivesChallengeReward;
             }
         }

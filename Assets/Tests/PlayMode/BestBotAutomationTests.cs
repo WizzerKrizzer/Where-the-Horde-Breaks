@@ -54,8 +54,9 @@ namespace TowerDefense.Tests
             var entitlementMethod = typeof(GameSession).GetMethod("ApplyDevBestBotClearEntitlements", BindingFlags.Instance | BindingFlags.NonPublic);
             Assert.That(entitlementMethod, Is.Not.Null);
             entitlementMethod.Invoke(session, null);
-            Assert.That(session.Profile.GetCurrency(CurrencyType.PerfectSigil), Is.EqualTo(1));
-            Assert.That(session.Profile.GetCurrency(CurrencyType.ChallengeToken), Is.EqualTo(1));
+            // Level 1 has challenges of its own (2026-11-19): they pay only when won, never as a
+            // bot's entitlement.
+            Assert.That(session.Profile.GetCurrency(CurrencyType.ChallengeToken), Is.Zero);
 
             yield return new WaitForSecondsRealtime(0.35f);
 
@@ -82,7 +83,6 @@ namespace TowerDefense.Tests
             Assert.That(activeWeapon, Is.Not.Null);
             Assert.That(activeWeapon.DevAutoEfficiency, Is.EqualTo(0.85f).Within(0.001f));
             entitlementMethod.Invoke(session, null);
-            Assert.That(session.Profile.GetCurrency(CurrencyType.PerfectSigil), Is.Zero);
             Assert.That(session.Profile.GetCurrency(CurrencyType.ChallengeToken), Is.Zero);
             session.AddCurrency(CurrencyType.KillEssence, 100);
             purchaseMethod.Invoke(session, null);

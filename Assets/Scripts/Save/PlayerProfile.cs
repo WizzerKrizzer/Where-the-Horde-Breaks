@@ -10,7 +10,6 @@ namespace TowerDefense.Save
         public List<CurrencyBalance> currencies = new();
         public List<string> unlockedLevelIds = new();
         public List<string> clearedLevelIds = new();
-        public List<string> perfectClearedLevelIds = new();
         public List<string> encounteredEnemyIds = new();
         public List<string> purchasedUpgradeIds = new();
         // Level challenges won, as "levelId/challengeId" (user, 2026-11-19); each pays once.
@@ -18,6 +17,57 @@ namespace TowerDefense.Save
         public List<LevelTowerLayout> towerLayouts = new();
         public List<LevelProgressRecord> levelProgress = new();
         public string selectedLevelId = "level_01";
+        // 1 once the old three-lane "level_02" became "test_lanes" (2026-11-22, level 2 is the stone
+        // gorge now), so old saves do not count it as a cleared level 2 or put its towers there.
+        // 2 once the Perfect Sigil (currency 2) is gone from the balances (2026-11-23).
+        public int levelIdsVersion;
+
+        public void MigrateLevelIds()
+        {
+            if (levelIdsVersion < 2)
+            {
+                currencies.RemoveAll(balance => (int)balance.currency == 2);
+            }
+
+            if (levelIdsVersion >= 1)
+            {
+                levelIdsVersion = 2;
+                return;
+            }
+
+            levelIdsVersion = 2;
+            Rename(unlockedLevelIds);
+            Rename(clearedLevelIds);
+            foreach (var layout in towerLayouts)
+            {
+                if (layout.levelId == "level_02")
+                {
+                    layout.levelId = "test_lanes";
+                }
+            }
+
+            foreach (var record in levelProgress ?? new List<LevelProgressRecord>())
+            {
+                if (record.levelId == "level_02")
+                {
+                    record.levelId = "test_lanes";
+                }
+            }
+
+            if (selectedLevelId == "level_02")
+            {
+                selectedLevelId = "test_lanes";
+            }
+
+            static void Rename(List<string> ids)
+            {
+                var index = ids.IndexOf("level_02");
+                if (index >= 0)
+                {
+                    ids[index] = "test_lanes";
+                }
+            }
+        }
 
         public int GetCurrency(CurrencyType currency)
         {
@@ -45,14 +95,12 @@ namespace TowerDefense.Save
         public void ClearLevelRewardProgress()
         {
             clearedLevelIds.Clear();
-            perfectClearedLevelIds.Clear();
             completedChallengeIds?.Clear();
             if (levelProgress != null)
             {
                 foreach (var record in levelProgress)
                 {
                     record.firstClearClaimed = false;
-                    record.perfectClearClaimed = false;
                     record.bossClearClaimed = false;
                     record.challengeClaimed = false;
                     record.bestLivesRemaining = 0;
@@ -148,7 +196,6 @@ namespace TowerDefense.Save
         public int testSessionEquivalentAttempts;
         public int testSessionFirstVictoryEquivalentAttempt;
         public bool firstClearClaimed;
-        public bool perfectClearClaimed;
         public bool bossClearClaimed;
         public bool challengeClaimed;
     }

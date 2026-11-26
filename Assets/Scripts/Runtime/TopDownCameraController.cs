@@ -9,7 +9,17 @@ namespace TowerDefense.Runtime
         // them in a dense horde. A steeper view keeps touching ground-plane
         // silhouettes individually readable without changing their simulation.
         private const float AuthoredCameraPitch = 55f;
+        // The zoom keeps the size things had at the old fixed 75 degree view, whatever the pitch.
         private const float HordeReadableCameraPitch = 75f;
+        // The pitch follows the zoom (user, 2026-11-23): 30 degrees, more from the side, at the
+        // closest zoom, rising evenly with the height to 80, almost from above, at the farthest.
+        // The pitch is always the one for the current height; the height itself glides.
+        public const float ClosestZoomPitch = 30f;
+        public const float FarthestZoomPitch = 80f;
+        // A wheel notch sets where the zoom is going; the camera glides there, closing this share
+        // of the way in 0.1 s (so most of a notch in about 0.3 s), every frame a little: no notch
+        // is ever a jump in height or pitch (user, 2026-11-23: each notch felt like a cut).
+        private const float ZoomGlideTime = 0.1f;
 
         [SerializeField] private float panSpeed = 26f;
         [SerializeField] private float mouseDragSensitivity = 3.35f;
@@ -29,6 +39,16 @@ namespace TowerDefense.Runtime
         private float impactFeedbackDuration;
         private float impactShakeAmplitude;
         private float impactZoomAmount;
+        private float currentPitch = HordeReadableCameraPitch;
+        private float targetHeight = -1f;
+        private Vector3 zoomScreenPoint;
+
+        public float CurrentPitch => currentPitch;
+
+        public float PitchForHeight(float height)
+        {
+            return Mathf.Lerp(ClosestZoomPitch, FarthestZoomPitch, Mathf.InverseLerp(minHeight, maxHeight, height));
+        }
 
         public void Initialize(Camera camera, PlayerInputRouter router)
         {
@@ -45,8 +65,6 @@ namespace TowerDefense.Runtime
                 return;
             }
 
-            controlledCamera.transform.position = ConvertAuthoredPositionToReadablePitch(position);
-            controlledCamera.transform.rotation = Quaternion.Euler(HordeReadableCameraPitch, 0f, 0f);
             controlledCamera.fieldOfView = fieldOfView;
             // The view is orthographic: its height only sets the zoom, but the camera itself stood
             // that low and cut off everything above it, the slingers' bodies on their deck and the
@@ -63,17 +81,79 @@ namespace TowerDefense.Runtime
             mouseDragSensitivity = Mathf.Max(0.1f, levelMouseDragSensitivity);
             minBounds = min;
             maxBounds = max;
+            // Level camera positions were composed at 55 degrees: keep the same point on the ground
+            // in the middle of the screen, seen at the pitch for that height.
+            var focus = position + new Vector3(0f, -position.y, position.y / Mathf.Tan(AuthoredCameraPitch * Mathf.Deg2Rad));
+            ViewAt(focus, Mathf.Clamp(position.y, minHeight, maxHeight));
             ClampCameraPosition();
         }
 
-        private static Vector3 ConvertAuthoredPositionToReadablePitch(Vector3 authoredPosition)
+        /// <summary>
+        /// Puts the camera at a height above a point on the ground (the middle of the screen), at
+        /// the given pitch or, without one, at the pitch for that height. No easing.
+        /// </summary>
+        public void ViewAt(Vector3 focus, float height, float? pitch = null)
         {
-            // Level camera positions were composed at 55 degrees. Preserve the
-            // same point on the ground while changing only the viewing pitch.
-            var authoredGroundOffset = authoredPosition.y / Mathf.Tan(AuthoredCameraPitch * Mathf.Deg2Rad);
-            var readableGroundOffset = authoredPosition.y / Mathf.Tan(HordeReadableCameraPitch * Mathf.Deg2Rad);
-            authoredPosition.z += authoredGroundOffset - readableGroundOffset;
-            return authoredPosition;
+            targetHeight = height;
+            SetView(focus, height, pitch ?? PitchForHeight(height));
+        }
+
+        /// <summary>
+        /// What a turn of the mouse wheel does: wheel notches (positive zooms in) towards the
+        /// point on the screen. The camera glides there over the next frames.
+        /// </summary>
+        public void Zoom(float wheel, Vector3 screenPoint)
+        {
+            if (controlledCamera == null || Mathf.Abs(wheel) <= 0.01f)
+            {
+                return;
+            }
+
+            if (targetHeight < 0f)
+            {
+                targetHeight = controlledCamera.transform.position.y;
+            }
+
+            var closeZoomScale = Mathf.Clamp(targetHeight / 12f, 0.12f, 1f);
+            targetHeight = Mathf.Clamp(targetHeight - wheel * zoomSpeed * closeZoomScale, minHeight, maxHeight);
+            zoomScreenPoint = screenPoint;
+        }
+
+        // One frame of the glide: a little closer to the wanted height, with the pitch for the new
+        // height, keeping the ground point under the pointer where it was.
+        private void GlideZoom()
+        {
+            var height = controlledCamera.transform.position.y;
+            if (targetHeight < 0f || Mathf.Abs(targetHeight - height) < 0.001f)
+            {
+                return;
+            }
+
+            var pointerBefore = ScreenPointToGround(zoomScreenPoint);
+            var next = Mathf.Lerp(height, targetHeight, 1f - Mathf.Exp(-Time.unscaledDeltaTime / ZoomGlideTime));
+            if (Mathf.Abs(targetHeight - next) < 0.005f)
+            {
+                next = targetHeight;
+            }
+
+            var center = ScreenPointToGround(new Vector3(controlledCamera.pixelWidth * 0.5f, controlledCamera.pixelHeight * 0.5f, 0f));
+            SetView(center, next, PitchForHeight(next));
+            controlledCamera.transform.position += pointerBefore - ScreenPointToGround(zoomScreenPoint);
+        }
+
+        private void SetView(Vector3 focus, float height, float pitch)
+        {
+            if (controlledCamera == null)
+            {
+                return;
+            }
+
+            currentPitch = pitch;
+            focus.y = 0f;
+            var rotation = Quaternion.Euler(currentPitch, 0f, 0f);
+            controlledCamera.transform.rotation = rotation;
+            controlledCamera.transform.position = focus - rotation * Vector3.forward * (height / Mathf.Sin(currentPitch * Mathf.Deg2Rad));
+            UpdateOrthographicScale();
         }
 
         private void LateUpdate()
@@ -108,19 +188,9 @@ namespace TowerDefense.Runtime
 
             ClampCameraPosition();
 
-            if (Mathf.Abs(state.Zoom) > 0.01f)
-            {
-                var pointerBeforeZoom = ScreenPointToGround(UnityEngine.Input.mousePosition);
-                var position = controlledCamera.transform.position;
-                var closeZoomScale = Mathf.Clamp(position.y / 12f, 0.12f, 1f);
-                position.y = Mathf.Clamp(position.y - state.Zoom * zoomSpeed * closeZoomScale, minHeight, maxHeight);
-                controlledCamera.transform.position = position;
-                UpdateOrthographicScale();
-                var pointerAfterZoom = ScreenPointToGround(UnityEngine.Input.mousePosition);
-                controlledCamera.transform.position += pointerBeforeZoom - pointerAfterZoom;
-                ClampCameraPosition();
-            }
-
+            Zoom(state.Zoom, UnityEngine.Input.mousePosition);
+            GlideZoom();
+            ClampCameraPosition();
             ApplyImpactFeedback();
             // Taken back off with the impact shake at the start of the next frame.
             var tremor = GroundTremor.Offset(controlledCamera.transform);

@@ -36,6 +36,34 @@ namespace TowerDefense.Tests
             Assert.True(progression.CanPurchase("tower_limit"));
         }
 
+        // Heavier Stones went from 10 ranks to 8 (user, 2026-11-23): a save with more is sold back.
+        [Test]
+        public void RanksAboveANodesMaximum_AreRefunded()
+        {
+            var tree = ScriptableObject.CreateInstance<SkillTreeDefinition>();
+            tree.nodes = new[]
+            {
+                new SkillNodeDefinition
+                {
+                    id = "stones",
+                    maxRanks = 8,
+                    costGrowthMultiplier = 1f,
+                    costs = new[] { new CurrencyAmount(CurrencyType.KillEssence, 3) }
+                }
+            };
+
+            var profile = new PlayerProfile();
+            for (var rank = 0; rank < 10; rank++)
+            {
+                profile.purchasedUpgradeIds.Add("stones");
+            }
+
+            var progression = new ProgressionService(tree, profile);
+
+            Assert.That(progression.GetPurchasedRank("stones"), Is.EqualTo(8));
+            Assert.That(profile.GetCurrency(CurrencyType.KillEssence), Is.EqualTo(6));
+        }
+
         [Test]
         public void StartsUnlockedNode_CountsAsPurchasedPrerequisite()
         {

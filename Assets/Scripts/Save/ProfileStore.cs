@@ -22,6 +22,7 @@ namespace TowerDefense.Save
 
             var json = File.ReadAllText(path);
             var profile = JsonUtility.FromJson<PlayerProfile>(json);
+            profile?.MigrateLevelIds();
             return profile ?? CreateDefaultProfile();
         }
 
@@ -109,7 +110,7 @@ namespace TowerDefense.Save
 
         private static PlayerProfile CreateDefaultProfile()
         {
-            var profile = new PlayerProfile();
+            var profile = new PlayerProfile { levelIdsVersion = 2 };
             profile.unlockedLevelIds.Add("level_01");
             return profile;
         }

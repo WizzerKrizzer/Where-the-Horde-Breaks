@@ -271,7 +271,7 @@ namespace TowerDefense.Runtime
             {
                 if (hordeIndex >= 0 && enemies.TryGetHordeAgentPosition(hordeIndex, out _))
                 {
-                    dealt = enemies.DamageHordeTarget(hordeIndex, damage);
+                    dealt = enemies.DamageHordeTarget(hordeIndex, damage, transform.position - flight * 3f);
                 }
                 else if (actor != null && actor.IsAlive)
                 {

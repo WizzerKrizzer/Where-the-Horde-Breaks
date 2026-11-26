@@ -99,7 +99,7 @@ namespace TowerDefense.Tests
                 var level = content.Levels[i];
                 cleanupObjects.Add(level);
                 cleanupObjects.Add(level.wave);
-                if (level.id == "level_02")
+                if (level.id == "test_lanes")
                 {
                     levelTwo = level;
                 }
@@ -206,7 +206,7 @@ namespace TowerDefense.Tests
                 manager.StopWave();
                 checkedLevels++;
             }
-            Assert.That(checkedLevels, Is.EqualTo(7), "Audit levels 1 (GPU horde since 2026-11-17), 2, 2.1, 4, 5, 6 and 7.");
+            Assert.That(checkedLevels, Is.EqualTo(8), "Audit levels 1 (GPU horde since 2026-11-17), 2 (the stone gorge, 2026-11-22), the test lanes, 2.1, 4, 5, 6 and 7.");
             Assert.That(CrowdSolverProfile.PositionIterations, Is.EqualTo(8));
         }
 

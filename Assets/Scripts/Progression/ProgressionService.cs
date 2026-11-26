@@ -13,6 +13,41 @@ namespace TowerDefense.Progression
         {
             tree = skillTree;
             profile = playerProfile;
+            RefundRanksAboveMax();
+        }
+
+        // A node made shorter after it was bought (user, 2026-11-23: Heavier Stones 10 ranks to 8):
+        // the ranks past its new maximum are sold back at what they cost.
+        private void RefundRanksAboveMax()
+        {
+            if (tree?.nodes == null || profile?.purchasedUpgradeIds == null)
+            {
+                return;
+            }
+
+            foreach (var node in tree.nodes)
+            {
+                if (node == null || node.startsUnlocked)
+                {
+                    continue;
+                }
+
+                var maxRank = GetMaxRank(node);
+                var owned = profile.purchasedUpgradeIds.Count(id => id == node.id);
+                while (owned > maxRank && maxRank > 0)
+                {
+                    owned--;
+                    if (node.costs != null)
+                    {
+                        foreach (var cost in ScaleCosts(node, owned))
+                        {
+                            profile.AddCurrency(cost.currency, cost.amount);
+                        }
+                    }
+
+                    profile.purchasedUpgradeIds.RemoveAt(profile.purchasedUpgradeIds.LastIndexOf(node.id));
+                }
+            }
         }
 
         public bool IsPurchased(string nodeId)

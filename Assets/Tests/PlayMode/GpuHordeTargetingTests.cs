@@ -2354,6 +2354,37 @@ namespace TowerDefense.Tests
         [UnityTest]
         public IEnumerator Brute_BlowSplashesTheTwoUnitsBehindTheOneItHits()
         {
+            var lost = new float[4];
+            yield return BruteSplashLosses(20f, 0u, lost);
+            Debug.Log($"Brute splash: struck lost {lost[0]:F1}, behind {lost[1]:F1} and {lost[2]:F1}, far {lost[3]:F1}.");
+            Assert.That(lost[0], Is.GreaterThan(0f), "The brute did not hit the unit in front of it.");
+            Assert.That(lost[1], Is.GreaterThan(0f), "The first unit behind took nothing from the swing.");
+            Assert.That(lost[2], Is.GreaterThan(0f), "The second unit behind took nothing from the swing.");
+            Assert.That(lost[1], Is.LessThan(lost[0]), "A unit behind took as much as the struck one.");
+            Assert.That(lost[3], Is.Zero, "A unit far behind was hit by the swing.");
+        }
+
+        // Level 2's brute (Handoff 2026-11-22): 8 to the one in front and its own 4, not 40% of the
+        // blow, to each of the two behind.
+        [UnityTest]
+        public IEnumerator Brute_OwnSplashDamageGoesToTheTwoBehind()
+        {
+            var definition = ScriptableObject.CreateInstance<EnemyDefinition>();
+            definition.splashDamage = 4f;
+            var lost = new float[4];
+            yield return BruteSplashLosses(8f, GpuHordeSimulation.SplashDamageBits(definition), lost);
+            Object.DestroyImmediate(definition);
+            Debug.Log($"Brute own splash: struck lost {lost[0]:F1}, behind {lost[1]:F1} and {lost[2]:F1}, far {lost[3]:F1}.");
+            Assert.That(lost[0], Is.GreaterThan(0f), "The brute did not hit the unit in front of it.");
+            Assert.That(lost[1], Is.EqualTo(lost[0] * 0.5f).Within(0.1f), "The first unit behind did not take 4 for each 8.");
+            Assert.That(lost[2], Is.EqualTo(lost[0] * 0.5f).Within(0.1f), "The second unit behind did not take 4 for each 8.");
+            Assert.That(lost[3], Is.Zero, "A unit far behind was hit by the swing.");
+        }
+
+        // One brute hits a line of four of our units for 4 s: the struck one, two just behind it and
+        // one far back. lost gets the health each lost.
+        private static IEnumerator BruteSplashLosses(float attackDamage, uint extraFlags, float[] lost)
+        {
             if (!SystemInfo.supportsComputeShaders)
             {
                 Assert.Ignore("Compute shaders are unavailable on this test device.");
@@ -2368,11 +2399,11 @@ namespace TowerDefense.Tests
             var state = State(-5f, 100f, -15f, false);
             state.Mass = 1f;
             state.MaxHealth = 100f;
-            state.AttackDamage = 20f;
+            state.AttackDamage = attackDamage;
             state.AttackInterval = 0.3f;
             state.WallDamageMultiplier = 1f;
             state.AlliedDamageMultiplier = 1f;
-            state.CombatFlags = GpuHordeSimulation.BruteBodyFlag;
+            state.CombatFlags = GpuHordeSimulation.BruteBodyFlag | extraFlags;
             simulation.SpawnBatch(new[] { state }, 1);
             var targets = new ICombatTarget[]
             {
@@ -2403,13 +2434,10 @@ namespace TowerDefense.Tests
             }
 
             simulation.Dispose();
-            float Lost(ICombatTarget target) => 1000f - (lowest.TryGetValue(target, out var health) ? health : 1000f);
-            Debug.Log($"Brute splash: struck lost {Lost(targets[0]):F1}, behind {Lost(targets[1]):F1} and {Lost(targets[2]):F1}, far {Lost(targets[3]):F1}.");
-            Assert.That(Lost(targets[0]), Is.GreaterThan(0f), "The brute did not hit the unit in front of it.");
-            Assert.That(Lost(targets[1]), Is.GreaterThan(0f), "The first unit behind took nothing from the swing.");
-            Assert.That(Lost(targets[2]), Is.GreaterThan(0f), "The second unit behind took nothing from the swing.");
-            Assert.That(Lost(targets[1]), Is.LessThan(Lost(targets[0])), "A unit behind took as much as the struck one.");
-            Assert.That(Lost(targets[3]), Is.Zero, "A unit far behind was hit by the swing.");
+            for (var i = 0; i < targets.Length; i++)
+            {
+                lost[i] = 1000f - (lowest.TryGetValue(targets[i], out var health) ? health : 1000f);
+            }
         }
 
         // An Orc Brute takes more room than a goblin (user, 2026-11-14: goblins stood inside its

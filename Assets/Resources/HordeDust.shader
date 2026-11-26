@@ -28,7 +28,7 @@ Shader "TowerDefense/HordeDust"
             #include "UnityCG.cginc"
 
             // Must match HordeSimulation.compute and HordeCorpse.shader.
-            #define CORPSE_STRIDE 12u
+            #define CORPSE_STRIDE 14u
             #define AIR_GRAVITY 15.7
             #define AIR_DRAG 0.6
             #define CORPSE_GROUND_DRAG 5.4

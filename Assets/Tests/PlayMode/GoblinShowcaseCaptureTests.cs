@@ -245,6 +245,52 @@ namespace TowerDefense.Tests
                 Name = "brute_alone_side", Count = 1, Brutes = 1, WarmUp = 4f, Seconds = 6f,
                 Free = (_, focus, forward) => (focus + Vector3.Cross(forward, Vector3.up) * 5f + Vector3.up * 1.4f, focus + Vector3.up * 1f)
             });
+            // The brute's death (user, 2026-11-23: it flattened at once; now it tips over from its
+            // feet): one killed a second in, from the side and from the game's 11 m; three killed
+            // side by side, to see the ways they lie.
+            shots.Add(new Shot
+            {
+                Name = "brute_death_side", Count = 1, Brutes = 1, WarmUp = 3f, Seconds = 4f, FollowUntil = 0.9f,
+                Free = (_, focus, forward) => (focus + Vector3.Cross(forward, Vector3.up) * 6f + Vector3.up * 1.6f, focus + Vector3.up * 0.9f),
+                Each = KillAt(1f, 2.5f)
+            });
+            shots.Add(new Shot { Name = "brute_death_11m", Count = 1, Brutes = 1, WarmUp = 3f, Seconds = 4f, FollowUntil = 0.9f, Height = _ => 11f, Each = KillAt(1f, 2.5f) });
+            shots.Add(new Shot
+            {
+                Name = "brutes_death_three", Count = 3, Brutes = 3, Burst = 3, Width = 5.4f, WarmUp = 3f, Seconds = 4f, FollowUntil = 0.9f,
+                Free = (_, focus, forward) => (focus + Vector3.Cross(forward, Vector3.up) * 9f + forward * 2f + Vector3.up * 4f, focus + Vector3.up * 0.6f),
+                Each = KillAt(1f, 5f)
+            });
+            // The dead keep the full model 5 s, then over 10 s turn into the low one (user,
+            // 2026-11-23): three brutes and a few goblins killed a second in, watched 18 s, close.
+            shots.Add(new Shot
+            {
+                Name = "corpses_detail_fade", Count = 9, Brutes = 3, Burst = 9, Width = 5.4f, WarmUp = 3f, Seconds = 18f, FollowUntil = 0.9f,
+                Free = (_, focus, forward) => (focus + Vector3.Cross(forward, Vector3.up) * 6f + forward * 1f + Vector3.up * 3.2f, focus + Vector3.up * 0.4f),
+                Each = KillAt(1f, 5f)
+            });
+            // Killed from a direction (user, 2026-11-23): shot from in front they go back, from the
+            // side sideways, from behind forwards. Brutes and goblins, one in three from each.
+            shots.Add(new Shot
+            {
+                Name = "deaths_by_direction", Count = 9, Brutes = 3, Burst = 9, Width = 5.4f, WarmUp = 3f, Seconds = 4f, FollowUntil = 0.9f,
+                Free = (_, focus, forward) => (focus + Vector3.Cross(forward, Vector3.up) * 7f + Vector3.up * 3.5f, focus + Vector3.up * 0.4f),
+                Each = KillFromAt(1f)
+            });
+            shots.Add(new Shot
+            {
+                Name = "deaths_by_direction_top", Count = 9, Brutes = 3, Burst = 9, Width = 5.4f, WarmUp = 3f, Seconds = 4f, FollowUntil = 0.9f,
+                Free = (_, focus, forward) => (focus + Vector3.up * 13f - forward * 0.5f, focus),
+                Each = KillFromAt(1f)
+            });
+            // The dead lie 20 s and sink into the ground over 4 s (user, 2026-11-23): killed a second
+            // in, watched 27 s, close and low.
+            shots.Add(new Shot
+            {
+                Name = "corpses_sink", Count = 9, Brutes = 3, Burst = 9, Width = 5.4f, WarmUp = 3f, Seconds = 27f, FollowUntil = 0.9f,
+                Free = (_, focus, forward) => (focus + Vector3.Cross(forward, Vector3.up) * 6f + forward * 1f + Vector3.up * 2.4f, focus + Vector3.up * 0.3f),
+                Each = KillFromAt(1f)
+            });
             // The same views of one goblin as of one brute (user, 2026-11-15): walking from the side
             // and from in front, a crowd from in front, and the blow at a barrier from the side and
             // from in front. Closer, as a goblin is smaller.
@@ -505,6 +551,50 @@ namespace TowerDefense.Tests
             Object.Destroy(texture);
             Object.Destroy(cameraObject);
             Assert.That(recorded, Is.GreaterThan(0), "No shot has one of the names in GOBLIN_SHOTS.");
+        }
+
+        // Kills the first sixteen at `at` seconds with one blow each, from 30 m ahead along the
+        // road (+x), 30 m to the side and 30 m behind, three at a time.
+        private static Action<PrehistoricTowerTests.World, float, Vector3> KillFromAt(float at)
+        {
+            var done = false;
+            return (world, t, focus) =>
+            {
+                if (done || t < at)
+                {
+                    return;
+                }
+
+                var from = new[] { new Vector3(30f, 0f, 0f), new Vector3(0f, 0f, 30f), new Vector3(-30f, 0f, 0f) };
+                for (var index = 0; index < 16; index++)
+                {
+                    // By threes: the brutes (every third) get one of each.
+                    world.Horde.DamageTarget(index, 100000f, focus + from[(index / 3) % 3]);
+                }
+
+                done = true;
+            };
+        }
+
+        // Kills the first sixteen at `at` seconds, each with one blow and no push.
+        private static Action<PrehistoricTowerTests.World, float, Vector3> KillAt(float at, float radius)
+        {
+            var done = false;
+            return (world, t, focus) =>
+            {
+                if (done || t < at)
+                {
+                    return;
+                }
+
+                // One blow each, as a stone kills (a blast would throw them).
+                for (var index = 0; index < 16; index++)
+                {
+                    world.Horde.DamageTarget(index, 100000f);
+                }
+
+                done = true;
+            };
         }
 
         // Bombs every `every` seconds from 0.5 s on, at places spread along and across the crowd,

@@ -5,7 +5,7 @@ namespace TowerDefense.Rewards
 {
     public sealed class RewardService
     {
-        public void ApplyLevelRewards(PlayerProfile profile, LevelDefinition level, bool won, bool perfect, int killEssenceMultiplier = 1)
+        public void ApplyLevelRewards(PlayerProfile profile, LevelDefinition level, bool won, int killEssenceMultiplier = 1)
         {
             if (!won)
             {
@@ -33,12 +33,6 @@ namespace TowerDefense.Rewards
             }
 
             progress.victories++;
-            if (perfect && !profile.perfectClearedLevelIds.Contains(level.id))
-            {
-                profile.perfectClearedLevelIds.Add(level.id);
-                profile.AddCurrency(level.perfectClearReward.currency, level.perfectClearReward.amount);
-                progress.perfectClearClaimed = true;
-            }
         }
 
         public void ApplyKillReward(PlayerProfile profile, EnemyDefinition enemy)

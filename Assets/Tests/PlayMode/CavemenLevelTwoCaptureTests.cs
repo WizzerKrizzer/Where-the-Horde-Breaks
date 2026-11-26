@@ -71,7 +71,9 @@ namespace TowerDefense.Tests
             var horde = Object.FindFirstObjectByType<HordeEnemyManager>();
             var towers = Object.FindFirstObjectByType<TowerManager>();
             Assert.That(session != null && router != null && enemies != null && towers != null, Is.True, "The Main scene is missing a part.");
-            session.SelectLevel("level_02");
+            // CAPTURE_LEVEL="level_02": the real level 2 instead of the test lanes (2026-11-23: the
+            // brutes' splash on the cavemen).
+            session.SelectLevel(System.Environment.GetEnvironmentVariable("CAPTURE_LEVEL") ?? "test_lanes");
             yield return null;
             router.enabled = false;
             typeof(PlayerInputRouter).GetProperty("Current").SetValue(router, default(GameInputState));

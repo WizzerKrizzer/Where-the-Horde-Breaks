@@ -72,7 +72,7 @@ namespace TowerDefense.Tests
             var weapon = Object.FindFirstObjectByType<ActiveWeaponController>();
             var enemies = Object.FindFirstObjectByType<EnemyManager>();
             var horde = Object.FindFirstObjectByType<HordeEnemyManager>();
-            session.SelectLevel("level_02");
+            session.SelectLevel("test_lanes");
             yield return null;
             router.enabled = false;
             typeof(PlayerInputRouter).GetProperty("Current").SetValue(router, default(GameInputState));

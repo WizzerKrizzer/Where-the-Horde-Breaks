@@ -9,22 +9,20 @@ namespace TowerDefense.Tests
     public sealed class RewardServiceTests
     {
         [Test]
-        public void ApplyLevelRewards_FirstPerfectClear_AwardsBothOneTimeRewards()
+        public void ApplyLevelRewards_FirstClear_AwardsItsOneTimeRewardOnce()
         {
             var level = ScriptableObject.CreateInstance<LevelDefinition>();
             level.id = "level_01";
             level.firstClearReward = new CurrencyAmount(CurrencyType.VictorySigil, 1);
-            level.perfectClearReward = new CurrencyAmount(CurrencyType.PerfectSigil, 1);
             level.replayReward = new CurrencyAmount(CurrencyType.KillEssence, 25);
 
             var profile = new PlayerProfile();
             var rewards = new RewardService();
 
-            rewards.ApplyLevelRewards(profile, level, won: true, perfect: true);
-            rewards.ApplyLevelRewards(profile, level, won: true, perfect: true);
+            rewards.ApplyLevelRewards(profile, level, won: true);
+            rewards.ApplyLevelRewards(profile, level, won: true);
 
             Assert.That(profile.GetCurrency(CurrencyType.VictorySigil), Is.EqualTo(1));
-            Assert.That(profile.GetCurrency(CurrencyType.PerfectSigil), Is.EqualTo(1));
             Assert.That(profile.GetCurrency(CurrencyType.KillEssence), Is.EqualTo(25));
         }
 
@@ -34,19 +32,33 @@ namespace TowerDefense.Tests
             var level = ScriptableObject.CreateInstance<LevelDefinition>();
             level.id = "level_01";
             level.firstClearReward = new CurrencyAmount(CurrencyType.VictorySigil, 1);
-            level.perfectClearReward = new CurrencyAmount(CurrencyType.PerfectSigil, 1);
             level.replayReward = new CurrencyAmount(CurrencyType.KillEssence, 25);
 
             var profile = new PlayerProfile();
             var rewards = new RewardService();
 
-            rewards.ApplyLevelRewards(profile, level, won: true, perfect: true);
+            rewards.ApplyLevelRewards(profile, level, won: true);
             profile.ClearCurrencies();
             profile.ClearLevelRewardProgress();
-            rewards.ApplyLevelRewards(profile, level, won: true, perfect: false);
+            rewards.ApplyLevelRewards(profile, level, won: true);
 
             Assert.That(profile.GetCurrency(CurrencyType.VictorySigil), Is.EqualTo(1));
             Assert.That(profile.GetCurrency(CurrencyType.KillEssence), Is.EqualTo(0));
+        }
+
+        // Old saves held Perfect Sigils (currency 2, removed 2026-11-23): loading drops them.
+        [Test]
+        public void MigrateLevelIds_DropsOldPerfectSigils()
+        {
+            var profile = new PlayerProfile { levelIdsVersion = 1 };
+            profile.currencies.Add(new CurrencyBalance { currency = (CurrencyType)2, amount = 3 });
+            profile.AddCurrency(CurrencyType.ChallengeToken, 2);
+
+            profile.MigrateLevelIds();
+
+            Assert.That(profile.currencies.Exists(balance => (int)balance.currency == 2), Is.False);
+            Assert.That(profile.GetCurrency(CurrencyType.ChallengeToken), Is.EqualTo(2));
+            Assert.That(profile.levelIdsVersion, Is.EqualTo(2));
         }
 
         [Test]
@@ -58,7 +70,7 @@ namespace TowerDefense.Tests
             source.unlockedLevelIds.Add("level_02");
             source.purchasedUpgradeIds.Add("archer_unlock");
             source.AddCurrency(CurrencyType.KillEssence, 37);
-            source.AddCurrency(CurrencyType.PerfectSigil, 1);
+            source.AddCurrency(CurrencyType.ChallengeToken, 1);
 
             store.SaveBalanceBotSnapshot(source, "Test Bot", "level_01");
 
@@ -68,7 +80,7 @@ namespace TowerDefense.Tests
             Assert.That(loaded.selectedLevelId, Is.EqualTo("level_02"));
             Assert.That(loaded.purchasedUpgradeIds, Does.Contain("archer_unlock"));
             Assert.That(loaded.GetCurrency(CurrencyType.KillEssence), Is.EqualTo(37));
-            Assert.That(loaded.GetCurrency(CurrencyType.PerfectSigil), Is.EqualTo(1));
+            Assert.That(loaded.GetCurrency(CurrencyType.ChallengeToken), Is.EqualTo(1));
         }
     }
 }

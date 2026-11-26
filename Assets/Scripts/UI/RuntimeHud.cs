@@ -69,6 +69,9 @@ namespace TowerDefense.UI
         private Button devToggleButton;
         private Button upgradeToggleButton;
         private GameObject resultPanel;
+        private Button resultRetryButton;
+        private Button resultUpgradesButton;
+        private Button resultContinueButton;
         private Text resultTitle;
         private Text resultBody;
         private GameObject devAutoPurchasePanel;
@@ -231,7 +234,7 @@ namespace TowerDefense.UI
                 text.AppendLine("Wave: endpoint flow test");
             }
             text.AppendLine($"Spawned: {enemies.TotalSpawned}   Alive: {enemies.ActiveEnemyCount}");
-            text.AppendLine($"{FormatCurrencyBalance(profile, CurrencyType.KillEssence)}   {FormatCurrencyBalance(profile, CurrencyType.VictorySigil)}   {FormatCurrencyBalance(profile, CurrencyType.PerfectSigil)}");
+            text.AppendLine($"{FormatCurrencyBalance(profile, CurrencyType.KillEssence)}   {FormatCurrencyBalance(profile, CurrencyType.VictorySigil)}");
             text.AppendLine($"{FormatCurrencyBalance(profile, CurrencyType.ChallengeToken)}   {FormatCurrencyBalance(profile, CurrencyType.BossCore)}");
 
             if (session.Finished)
@@ -538,10 +541,13 @@ namespace TowerDefense.UI
             ConfigureCenteredRect(resultTitle.GetComponent<RectTransform>(), new Vector2(0f, 156f), new Vector2(410f, 34f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0.5f));
             resultBody = CreateText("ResultBody", resultPanel.transform, Vector2.zero, TextAnchor.MiddleCenter, 14);
             ConfigureCenteredRect(resultBody.GetComponent<RectTransform>(), new Vector2(0f, 96f), new Vector2(420f, 94f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0.5f));
-            CreateButton("RetryButton", resultPanel.transform, "RETRY", new Vector2(-84f, 30f), new Vector2(124f, 28f), 13)
-                .onClick.AddListener(() => session.ResetToPlanning());
-            CreateButton("OpenUpgradesButton", resultPanel.transform, "UPGRADES", new Vector2(84f, 30f), new Vector2(124f, 28f), 13)
-                .onClick.AddListener(ShowUpgradePanel);
+            resultRetryButton = CreateButton("RetryButton", resultPanel.transform, "RETRY", new Vector2(-84f, 30f), new Vector2(124f, 28f), 13);
+            resultRetryButton.onClick.AddListener(() => session.ResetToPlanning());
+            resultUpgradesButton = CreateButton("OpenUpgradesButton", resultPanel.transform, "UPGRADES", new Vector2(84f, 30f), new Vector2(124f, 28f), 13);
+            resultUpgradesButton.onClick.AddListener(ShowUpgradePanel);
+            // CONTINUE only after a win (user, 2026-11-24).
+            resultContinueButton = CreateButton("ContinueButton", resultPanel.transform, "CONTINUE", new Vector2(140f, 30f), new Vector2(124f, 28f), 13);
+            resultContinueButton.onClick.AddListener(() => session.ContinueAfterWin());
             resultPanel.SetActive(false);
         }
 
@@ -1657,11 +1663,9 @@ namespace TowerDefense.UI
                 .onClick.AddListener(() => session.AddCurrency(CurrencyType.KillEssence, 10000));
             CreateButton("AddVictorySigil", content.transform, $"+10000 {FormatCurrencySymbol(CurrencyType.VictorySigil)}", new Vector2(0f, -38f), new Vector2(178f, 24f), 12)
                 .onClick.AddListener(() => session.AddCurrency(CurrencyType.VictorySigil, 10000));
-            CreateButton("AddPerfectSigil", content.transform, $"+10000 {FormatCurrencySymbol(CurrencyType.PerfectSigil)}", new Vector2(0f, -66f), new Vector2(178f, 24f), 12)
-                .onClick.AddListener(() => session.AddCurrency(CurrencyType.PerfectSigil, 10000));
-            CreateButton("AddChallengeToken", content.transform, $"+10000 {FormatCurrencySymbol(CurrencyType.ChallengeToken)}", new Vector2(0f, -94f), new Vector2(178f, 24f), 12)
+            CreateButton("AddChallengeToken", content.transform, $"+10000 {FormatCurrencySymbol(CurrencyType.ChallengeToken)}", new Vector2(0f, -66f), new Vector2(178f, 24f), 12)
                 .onClick.AddListener(() => session.AddCurrency(CurrencyType.ChallengeToken, 10000));
-            CreateButton("AddBossCore", content.transform, $"+10000 {FormatCurrencySymbol(CurrencyType.BossCore)}", new Vector2(0f, -122f), new Vector2(178f, 24f), 12)
+            CreateButton("AddBossCore", content.transform, $"+10000 {FormatCurrencySymbol(CurrencyType.BossCore)}", new Vector2(0f, -94f), new Vector2(178f, 24f), 12)
                 .onClick.AddListener(() => session.AddCurrency(CurrencyType.BossCore, 10000));
 
             var speedLabel = CreateText("DevSpeedTitle", content.transform, Vector2.zero, TextAnchor.MiddleCenter, 11);
@@ -1883,7 +1887,7 @@ namespace TowerDefense.UI
 
         private void CreateDevLevelMapsDropdown(Transform parent)
         {
-            var levels = session.AllLevels;
+            var levels = session.ListedLevels;
             var count = levels != null ? levels.Count : 0;
             var height = Mathf.Max(36f, count * 28f + 8f);
             devLevelMapsDropdown = CreatePanel(
@@ -1939,8 +1943,9 @@ namespace TowerDefense.UI
 
             return level.id switch
             {
-                "level_02" => "LEVEL 2 - CHOKE QUEUE",
-                "level_02_1" => "LEVEL 2.1 - THREE EXITS",
+                "level_02" => "LEVEL 2 - STONE GORGE",
+                "test_lanes" => "TEST - CHOKE QUEUE",
+                "level_02_1" => "TEST - THREE EXITS",
                 "level_03" => "LEVEL 3",
                 "level_04" => "LEVEL 4 - 10K TEST",
                 "level_05" => "LEVEL 5 - 100K TEST",
@@ -2190,6 +2195,7 @@ namespace TowerDefense.UI
                 return;
             }
 
+            PlaceResultButtons(session.Won);
             resultTitle.text = session.Won ? "VICTORY" : "DEFEAT";
             resultTitle.color = session.Won ? PlaceholderPalette.Grey(.859f, 1f) : PlaceholderPalette.Grey(.533f, 1f);
             var earnedText = FormatRunCurrencyDeltas();
@@ -2204,6 +2210,19 @@ namespace TowerDefense.UI
             resultBody.text = session.Won
                 ? $"Wave cleared. Lives: {session.Lives}\nKilled: {session.EnemiesKilled}\nEarned: {earnedText}{testingText}{testProgressText}"
                 : $"The horde broke through. Killed: {session.EnemiesKilled}\nEarned: {earnedText}{testingText}{testProgressText}";
+        }
+
+        // Three buttons after a win (RETRY, UPGRADES, CONTINUE), two after a loss.
+        private void PlaceResultButtons(bool won)
+        {
+            if (resultRetryButton == null || resultUpgradesButton == null || resultContinueButton == null)
+            {
+                return;
+            }
+
+            resultContinueButton.gameObject.SetActive(won);
+            resultRetryButton.GetComponent<RectTransform>().anchoredPosition = new Vector2(won ? -140f : -84f, 30f);
+            resultUpgradesButton.GetComponent<RectTransform>().anchoredPosition = new Vector2(won ? 0f : 84f, 30f);
         }
 
         private void UpdateDevAutoPurchasePanel()
@@ -2587,7 +2606,7 @@ namespace TowerDefense.UI
 
         private void AddLevelCodexEntries(List<CodexEntry> entries)
         {
-            var levels = session.AllLevels;
+            var levels = session.ListedLevels;
             if (levels == null || levels.Count == 0)
             {
                 return;
@@ -2650,7 +2669,6 @@ namespace TowerDefense.UI
         {
             var progress = session.GetLevelProgress(level.id);
             var firstClearClaimed = progress.firstClearClaimed || session.Profile.clearedLevelIds.Contains(level.id);
-            var perfectClearClaimed = progress.perfectClearClaimed || session.Profile.perfectClearedLevelIds.Contains(level.id);
             var text = new StringBuilder();
             text.AppendLine(level.displayName);
             text.AppendLine();
@@ -2691,7 +2709,6 @@ namespace TowerDefense.UI
             text.AppendLine($"Normal: {FormatRewardStatus(progress.attempts > 0, "Started")}");
             text.AppendLine($"Essence: 2 {FormatCurrencySymbol(CurrencyType.KillEssence)} per 10 enemy mass killed");
             text.AppendLine($"Victory Sigil: {FormatRewardStatus(firstClearClaimed, FormatCurrencyAmount(level.firstClearReward))}");
-            text.AppendLine($"Perfect Sigil: {FormatRewardStatus(perfectClearClaimed, FormatCurrencyAmount(level.perfectClearReward))}");
             text.AppendLine($"Boss Sigil: {FormatRewardStatus(progress.bossClearClaimed, FormatCurrencyAmount(level.bossClearReward), "planned")}");
             text.Append($"Challenge Sigil: {FormatRewardStatus(progress.challengeClaimed, FormatCurrencyAmount(level.challengeReward), "planned")}");
             return text.ToString();
@@ -2965,7 +2982,7 @@ namespace TowerDefense.UI
             }
 
             var profile = session.Profile;
-            upgradeCurrencyText.text = $"{FormatCurrencyBalance(profile, CurrencyType.KillEssence)}   {FormatCurrencyBalance(profile, CurrencyType.VictorySigil)}   {FormatCurrencyBalance(profile, CurrencyType.PerfectSigil)}   {FormatCurrencyBalance(profile, CurrencyType.ChallengeToken)}   {FormatCurrencyBalance(profile, CurrencyType.BossCore)}";
+            upgradeCurrencyText.text = $"{FormatCurrencyBalance(profile, CurrencyType.KillEssence)}   {FormatCurrencyBalance(profile, CurrencyType.VictorySigil)}   {FormatCurrencyBalance(profile, CurrencyType.ChallengeToken)}   {FormatCurrencyBalance(profile, CurrencyType.BossCore)}";
             // In a challenge the tree is its budget's, and its rule is written over it (user, 2026-11-19).
             if (session.InChallenge)
             {
@@ -3887,8 +3904,6 @@ namespace TowerDefense.UI
                     return "●";
                 case CurrencyType.VictorySigil:
                     return "◆";
-                case CurrencyType.PerfectSigil:
-                    return "◇";
                 case CurrencyType.ChallengeToken:
                     return "▲";
                 case CurrencyType.BossCore:

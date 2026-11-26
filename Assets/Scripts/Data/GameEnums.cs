@@ -2,11 +2,12 @@ namespace TowerDefense.Data
 {
     public enum CurrencyType
     {
-        KillEssence,
-        VictorySigil,
-        PerfectSigil,
-        ChallengeToken,
-        BossCore
+        // Fixed numbers: saves store them. 2 was the Perfect Sigil, removed on 2026-11-23 (user:
+        // not needed); PlayerProfile.MigrateLevelIds drops old balances of it.
+        KillEssence = 0,
+        VictorySigil = 1,
+        ChallengeToken = 3,
+        BossCore = 4
     }
 
     public enum EnemyRole

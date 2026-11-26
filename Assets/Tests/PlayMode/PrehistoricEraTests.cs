@@ -82,7 +82,8 @@ namespace TowerDefense.Tests
             // four towers with 13 nodes each, and the mammoth's Brute Tosser.
             // +5 (2026-11-18): More Towers, Gatherers, the wall, its health and Extra Slinger.
             // +1 (2026-11-19): Auto Throw, a special for 2 Challenge Sigils.
-            Assert.That(nodes.Length, Is.EqualTo(67));
+            // +2 (2026-11-24): Wider Shake and More Spears, the heavy spear's and volley's own upgrades.
+            Assert.That(nodes.Length, Is.EqualTo(69));
             // The heavy spear and the volley are specials, for Challenge Sigils (user, 2026-11-18).
             foreach (var id in new[] { "spear_heavy", "spear_volley" })
             {

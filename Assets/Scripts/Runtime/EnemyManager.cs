@@ -982,10 +982,11 @@ namespace TowerDefense.Runtime
             return hordePrototype != null && hordePrototype.IsRunning && hordePrototype.TryGetAgentPosition(targetIndex, out position);
         }
 
-        public float DamageHordeTarget(int targetIndex, float damage)
+        // `from`: where the blow came from, so a kill falls away from it.
+        public float DamageHordeTarget(int targetIndex, float damage, Vector3? from = null)
         {
             return hordePrototype != null && hordePrototype.IsRunning
-                ? hordePrototype.DamageTarget(targetIndex, damage)
+                ? hordePrototype.DamageTarget(targetIndex, damage, from)
                 : 0f;
         }
 
@@ -994,10 +995,10 @@ namespace TowerDefense.Runtime
             return hordePrototype != null && hordePrototype.IsRunning && hordePrototype.TryReserveDamage(targetIndex, damage);
         }
 
-        public float ResolveReservedHordeDamage(int targetIndex, float damage)
+        public float ResolveReservedHordeDamage(int targetIndex, float damage, Vector3? from = null)
         {
             return hordePrototype != null && hordePrototype.IsRunning
-                ? hordePrototype.ResolveReservedDamage(targetIndex, damage)
+                ? hordePrototype.ResolveReservedDamage(targetIndex, damage, from)
                 : 0f;
         }
 

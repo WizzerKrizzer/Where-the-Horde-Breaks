@@ -21,6 +21,8 @@ namespace TowerDefense.Runtime
         private Texture2D field;
         private Rect bounds;
         private EnvironmentTilePackage environmentPackage;
+        private Color dirtColor;
+        private Color groundColor;
         public Rect WorldBounds => bounds;
         public EnvironmentTilePackageId PackageId => environmentPackage?.Id ?? EnvironmentTilePackageId.Prehistoric;
         // Placeholder roads have no lane markings.
@@ -44,6 +46,8 @@ namespace TowerDefense.Runtime
             var root = new GameObject("RoadSurface_Continuous");
             root.transform.SetParent(parent, false);
             var surface = root.AddComponent<RoadSurface>();
+            surface.dirtColor = level != null ? level.roadDirtColor : default;
+            surface.groundColor = level != null ? level.groundColor : default;
             surface.environmentPackage = EnvironmentTilePackages.Resolve(level != null
                 ? level.environmentTilePackage
                 : EnvironmentTilePackageId.Prehistoric);
@@ -192,8 +196,12 @@ namespace TowerDefense.Runtime
                 name = "Placeholder road and ground"
             };
             material.SetTexture("_RoadField", field);
-            material.SetColor("_GroundColor", PlaceholderPalette.Ground);
+            material.SetColor("_GroundColor", groundColor.a > 0f ? groundColor : PlaceholderPalette.Ground);
             material.SetColor("_RoadColor", PlaceholderPalette.Road);
+            if (dirtColor.a > 0f)
+            {
+                material.SetColor("_DirtColor", dirtColor);
+            }
             material.SetVector("_WorldRect", new Vector4(bounds.xMin, bounds.yMin, bounds.width, bounds.height));
             owned.Add(material);
             var mesh = new Mesh { name = "Continuous road and terrain" };

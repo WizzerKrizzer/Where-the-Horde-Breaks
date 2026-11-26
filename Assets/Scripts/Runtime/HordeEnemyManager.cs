@@ -728,6 +728,10 @@ namespace TowerDefense.Runtime
                 {
                     health[totalSpawned] = UnityEngine.Random.Range(wave.runnerHealthMin, wave.runnerHealthMax);
                 }
+                else if (definition != null && definition.randomHealthMin > 0f && definition.randomHealthMax >= definition.randomHealthMin)
+                {
+                    health[totalSpawned] = UnityEngine.Random.Range(definition.randomHealthMin, definition.randomHealthMax);
+                }
                 if (definition != null && definition.healsEnemies && definition.healAmount > 0f)
                 {
                     healers.Add(totalSpawned);
@@ -897,10 +901,12 @@ namespace TowerDefense.Runtime
             var entranceDepth = usesOpenFieldNavigation
                 ? GetSpawnClearanceDiameter() * 2.4f
                 : Mathf.Max(GetSpawnClearanceDiameter() * 1.6f, activeRoadHalfWidth * 0.75f);
+            // With two entrances (level 2) each goblin comes in at either, at random: half and half.
+            var entranceIndex = flowField.EntranceCount > 1 ? UnityEngine.Random.Range(0, flowField.EntranceCount) : 0;
             for (var attempt = 0; attempt < 16; attempt++)
             {
                 var entrance = flowField.GetSpawnPoint(
-                    UnityEngine.Random.Range(-usableHalfWidth, usableHalfWidth));
+                    UnityEngine.Random.Range(-usableHalfWidth, usableHalfWidth), entranceIndex);
                 var candidate = entrance - flowField.GetDirection(entrance).normalized *
                     UnityEngine.Random.Range(0f, entranceDepth);
                 if (flowField.IsWalkable(candidate))
@@ -909,7 +915,7 @@ namespace TowerDefense.Runtime
                 }
             }
 
-            return flowField.GetSpawnPoint(UnityEngine.Random.Range(-usableHalfWidth, usableHalfWidth));
+            return flowField.GetSpawnPoint(UnityEngine.Random.Range(-usableHalfWidth, usableHalfWidth), entranceIndex);
         }
 
         private static float Hash01(uint value, uint salt)
@@ -1190,10 +1196,11 @@ namespace TowerDefense.Runtime
             return true;
         }
 
-        public float ResolveReservedDamage(int targetIndex, float damage)
+        // `from`: where the blow came from, so a kill falls away from it.
+        public float ResolveReservedDamage(int targetIndex, float damage, Vector3? from = null)
         {
             ReleaseReservedDamage(targetIndex, damage);
-            return ApplyDamage(targetIndex, damage);
+            return ApplyDamage(targetIndex, damage, from);
         }
 
         public void ReleaseReservedDamage(int targetIndex, float damage)
@@ -1232,9 +1239,9 @@ namespace TowerDefense.Runtime
             return true;
         }
 
-        public float DamageTarget(int targetIndex, float damage)
+        public float DamageTarget(int targetIndex, float damage, Vector3? from = null)
         {
-            return ApplyDamage(targetIndex, damage);
+            return ApplyDamage(targetIndex, damage, from);
         }
 
         public bool QueueProjectile(
@@ -1688,7 +1695,7 @@ namespace TowerDefense.Runtime
             return bestIndex;
         }
 
-        private float ApplyDamage(int index, float damage)
+        private float ApplyDamage(int index, float damage, Vector3? from = null)
         {
             if (index < 0 || index >= totalSpawned || !alive[index] || health[index] <= 0f || damage <= 0f)
             {
@@ -1699,7 +1706,7 @@ namespace TowerDefense.Runtime
             health[index] -= damage;
             if (gpuSimulation != null)
             {
-                gpuSimulation.QueueDamage(index, damage);
+                gpuSimulation.QueueDamage(index, damage, from);
                 return appliedDamage;
             }
 

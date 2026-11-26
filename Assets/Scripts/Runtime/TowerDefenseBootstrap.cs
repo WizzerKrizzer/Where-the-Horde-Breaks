@@ -87,12 +87,19 @@ namespace TowerDefense.Runtime
             mapRoot = new GameObject("LevelMap");
             CreateGround(mapRoot.transform, level);
             var route = CreatePath(level, mapRoot.transform);
-            if (level != null && level.sceneryLayout == 1)
+            if (level != null && (level.sceneryLayout == 1 || level.sceneryLayout == 2))
             {
                 var size = level.groundSize;
                 var center = level.groundCenter;
-                LevelScenery.CreateLevelOne(mapRoot.transform, route,
-                    new Rect(center.x - size.x * 0.5f, center.z - size.z * 0.5f, size.x, size.z));
+                var area = new Rect(center.x - size.x * 0.5f, center.z - size.z * 0.5f, size.x, size.z);
+                if (level.sceneryLayout == 1)
+                {
+                    LevelScenery.CreateLevelOne(mapRoot.transform, route, area);
+                }
+                else
+                {
+                    LevelScenery.CreateStoneGorge(mapRoot.transform, route, area);
+                }
             }
 
             if (level != null && level.wallHealth > 0f && route.HasUsableRoute)
@@ -594,27 +601,88 @@ namespace TowerDefense.Runtime
             level.cameraMinBounds = new Vector2(-24f, -16f);
             level.cameraMaxBounds = new Vector2(17f, 16f);
             level.firstClearReward = new CurrencyAmount(CurrencyType.VictorySigil, 1);
-            level.perfectClearReward = new CurrencyAmount(CurrencyType.PerfectSigil, 1);
             level.replayReward = new CurrencyAmount(CurrencyType.KillEssence, 8);
             level.bossClearReward = new CurrencyAmount(CurrencyType.BossCore, 1);
             level.challengeReward = new CurrencyAmount(CurrencyType.ChallengeToken, 1);
             level.recommendedTactics = "Goblins pile up where the road turns: put slingers there.";
             // Level 1's challenges (user, 2026-11-19): open after its first win, picked before a run,
             // each paid once in Challenge Sigils. Each gives a budget to spend on a fresh tree (user,
-            // 2026-11-19). Aimed at about 2, 4 and 7 tries. TEMPORARY rules, budgets and rewards.
+            // 2026-11-19). Bot-tuned 2026-11-25 (mean of 20 ladders): easy try 1, medium ~3, hard ~8-9. TEMPORARY rules, budgets and rewards.
             level.challenges = new[]
             {
                 new ChallengeRule { id = "small_outpost", difficulty = "Easy", displayName = "Small Outpost", description = "at most 3 towers",
                     maxTowers = 3, reward = new CurrencyAmount(CurrencyType.ChallengeToken, 1),
-                    budget = new[] { new CurrencyAmount(CurrencyType.KillEssence, 135) } },
+                    budget = new[] { new CurrencyAmount(CurrencyType.KillEssence, 185), new CurrencyAmount(CurrencyType.ChallengeToken, 1) } },
                 new ChallengeRule { id = "no_spear", difficulty = "Medium", displayName = "No Spear", description = "the spear is not thrown",
                     disallowActiveWeapon = true, reward = new CurrencyAmount(CurrencyType.ChallengeToken, 2),
-                    budget = new[] { new CurrencyAmount(CurrencyType.KillEssence, 150), new CurrencyAmount(CurrencyType.ChallengeToken, 1) } },
+                    budget = new[] { new CurrencyAmount(CurrencyType.KillEssence, 110), new CurrencyAmount(CurrencyType.ChallengeToken, 2) } },
                 // 400 goblins in the time of 200, and no wall: one goblin through loses (user, 2026-11-19).
                 new ChallengeRule { id = "double_horde", difficulty = "Hard", displayName = "Double Horde", description = "400 goblins, twice as fast, no wall",
                     disableWall = true, wave = levelOneDoubleWave, reward = new CurrencyAmount(CurrencyType.ChallengeToken, 3),
-                    budget = new[] { new CurrencyAmount(CurrencyType.KillEssence, 185), new CurrencyAmount(CurrencyType.ChallengeToken, 2) } }
+                    budget = new[] { new CurrencyAmount(CurrencyType.KillEssence, 210), new CurrencyAmount(CurrencyType.ChallengeToken, 3) } }
             };
+
+            // Level 2, the stone gorge (Handoff 2026-11-22): two entrances at the top that merge, a
+            // long straight down, a 2 m gap, then right to the wall. The goblins are level 1's,
+            // 280 of them, half from each entrance, 10 a second. TEMPORARY until the bot calibrates it.
+            var stoneGorgeWave = UnityEngine.Object.Instantiate(levelOneWave);
+            stoneGorgeWave.id = "wave_02_stone_gorge";
+            // 460 goblins and 36 brutes in about 26 s (user, 2026-11-23; 420 earlier that day): ~18 goblins and ~1.4 brutes
+            // a second, scattered. TEMPORARY until the bot calibrates it.
+            stoneGorgeWave.continuousSpawnRate = (StoneGorgeRunners + StoneGorgeBrutes) / 26f;
+            // The Orc Brute's numbers decided on 2026-11-22 (Handoff), on a copy so the test maps keep
+            // the old brute: 88 to 116 health (user, 2026-11-23; was 72), 2.04 m/s (20% faster than 1.7, user 2026-11-23; the wave's 1.5 times faster walk included), a blow
+            // every 1.8 s, 8 to the one in front and 4 to up to two behind it, 3 to the wall, paid
+            // like 6 goblins. TEMPORARY until the bot calibrates it.
+            var gorgeBrute = UnityEngine.Object.Instantiate(brute);
+            gorgeBrute.name = "brute";
+            gorgeBrute.maxHealth = 116f;
+            gorgeBrute.randomHealthMin = 88f;
+            gorgeBrute.randomHealthMax = 116f;
+            gorgeBrute.speed = 1.7f * 1.2f / stoneGorgeWave.enemySpeedMultiplier;
+            gorgeBrute.attackInterval = 1.8f;
+            gorgeBrute.attackDamage = 8f;
+            gorgeBrute.alliedDamageMultiplier = 1f;
+            gorgeBrute.splashDamage = 4f;
+            gorgeBrute.wallDamageMultiplier = 3f / 8f;
+            gorgeBrute.rewardMass = 6f;
+            stoneGorgeWave.entries = BuildStoneGorgeWaveEntries(runner, gorgeBrute);
+            stoneGorgeWave.totalEnemyCount = StoneGorgeRunners + StoneGorgeBrutes;
+
+            var stoneGorge = ScriptableObject.CreateInstance<LevelDefinition>();
+            stoneGorge.id = "level_02";
+            stoneGorge.displayName = "Stone Gorge";
+            stoneGorge.startingLives = 1;
+            stoneGorge.wave = stoneGorgeWave;
+            stoneGorge.useDataHordePrototype = true;
+            stoneGorge.wallHealth = 20f;
+            stoneGorge.wallDistanceFromEnd = 24f;
+            stoneGorge.sceneryLayout = 2;
+            stoneGorge.pathWaypoints = CreateStoneGorgePath(true);
+            stoneGorge.pathWaypointWidths = CreateStoneGorgeWidths();
+            stoneGorge.secondaryPathWaypoints = CreateStoneGorgePath(false);
+            stoneGorge.secondaryPathWaypointWidths = CreateStoneGorgeWidths();
+            stoneGorge.useSquarePathCorners = true;
+            stoneGorge.roadWidth = 4f;
+            // Light gravel on grey rock, not level 1's brown dirt.
+            stoneGorge.roadDirtColor = new Color(0.56f, 0.53f, 0.47f, 1f);
+            stoneGorge.groundColor = new Color(0.33f, 0.32f, 0.31f, 1f);
+            stoneGorge.groundCenter = new Vector3(7f, -0.08f, -4f);
+            stoneGorge.groundSize = new Vector3(52f, 0.1f, 42f);
+            stoneGorge.environmentTilePackage = EnvironmentTilePackageId.Prehistoric;
+            stoneGorge.cameraPosition = new Vector3(9f, 52f, -38f);
+            stoneGorge.cameraFieldOfView = 45f;
+            stoneGorge.cameraMinHeight = 8f;
+            stoneGorge.cameraMaxHeight = 70f;
+            stoneGorge.cameraPanSpeed = 30f;
+            stoneGorge.cameraMouseDragSensitivity = 3.8f;
+            stoneGorge.cameraMinBounds = new Vector2(-22f, -30f);
+            stoneGorge.cameraMaxBounds = new Vector2(36f, 22f);
+            stoneGorge.firstClearReward = new CurrencyAmount(CurrencyType.VictorySigil, 1);
+            stoneGorge.replayReward = new CurrencyAmount(CurrencyType.KillEssence, 8);
+            stoneGorge.bossClearReward = new CurrencyAmount(CurrencyType.BossCore, 1);
+            stoneGorge.challengeReward = new CurrencyAmount(CurrencyType.ChallengeToken, 1);
+            stoneGorge.recommendedTactics = "Two streams meet at the top: hold the long straight and the narrow gap.";
 
             var levelTwoWave = ScriptableObject.CreateInstance<WaveDefinition>();
             levelTwoWave.id = "wave_02_placeholder";
@@ -638,7 +706,8 @@ namespace TowerDefense.Runtime
             };
 
             var levelTwo = ScriptableObject.CreateInstance<LevelDefinition>();
-            levelTwo.id = "level_02";
+            // The old level 2, now a test map (2026-11-22): the capture tests still use it.
+            levelTwo.id = "test_lanes";
             levelTwo.displayName = "Three-Lane Horde Test";
             levelTwo.startingLives = 12;
             levelTwo.preventLifeLoss = true;
@@ -662,7 +731,6 @@ namespace TowerDefense.Runtime
             levelTwo.cameraMinBounds = new Vector2(-62f, -34f);
             levelTwo.cameraMaxBounds = new Vector2(62f, 34f);
             levelTwo.firstClearReward = new CurrencyAmount(CurrencyType.VictorySigil, 1);
-            levelTwo.perfectClearReward = new CurrencyAmount(CurrencyType.PerfectSigil, 1);
             levelTwo.replayReward = new CurrencyAmount(CurrencyType.KillEssence, 12);
             levelTwo.bossClearReward = new CurrencyAmount(CurrencyType.BossCore, 1);
             levelTwo.challengeReward = new CurrencyAmount(CurrencyType.ChallengeToken, 1);
@@ -712,7 +780,6 @@ namespace TowerDefense.Runtime
             levelTwoPointOne.cameraMinBounds = new Vector2(-62f, -34f);
             levelTwoPointOne.cameraMaxBounds = new Vector2(62f, 34f);
             levelTwoPointOne.firstClearReward = new CurrencyAmount(CurrencyType.VictorySigil, 1);
-            levelTwoPointOne.perfectClearReward = new CurrencyAmount(CurrencyType.PerfectSigil, 1);
             levelTwoPointOne.replayReward = new CurrencyAmount(CurrencyType.KillEssence, 12);
             levelTwoPointOne.bossClearReward = new CurrencyAmount(CurrencyType.BossCore, 1);
             levelTwoPointOne.challengeReward = new CurrencyAmount(CurrencyType.ChallengeToken, 1);
@@ -745,7 +812,6 @@ namespace TowerDefense.Runtime
             levelThree.cameraMinBounds = new Vector2(-74f, -41f);
             levelThree.cameraMaxBounds = new Vector2(74f, 41f);
             levelThree.firstClearReward = new CurrencyAmount(CurrencyType.VictorySigil, 1);
-            levelThree.perfectClearReward = new CurrencyAmount(CurrencyType.PerfectSigil, 1);
             levelThree.replayReward = new CurrencyAmount(CurrencyType.KillEssence, 16);
             levelThree.bossClearReward = new CurrencyAmount(CurrencyType.BossCore, 1);
             levelThree.challengeReward = new CurrencyAmount(CurrencyType.ChallengeToken, 1);
@@ -780,7 +846,6 @@ namespace TowerDefense.Runtime
             levelFour.cameraMinBounds = new Vector2(-112f, -63f);
             levelFour.cameraMaxBounds = new Vector2(112f, 63f);
             levelFour.firstClearReward = new CurrencyAmount(CurrencyType.VictorySigil, 1);
-            levelFour.perfectClearReward = new CurrencyAmount(CurrencyType.PerfectSigil, 1);
             levelFour.replayReward = new CurrencyAmount(CurrencyType.KillEssence, 28);
             levelFour.bossClearReward = new CurrencyAmount(CurrencyType.BossCore, 1);
             levelFour.challengeReward = new CurrencyAmount(CurrencyType.ChallengeToken, 1);
@@ -823,7 +888,6 @@ namespace TowerDefense.Runtime
             levelFive.cameraMinBounds = new Vector2(-190f, -170f);
             levelFive.cameraMaxBounds = new Vector2(190f, 170f);
             levelFive.firstClearReward = new CurrencyAmount(CurrencyType.VictorySigil, 1);
-            levelFive.perfectClearReward = new CurrencyAmount(CurrencyType.PerfectSigil, 1);
             levelFive.replayReward = new CurrencyAmount(CurrencyType.KillEssence, 40);
             levelFive.bossClearReward = new CurrencyAmount(CurrencyType.BossCore, 1);
             levelFive.challengeReward = new CurrencyAmount(CurrencyType.ChallengeToken, 1);
@@ -874,7 +938,6 @@ namespace TowerDefense.Runtime
             levelSix.cameraMinBounds = new Vector2(-78f, -34f);
             levelSix.cameraMaxBounds = new Vector2(78f, 38f);
             levelSix.firstClearReward = new CurrencyAmount(CurrencyType.VictorySigil, 1);
-            levelSix.perfectClearReward = new CurrencyAmount(CurrencyType.PerfectSigil, 1);
             levelSix.replayReward = new CurrencyAmount(CurrencyType.KillEssence, 20);
             levelSix.bossClearReward = new CurrencyAmount(CurrencyType.BossCore, 1);
             levelSix.challengeReward = new CurrencyAmount(CurrencyType.ChallengeToken, 1);
@@ -931,7 +994,6 @@ namespace TowerDefense.Runtime
             levelSeven.cameraMinBounds = new Vector2(-70f, -70f);
             levelSeven.cameraMaxBounds = new Vector2(70f, 70f);
             levelSeven.firstClearReward = new CurrencyAmount(CurrencyType.VictorySigil, 1);
-            levelSeven.perfectClearReward = new CurrencyAmount(CurrencyType.PerfectSigil, 1);
             levelSeven.replayReward = new CurrencyAmount(CurrencyType.KillEssence, 20);
             levelSeven.bossClearReward = new CurrencyAmount(CurrencyType.BossCore, 1);
             levelSeven.challengeReward = new CurrencyAmount(CurrencyType.ChallengeToken, 1);
@@ -1003,30 +1065,31 @@ namespace TowerDefense.Runtime
                 RankCosts(TreeNode("essence_gatherers", "Gatherers", "+3 Kill Essence after each run.", "essence", new Vector2(0f, -200f), 5, CurrencyType.KillEssence, 2, 2f, "volley_core", false,
                     TreeEffect(UpgradeEffectType.LevelEndKillEssenceFlat, 3f)), 0, 0, 0, 10, 26),
                 // Slinger stones +12% a rank and throws +8% a rank (user, 2026-11-18; they were 10% and 6%).
-                TreeNode("slingers_damage", "Heavier Stones", "Slinger stones hit harder.", "damage", new Vector2(-481f, -18f), 10, CurrencyType.KillEssence, 2, 1.2f, "slingers_unlock", false,
+                TreeNode("slingers_damage", "Heavier Stones", "Slinger stones hit harder.", "damage", new Vector2(-481f, -18f), 8, CurrencyType.KillEssence, 2, 1.2f, "slingers_unlock", false,
                     TreeEffect(UpgradeEffectType.TowerDamagePercent, 12f, "slingers")),
                 TreeNode("slingers_speed", "Quick Slings", "Slingers throw faster.", "speed", new Vector2(-667f, 48f), 8, CurrencyType.KillEssence, 3, 1.2f, "slingers_unlock", false,
                     TreeEffect(UpgradeEffectType.TowerFireRatePercent, 8f, "slingers")),
-                TreeNode("slingers_range", "Long Cords", "Slingers reach further.", "range", new Vector2(-571f, 13f), 5, CurrencyType.KillEssence, 4, 1.25f, "slingers_unlock", false,
+                TreeNode("slingers_range", "Long Cords", "Slingers reach further.", "range", new Vector2(-571f, 13f), 6, CurrencyType.KillEssence, 4, 1.25f, "slingers_unlock", false,
                     TreeEffect(UpgradeEffectType.TowerRangeFlat, 0.4f, "slingers")),
-                TreeNode("slingers_stun", "Stunning Stones", "Special: a stone sometimes stuns the goblin it hits (15%, 0.6 s).", "stun", new Vector2(-674f, 153f), 1, CurrencyType.ChallengeToken, 2, 1.2f, "slingers_unlock", true,
-                    TreeEffect(UpgradeEffectType.TowerStunChancePercent, 15f, "slingers"), TreeEffect(UpgradeEffectType.TowerStunSecondsFlat, 0.6f, "slingers")),
-                TreeNode("slingers_stun_chance", "Sure Stun", "Stunning Stones: +5% chance to stun.", "stun|up", new Vector2(-777f, 120f), 5, CurrencyType.KillEssence, 6, 1.25f, "slingers_stun", false,
-                    TreeEffect(UpgradeEffectType.TowerStunChancePercent, 5f, "slingers")),
+                // Specials toned down (user, 2026-11-24): each alone won level 2 at once. TEMPORARY numbers.
+                TreeNode("slingers_stun", "Stunning Stones", "Special: a stone sometimes stuns the goblin it hits (15%, 0.7 s).", "stun", new Vector2(-674f, 153f), 1, CurrencyType.ChallengeToken, 2, 1.2f, "slingers_unlock", true,
+                    TreeEffect(UpgradeEffectType.TowerStunChancePercent, 15f, "slingers"), TreeEffect(UpgradeEffectType.TowerStunSecondsFlat, 0.7f, "slingers")),
+                TreeNode("slingers_stun_chance", "Sure Stun", "Stunning Stones: +4% chance to stun.", "stun|up", new Vector2(-777f, 120f), 5, CurrencyType.KillEssence, 6, 1.25f, "slingers_stun", false,
+                    TreeEffect(UpgradeEffectType.TowerStunChancePercent, 4f, "slingers")),
                 TreeNode("slingers_stun_time", "Long Daze", "Stunning Stones: the stun lasts 0.15 s longer.", "stun|time", new Vector2(-762f, 29f), 5, CurrencyType.KillEssence, 6, 1.25f, "slingers_stun", false,
                     TreeEffect(UpgradeEffectType.TowerStunSecondsFlat, 0.15f, "slingers")),
-                TreeNode("slingers_ricochet", "Ricochet", "Special: the stone bounces on to one more goblin for 60% of the hit.", "ricochet", new Vector2(-514f, 296f), 1, CurrencyType.ChallengeToken, 3, 1.2f, "slingers_unlock", true,
-                    TreeEffect(UpgradeEffectType.TowerRicochetBouncesFlat, 1f, "slingers"), TreeEffect(UpgradeEffectType.TowerRicochetDamagePercent, 60f, "slingers")),
-                TreeNode("slingers_ricochet_bounces", "Skipping Stones", "Ricochet: one more bounce.", "ricochet|plus", new Vector2(-418f, 358f), 3, CurrencyType.KillEssence, 10, 1.5f, "slingers_ricochet", false,
+                TreeNode("slingers_ricochet", "Ricochet", "Special: the stone bounces on to one more goblin for 50% of the hit.", "ricochet", new Vector2(-514f, 296f), 1, CurrencyType.ChallengeToken, 3, 1.2f, "slingers_unlock", true,
+                    TreeEffect(UpgradeEffectType.TowerRicochetBouncesFlat, 1f, "slingers"), TreeEffect(UpgradeEffectType.TowerRicochetDamagePercent, 50f, "slingers")),
+                TreeNode("slingers_ricochet_bounces", "Skipping Stones", "Ricochet: one more bounce.", "ricochet|plus", new Vector2(-418f, 358f), 1, CurrencyType.KillEssence, 10, 1.5f, "slingers_ricochet", false,
                     TreeEffect(UpgradeEffectType.TowerRicochetBouncesFlat, 1f, "slingers")),
-                TreeNode("slingers_ricochet_damage", "Hard Bounce", "Ricochet: each bounce deals 10% more of the hit.", "ricochet|up", new Vector2(-605f, 357f), 5, CurrencyType.KillEssence, 6, 1.25f, "slingers_ricochet", false,
-                    TreeEffect(UpgradeEffectType.TowerRicochetDamagePercent, 10f, "slingers")),
-                TreeNode("slingers_shrapnel", "Shrapnel", "Special: the stone bursts into pebbles that hit 3 goblins in a cone behind the target for 40% of the hit.", "shrapnel", new Vector2(-583f, 215f), 1, CurrencyType.ChallengeToken, 4, 1.2f, "slingers_unlock", true,
-                    TreeEffect(UpgradeEffectType.TowerShrapnelTargetsFlat, 3f, "slingers"), TreeEffect(UpgradeEffectType.TowerShrapnelDamagePercent, 40f, "slingers")),
-                TreeNode("slingers_shrapnel_count", "More Pebbles", "Shrapnel: hits one more goblin.", "shrapnel|plus", new Vector2(-680f, 276f), 5, CurrencyType.KillEssence, 6, 1.25f, "slingers_shrapnel", false,
+                TreeNode("slingers_ricochet_damage", "Hard Bounce", "Ricochet: each bounce deals 5% more of the hit.", "ricochet|up", new Vector2(-605f, 357f), 5, CurrencyType.KillEssence, 6, 1.25f, "slingers_ricochet", false,
+                    TreeEffect(UpgradeEffectType.TowerRicochetDamagePercent, 5f, "slingers")),
+                TreeNode("slingers_shrapnel", "Shrapnel", "Special: the stone bursts into pebbles that hit 2 goblins in a cone behind the target for 25% of the hit.", "shrapnel", new Vector2(-583f, 215f), 1, CurrencyType.ChallengeToken, 4, 1.2f, "slingers_unlock", true,
+                    TreeEffect(UpgradeEffectType.TowerShrapnelTargetsFlat, 2f, "slingers"), TreeEffect(UpgradeEffectType.TowerShrapnelDamagePercent, 25f, "slingers")),
+                TreeNode("slingers_shrapnel_count", "More Pebbles", "Shrapnel: hits one more goblin.", "shrapnel|plus", new Vector2(-680f, 276f), 2, CurrencyType.KillEssence, 6, 1.25f, "slingers_shrapnel", false,
                     TreeEffect(UpgradeEffectType.TowerShrapnelTargetsFlat, 1f, "slingers")),
-                TreeNode("slingers_shrapnel_damage", "Sharp Pebbles", "Shrapnel: the pebbles deal 10% more of the hit.", "shrapnel|up", new Vector2(-756f, 229f), 5, CurrencyType.KillEssence, 6, 1.25f, "slingers_shrapnel", false,
-                    TreeEffect(UpgradeEffectType.TowerShrapnelDamagePercent, 10f, "slingers")),
+                TreeNode("slingers_shrapnel_damage", "Sharp Pebbles", "Shrapnel: the pebbles deal 5% more of the hit.", "shrapnel|up", new Vector2(-756f, 229f), 5, CurrencyType.KillEssence, 6, 1.25f, "slingers_shrapnel", false,
+                    TreeEffect(UpgradeEffectType.TowerShrapnelDamagePercent, 5f, "slingers")),
                 TreeNode("spear_unlock", "Spear Throwers", "Hunters hurl long spears: slow, heavy hits, the main damage against the boss. Costs a Victory Sigil.", "spear", new Vector2(469f, -107f), 1, CurrencyType.VictorySigil, 1, 1.2f, "volley_core", true,
                     TreeEffect(UpgradeEffectType.UnlockTower, 1f, "spear_thrower")),
                 TreeNode("spear_damage", "Flint Heads", "Spears hit harder.", "damage", new Vector2(290f, -153f), 10, CurrencyType.KillEssence, 2, 1.2f, "spear_unlock", false,
@@ -1121,11 +1184,17 @@ namespace TowerDefense.Runtime
                 // Spear upgrades (user, 2026-11-12), all prices and numbers TEMPORARY. The heavy spear and
                 // the volley are specials too (user, 2026-11-18), bought with Challenge Sigils like the
                 // precise strike, which has two upgrades of its own. They sit where the rock's upgrades were.
-                // Sigils only unlock them (user, 2026-11-19); their next ranks cost Kill Essence: 6, 8, 10.
-                LaterRanks(TreeNode("spear_heavy", "Heavy Spear", "The spear's blow shakes the ground: goblins within 0.7 m of its target take 40% of its damage. Each rank reaches 0.7 m further.", "heavyspear", new Vector2(115f, -118f), 3, CurrencyType.ChallengeToken, 2, 1.5f, "volley_core", true,
-                    TreeEffect(UpgradeEffectType.ActiveWeaponSplashRadiusFlat, 0.7f)), 6),
-                LaterRanks(TreeNode("spear_volley", "Volley", "One more spear flies with each click, at the goblins nearest it.", "volley", new Vector2(75f, 108f), 4, CurrencyType.ChallengeToken, 3, 1.5f, "volley_core", true,
-                    TreeEffect(UpgradeEffectType.ActiveWeaponExtraSpearsFlat, 1f)), 6),
+                // Sigils only unlock them (user, 2026-11-19). Their further ranks are upgrades of their own
+                // beside them, like the precise strike's, for 40, 80 and 160 Kill Essence (user, 2026-11-24:
+                // cheap ranks won Double Horde too easily).
+                TreeNode("spear_heavy", "Heavy Spear", "Special: the spear's blow shakes the ground: goblins within 0.7 m of its target take 40% of its damage.", "heavyspear", new Vector2(115f, -118f), 1, CurrencyType.ChallengeToken, 2, 1.5f, "volley_core", true,
+                    TreeEffect(UpgradeEffectType.ActiveWeaponSplashRadiusFlat, 0.7f)),
+                TreeNode("spear_heavy_reach", "Wider Shake", "Heavy Spear: the blow reaches 0.7 m further.", "heavyspear|plus", new Vector2(200f, -215f), 3, CurrencyType.KillEssence, 40, 2f, "spear_heavy", false,
+                    TreeEffect(UpgradeEffectType.ActiveWeaponSplashRadiusFlat, 0.7f)),
+                TreeNode("spear_volley", "Volley", "Special: one more spear flies with each click, at the goblins nearest it.", "volley", new Vector2(75f, 108f), 1, CurrencyType.ChallengeToken, 3, 1.5f, "volley_core", true,
+                    TreeEffect(UpgradeEffectType.ActiveWeaponExtraSpearsFlat, 1f)),
+                TreeNode("spear_volley_more", "More Spears", "Volley: one more spear flies with each click.", "volley|plus", new Vector2(140f, 230f), 3, CurrencyType.KillEssence, 40, 2f, "spear_volley", false,
+                    TreeEffect(UpgradeEffectType.ActiveWeaponExtraSpearsFlat, 1f)),
                 TreeNode("spear_precise", "Precise Strike", "Special: each spear has a 15% chance to deal 3 times its damage.", "crit", new Vector2(-142f, 117f), 1, CurrencyType.ChallengeToken, 3, 1.2f, "volley_core", true,
                     TreeEffect(UpgradeEffectType.ActiveWeaponCritChancePercent, 15f)),
                 TreeNode("spear_precise_chance", "Keen Eye", "Precise Strike: 5% more chance.", "crit|plus", new Vector2(-195f, 233f), 5, CurrencyType.KillEssence, 6, 1.25f, "spear_precise", false,
@@ -1160,7 +1229,7 @@ namespace TowerDefense.Runtime
                 LevelOneTestLevel = levelOneTestLevel,
                 LevelOneTestWave = wave,
                 PrehistoricBoss = prehistoricBoss,
-                Levels = new[] { level, levelTwo, levelTwoPointOne, levelThree, levelFour, levelFive, levelSix, levelSeven },
+                Levels = new[] { level, stoneGorge, levelTwo, levelTwoPointOne, levelThree, levelFour, levelFive, levelSix, levelSeven },
                 SkillTree = tree,
                 Towers = new[] { archer, ballista, bell, catapult, barrier, knightBarracks, archerBarracks, paladinBarracks, slingers, spearThrower, mammoth, cave }
             };
@@ -1182,6 +1251,92 @@ namespace TowerDefense.Runtime
                 new Vector3(0f, 0f, -5f),
                 new Vector3(24f, 0f, -5f)
             };
+        }
+
+        // Level 2, the stone gorge (Handoff 2026-11-22). The left entrance's road (primary) is
+        // 4 m longer than the right one's, so the two streams arrive in waves. Both go on along the
+        // same road from where they merge: 24 m straight down, right through a 2 m gap 6 m long,
+        // down 8 m, then 18 m right to the wall (81 m from the left entrance, 77 from the right).
+        // Both entrances and the road's end are past the screen's edges, as on level 1.
+        private static Vector3[] CreateStoneGorgePath(bool left)
+        {
+            var arm = left
+                ? new[] { new Vector3(-10f, 0f, 23f), new Vector3(-10f, 0f, 12f) }
+                : new[] { new Vector3(6f, 0f, 23f), new Vector3(6f, 0f, 12f) };
+            var shared = new[]
+            {
+                new Vector3(0f, 0f, 12f),
+                new Vector3(0f, 0f, -12f),
+                new Vector3(1.75f, 0f, -12f),
+                new Vector3(2.25f, 0f, -12f),
+                new Vector3(7.75f, 0f, -12f),
+                new Vector3(8.25f, 0f, -12f),
+                new Vector3(10f, 0f, -12f),
+                new Vector3(10f, 0f, -20f),
+                new Vector3(52f, 0f, -20f)
+            };
+            var points = new Vector3[arm.Length + shared.Length];
+            arm.CopyTo(points, 0);
+            shared.CopyTo(points, arm.Length);
+            return points;
+        }
+
+        private const int StoneGorgeRunners = 460;
+        private const int StoneGorgeBrutes = 36;
+
+        // 460 goblins and 36 brutes over about 26 s (user, 2026-11-23): about 1.4 brutes a second,
+        // but scattered, sometimes two close together and sometimes a longer gap. The places are
+        // fixed by a seed, so every run of the level is the same wave.
+        private static WaveEntry[] BuildStoneGorgeWaveEntries(EnemyDefinition runner, EnemyDefinition brute)
+        {
+            var total = StoneGorgeRunners + StoneGorgeBrutes;
+            var spacing = total / (float)StoneGorgeBrutes;
+            var random = new System.Random(2602);
+            var brutePlaces = new SortedSet<int>();
+            for (var i = 0; i < StoneGorgeBrutes; i++)
+            {
+                // Anywhere from 0.9 of a gap early to 0.9 late.
+                var place = Mathf.RoundToInt((i + 0.5f + ((float)random.NextDouble() * 1.8f - 0.9f)) * spacing);
+                place = Mathf.Clamp(place, 0, total - 1);
+                while (brutePlaces.Contains(place))
+                {
+                    place = (place + 1) % total;
+                }
+
+                brutePlaces.Add(place);
+            }
+
+            var entries = new List<WaveEntry>();
+            var runnersInRow = 0;
+            for (var place = 0; place < total; place++)
+            {
+                if (!brutePlaces.Contains(place))
+                {
+                    runnersInRow++;
+                    continue;
+                }
+
+                if (runnersInRow > 0)
+                {
+                    entries.Add(new WaveEntry { enemy = runner, count = runnersInRow });
+                    runnersInRow = 0;
+                }
+
+                entries.Add(new WaveEntry { enemy = brute, count = 1 });
+            }
+
+            if (runnersInRow > 0)
+            {
+                entries.Add(new WaveEntry { enemy = runner, count = runnersInRow });
+            }
+
+            return entries.ToArray();
+        }
+
+        // 4 m everywhere but the gap, which is 2 m (one caveman holds part of it, 3 to 5 close it).
+        private static float[] CreateStoneGorgeWidths()
+        {
+            return new[] { 4f, 4f, 4f, 4f, 4f, 2f, 2f, 4f, 4f, 4f, 4f };
         }
 
         private static Vector3[] CreateLevelTwoPath()
@@ -1505,10 +1660,10 @@ namespace TowerDefense.Runtime
             };
         }
 
-        private static SkillNodeDefinition LaterRanks(SkillNodeDefinition node, int killEssence)
+        private static SkillNodeDefinition LaterRanks(SkillNodeDefinition node, int killEssence, float growth = 1.25f)
         {
             node.laterRankCost = new CurrencyAmount(CurrencyType.KillEssence, killEssence);
-            node.laterRankGrowth = 1.25f;
+            node.laterRankGrowth = growth;
             return node;
         }
 

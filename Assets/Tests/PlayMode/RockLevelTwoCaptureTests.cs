@@ -64,7 +64,7 @@ namespace TowerDefense.Tests
             var enemies = Object.FindFirstObjectByType<EnemyManager>();
             var horde = Object.FindFirstObjectByType<HordeEnemyManager>();
             Assert.That(session != null && router != null && weapon != null && enemies != null, Is.True, "The Main scene is missing a part.");
-            session.SelectLevel("level_02");
+            session.SelectLevel("test_lanes");
             yield return null;
             router.enabled = false;
             typeof(PlayerInputRouter).GetProperty("Current").SetValue(router, default(GameInputState));

@@ -201,18 +201,24 @@ namespace TowerDefense.Runtime
                 return;
             }
 
+            // The time the shot is late by, at most a frame, is kept: the next one comes that much
+            // sooner, so a tower throws as often at 20 frames a second as at 144 (the level 2 bot
+            // lost at 20 a run it won at 30, 2026-11-23). Without a goblin nothing is kept.
+            var interval = definition.fireInterval / fireRateMultiplier;
+            var late = Mathf.Min(-cooldown, Time.deltaTime, interval);
+
             // A crew that throws by hand starts a throw once there is a goblin to throw at; the shot
             // leaves at the throw's release, at whichever goblin the tower picks then.
             if (crewVisual != null)
             {
                 if (!TryPeekTarget(out var aim, out var aimIndex))
                 {
+                    cooldown = 0f;
                     return;
                 }
 
                 // Faster fire makes the throws themselves quicker (user, 2026-11-18): the crew must
                 // keep up with the tower's interval, each thrower throwing once per crew's turn.
-                var interval = definition.fireInterval / fireRateMultiplier;
                 if (crewVisual.CycleSeconds > 0f && crewVisual.CrewCount > 0)
                 {
                     // 5% to spare: each is ready a moment before his turn, so the tower never waits.
@@ -222,17 +228,24 @@ namespace TowerDefense.Runtime
                 var thrower = crewVisual.StartThrow(aim);
                 if (thrower < 0)
                 {
+                    // All throwers busy: the time waited is kept, a frame at most.
+                    cooldown = -late;
                     return;
                 }
 
-                cooldown = definition.fireInterval / fireRateMultiplier;
+                cooldown = interval - late;
+                TestThrowStarts++;
                 StartCoroutine(ReleaseThrow(thrower, crewVisual.ReleaseLead, aimIndex));
                 return;
             }
 
             if (FireOnce())
             {
-                cooldown = definition.fireInterval / fireRateMultiplier;
+                cooldown = interval - late;
+            }
+            else
+            {
+                cooldown = 0f;
             }
         }
 
@@ -380,6 +393,7 @@ namespace TowerDefense.Runtime
         private const int ReleaseAttempts = 6;
         // Testing only: throws at a held goblin, and those more than 45 degrees off the thrower's facing.
         internal static int TestThrows;
+        internal static int TestThrowStarts;
         internal static int TestThrowsOffFacing;
         private int pendingThrows;
 
@@ -498,7 +512,7 @@ namespace TowerDefense.Runtime
             {
                 var duration = GetHordeShotDuration(targetPosition);
                 var impactPosition = PredictHordeImpactPosition(targetPosition, targetVelocity, duration);
-                StartCoroutine(ApplyDelayedHordeDirectHit(targetIndex, damage, duration, impactPosition));
+                StartCoroutine(ApplyDelayedHordeDirectHit(targetIndex, damage, duration, impactPosition, ShotStart));
                 SpawnHordeShotVisual(impactPosition, duration);
                 return true;
             }
@@ -550,12 +564,13 @@ namespace TowerDefense.Runtime
             }
             var duration = GetHordeShotDuration(targetPosition);
             var impactPosition = PredictHordeImpactPosition(targetPosition, targetVelocity, duration);
-            StartCoroutine(ApplyDelayedHordeDirectHit(targetIndex, damage, duration, impactPosition));
+            StartCoroutine(ApplyDelayedHordeDirectHit(targetIndex, damage, duration, impactPosition, ShotStart));
             SpawnHordeShotVisual(impactPosition, duration);
             return true;
         }
 
-        private IEnumerator ApplyDelayedHordeDirectHit(int targetIndex, float damage, float delay, Vector3 impactPosition)
+        // `from`: where the shot left, so a kill falls away from the tower.
+        private IEnumerator ApplyDelayedHordeDirectHit(int targetIndex, float damage, float delay, Vector3 impactPosition, Vector3 from)
         {
             yield return new WaitForSeconds(delay);
             if (enemies == null)
@@ -563,7 +578,7 @@ namespace TowerDefense.Runtime
                 yield break;
             }
 
-            RecordDamage(enemies.ResolveReservedHordeDamage(targetIndex, damage));
+            RecordDamage(enemies.ResolveReservedHordeDamage(targetIndex, damage, from));
             ApplyStoneSpecials(targetIndex, damage, impactPosition);
         }
 

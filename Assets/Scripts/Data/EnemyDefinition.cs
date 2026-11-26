@@ -18,6 +18,13 @@ namespace TowerDefense.Data
         public float maxHealth = 10f;
         public float speed = 3f;
         public float mass = 1f;
+        // Kill Essence counted as this many goblins (1 KE per 10); 0 uses the mass. Lets a brute
+        // pay like 6 goblins without being pushed like one 6 times as heavy (Handoff 2026-11-22).
+        public float rewardMass;
+        // Each one spawns with a health picked between these (level 2's brute, 88 to 116); 0 uses
+        // maxHealth. Runners take the wave's runnerHealthMin/Max instead.
+        public float randomHealthMin;
+        public float randomHealthMax;
         public float armor;
         [Range(0f, 0.95f)] public float physicalResistance;
         [Range(0f, 0.95f)] public float fireResistance;
@@ -26,6 +33,9 @@ namespace TowerDefense.Data
         public float attackInterval = 0.9f;
         public float wallDamageMultiplier = 1f;
         public float alliedDamageMultiplier = 1f;
+        // A brute's blow also hits up to two of our units behind the one struck, for this much
+        // each (HordeSimulation.compute BruteSplash). 0 gives 40% of the blow. Up to 25.5.
+        public float splashDamage;
         public bool isFlying;
         // Nothing pushes or throws it: no mammoth, rock or knockback (the boss).
         public bool cannotBePushed;
