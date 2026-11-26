@@ -924,8 +924,9 @@ namespace TowerDefense.Runtime
                 else if (state.PlaceTower && towers.GetPlaceableTower(state.SelectedTowerIndex) != null)
                 {
                     var selectedTower = towers.GetPlaceableTower(state.SelectedTowerIndex);
-                    var blockReason = towers.GetPlacementBlockReason(selectedTower, state.PointerWorld);
-                    if (string.IsNullOrEmpty(blockReason) && towers.TryPlace(selectedTower, state.PointerWorld))
+                    var spot = towers.SpotForPointer(selectedTower, state.PointerWorld);
+                    var blockReason = towers.GetPlacementBlockReason(selectedTower, spot);
+                    if (string.IsNullOrEmpty(blockReason) && towers.TryPlace(selectedTower, spot))
                     {
                         SaveLayout();
                     }
@@ -2361,6 +2362,7 @@ namespace TowerDefense.Runtime
 
             FlushPendingKillRewardSave();
             SaveLayout();
+            RecordPlaytestStart();
             var progress = profile.GetOrCreateLevelProgress(level.id);
             progress.attempts++;
             progress.testSessionAttempts++;
@@ -2547,6 +2549,7 @@ namespace TowerDefense.Runtime
             CaptureLastRunCurrencyDeltas();
             killRewardSavePending = false;
             profileStore.Save(profile);
+            RecordPlaytestFinish(won);
         }
 
         private void CaptureDevBestBotAttempt()
@@ -2787,6 +2790,12 @@ namespace TowerDefense.Runtime
 
         private void OnEnemyKilled(EnemyDefinition enemy)
         {
+            // SPAWN before the battle (user, 2026-11-26): a free try of the towers.
+            if (!running)
+            {
+                return;
+            }
+
             enemiesKilled++;
             AwardKillEssenceForMass(Mathf.Max(0f, enemy == null ? 1f : enemy.rewardMass > 0f ? enemy.rewardMass : enemy.mass));
         }
@@ -2983,7 +2992,7 @@ namespace TowerDefense.Runtime
 
         private void OnEnemyEscaped(EnemyDefinition enemy)
         {
-            if (level != null && level.preventLifeLoss)
+            if (!running || (level != null && level.preventLifeLoss))
             {
                 return;
             }
@@ -3678,6 +3687,223 @@ namespace TowerDefense.Runtime
             }
 
             ConfigureLevelWall();
+        }
+
+        // ---- Playtest log (user, 2026-11-26) ----
+        // The player's own playthrough: tries per level and per challenge, and the state before the
+        // first try of each, to go back to with everything bought before it kept. Bot runs and test
+        // runs are not counted.
+
+        private PlaytestLogStore playtestStore;
+        private PlaytestLog playtestLog;
+        private string playtestRunKey;
+        private float playtestRunStartTime;
+
+        // Goes up on every change, so the panel knows to redraw.
+        public int PlaytestVersion { get; private set; }
+
+        public PlaytestLog Playtest
+        {
+            get
+            {
+                if (playtestLog == null)
+                {
+                    playtestStore ??= new PlaytestLogStore();
+                    playtestLog = playtestStore.Load();
+                }
+
+                return playtestLog;
+            }
+        }
+
+        public string PlaytestCurrentStageKey => PlaytestListed ? PlaytestStageKey : string.Empty;
+
+        private bool PlaytestRecording => !PlaytestLogStore.DisabledForTests && !DevBestBotRunning && !devAutoTestLoopEnabled && PlaytestListed;
+
+        private bool PlaytestListed
+        {
+            get
+            {
+                foreach (var listed in ListedLevels)
+                {
+                    if (listed == level)
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+        }
+
+        private string PlaytestStageKey => SelectedChallenge >= 0 ? $"{level.id}/{Challenges[SelectedChallenge].id}" : level.id;
+
+        private string PlaytestStageLabel
+        {
+            get
+            {
+                var number = 0;
+                var listed = ListedLevels;
+                for (var i = 0; i < listed.Count; i++)
+                {
+                    if (listed[i] == level)
+                    {
+                        number = i + 1;
+                    }
+                }
+
+                return SelectedChallenge >= 0
+                    ? $"Level {number} challenge: {Challenges[SelectedChallenge].displayName}"
+                    : $"Level {number}: {level.displayName}";
+            }
+        }
+
+        private void RecordPlaytestStart()
+        {
+            playtestRunKey = null;
+            if (!PlaytestRecording)
+            {
+                return;
+            }
+
+            playtestRunKey = PlaytestStageKey;
+            playtestRunStartTime = Time.time;
+            Playtest.RecordStart(playtestRunKey, PlaytestStageLabel, SelectedChallenge >= 0, CapturePlaytestState);
+            SavePlaytest();
+        }
+
+        private void RecordPlaytestFinish(bool won)
+        {
+            if (string.IsNullOrEmpty(playtestRunKey))
+            {
+                return;
+            }
+
+            Playtest.RecordFinish(playtestRunKey, won, enemiesKilled, RunWave != null ? RunWave.totalEnemyCount : 0, Time.time - playtestRunStartTime);
+            playtestRunKey = null;
+            SavePlaytest();
+        }
+
+        private void SavePlaytest()
+        {
+            playtestStore ??= new PlaytestLogStore();
+            if (!PlaytestLogStore.DisabledForTests)
+            {
+                playtestStore.Save(Playtest);
+            }
+
+            PlaytestVersion++;
+        }
+
+        private PlaytestCheckpoint CapturePlaytestState()
+        {
+            playtestStore ??= new PlaytestLogStore();
+            SaveLayout();
+            var home = HomeProfile;
+            var sigils = home.GetCurrency(CurrencyType.ChallengeToken);
+            return new PlaytestCheckpoint
+            {
+                profileJson = JsonUtility.ToJson(home),
+                challengeFiles = playtestStore.ReadChallengeFiles(),
+                summary = $"{home.GetCurrency(CurrencyType.KillEssence)} KE  ·  {sigils} sigil{(sigils == 1 ? "" : "s")}  ·  " +
+                          $"{home.purchasedUpgradeIds?.Count ?? 0} ranks bought"
+            };
+        }
+
+        public bool CanChangePlaytest => !running && !DevBestBotRunning;
+
+        public bool RestorePlaytestCheckpoint(string key)
+        {
+            var checkpoint = Playtest.FindCheckpoint(key);
+            if (!CanChangePlaytest || checkpoint == null)
+            {
+                return false;
+            }
+
+            var current = CapturePlaytestState();
+            Playtest.RewindTo(checkpoint, current, $"went back to: {checkpoint.label}");
+            ApplyPlaytestState(checkpoint);
+            SavePlaytest();
+            return true;
+        }
+
+        // A new playthrough from nothing: a fresh profile and no challenge setups.
+        public bool StartNewPlaythrough()
+        {
+            if (!CanChangePlaytest)
+            {
+                return false;
+            }
+
+            var current = CapturePlaytestState();
+            Playtest.StartFresh(current);
+            ApplyPlaytestState(new PlaytestCheckpoint
+            {
+                profileJson = JsonUtility.ToJson(ProfileStore.CreateDefaultProfile()),
+                challengeFiles = new List<PlaytestFile>()
+            });
+            SavePlaytest();
+            return true;
+        }
+
+        public bool UndoPlaytestReset()
+        {
+            if (!CanChangePlaytest || !Playtest.hasUndo)
+            {
+                return false;
+            }
+
+            var state = Playtest.TakeUndo();
+            if (state == null)
+            {
+                return false;
+            }
+
+            ApplyPlaytestState(state);
+            SavePlaytest();
+            return true;
+        }
+
+        // Puts a saved state in place: the profile, the challenge setups and the level it was on.
+        // The towers on the map now are not saved into it (SelectLevel would do that).
+        private void ApplyPlaytestState(PlaytestCheckpoint state)
+        {
+            FlushPendingKillRewardSave();
+            ClearChallengeSelection();
+            playtestStore.WriteChallengeFiles(state.challengeFiles);
+            var loaded = string.IsNullOrEmpty(state.profileJson) ? null : JsonUtility.FromJson<PlayerProfile>(state.profileJson);
+            loaded ??= ProfileStore.CreateDefaultProfile();
+            loaded.MigrateLevelIds();
+            profile = loaded;
+            progression = new ProgressionService(skillTree, profile);
+            var target = FindLevel(profile.selectedLevelId) ?? FindLevel("level_01") ?? level;
+            if (target != level)
+            {
+                enemies?.StopWave();
+                towers?.RemoveAll();
+                level = target;
+                path = loadLevelMap != null ? loadLevelMap(level) : path;
+                enemies?.SetLevelRoute(path);
+                towers.Initialize(enemies, path, GetUnlockedTowers());
+            }
+
+            profile.selectedLevelId = level.id;
+            profileStore.Save(profile);
+            ResetToPlanning();
+
+            // Back before a challenge: that challenge is picked again.
+            var slash = state.isChallenge && state.key != null ? state.key.IndexOf('/') : -1;
+            if (slash >= 0)
+            {
+                var challengeId = state.key.Substring(slash + 1);
+                for (var i = 0; i < Challenges.Length; i++)
+                {
+                    if (Challenges[i].id == challengeId)
+                    {
+                        SelectChallenge(i);
+                    }
+                }
+            }
         }
 
         private void ResolveChallengeRun(bool won)

@@ -145,6 +145,12 @@ namespace TowerDefense.Runtime
                 return;
             }
 
+            // A level whose wave is a horde sends real horde goblins before the battle.
+            if (hordePrototype != null && hordePrototype.TrySpawnSandbox(enemyDefinition))
+            {
+                return;
+            }
+
             path = route;
             Spawn(enemyDefinition, 0f, countTowardWaveTotal: false);
         }

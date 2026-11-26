@@ -56,7 +56,7 @@ namespace TowerDefense.Runtime
                 return;
             }
 
-            var position = input.Current.PointerWorld;
+            var position = towers.SpotForPointer(definition, input.Current.PointerWorld);
             var canPlace = string.IsNullOrEmpty(towers.GetPlacementBlockReason(definition, position));
             towers.GetOverlappingTowers(definition, position, overlapped);
             Tint(overlapped);

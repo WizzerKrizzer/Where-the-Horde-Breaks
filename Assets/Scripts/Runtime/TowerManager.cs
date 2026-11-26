@@ -362,21 +362,9 @@ namespace TowerDefense.Runtime
                 return null;
             }
 
-            if (selectedIndex >= 0 && selectedIndex < AvailableTowers.Count &&
-                CountOf(AvailableTowers[selectedIndex]) < GetPerTypeLimit(AvailableTowers[selectedIndex]))
-            {
-                return AvailableTowers[selectedIndex];
-            }
-
-            foreach (var definition in AvailableTowers)
-            {
-                if (definition != null && CountOf(definition) < GetPerTypeLimit(definition))
-                {
-                    return definition;
-                }
-            }
-
-            return null;
+            // Only the tower on the key pressed (user, 2026-11-26): a key with no tower leaves the mouse
+            // free, with no ghost. A full tower still shows, greyed, and says its limit on a click.
+            return selectedIndex >= 0 && selectedIndex < AvailableTowers.Count ? AvailableTowers[selectedIndex] : null;
         }
 
         public TowerActor GetNearestTower(Vector3 position, float radius = 1.15f)
@@ -474,6 +462,9 @@ namespace TowerDefense.Runtime
                 }
             }
         }
+
+        /// <summary>Where a tower is built when the player points at `pointer`: its middle under the pointer.</summary>
+        public Vector3 SpotForPointer(TowerDefinition definition, Vector3 pointer) => TowerFootprints.SpotForCentre(definition, pointer, route);
 
         /// <summary>Which way a tower on `position` would face: to the road.</summary>
         public Vector3 FacingRoad(Vector3 position) => TowerFootprints.ToRoad(position, route);

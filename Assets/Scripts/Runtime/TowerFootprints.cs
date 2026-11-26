@@ -107,6 +107,40 @@ namespace TowerDefense.Runtime
             return world;
         }
 
+        /// <summary>
+        /// The spot to build on so that the building's middle lands on `centre` (user, 2026-11-26:
+        /// the pointer stays in the middle of the tower, whichever way it faces). The building stands
+        /// back from its spot (TowerCrewVisual.BackOff), so the spot is moved towards the road.
+        /// </summary>
+        public static Vector3 SpotForCentre(TowerDefinition definition, Vector3 centre, PathRoute route)
+        {
+            var local = Local(definition);
+            if (local == null || local.Length == 0)
+            {
+                return centre;
+            }
+
+            var min = local[0];
+            var max = local[0];
+            foreach (var point in local)
+            {
+                min = Vector2.Min(min, point);
+                max = Vector2.Max(max, point);
+            }
+
+            var middle = (min + max) * 0.5f;
+            var spot = centre;
+            // The facing depends on the spot; twice is enough for it to settle.
+            for (var i = 0; i < 2; i++)
+            {
+                var toRoad = ToRoad(spot, route);
+                var across = Vector3.Cross(Vector3.up, toRoad);
+                spot = centre - across * middle.x - toRoad * middle.y;
+            }
+
+            return spot;
+        }
+
         /// <summary>Which way a tower on `position` faces: to the nearest point of the road.</summary>
         public static Vector3 ToRoad(Vector3 position, PathRoute route)
         {

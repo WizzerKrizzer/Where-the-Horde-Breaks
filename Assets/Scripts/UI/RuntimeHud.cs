@@ -11,7 +11,7 @@ using UnityEngine.UI;
 
 namespace TowerDefense.UI
 {
-    public sealed class RuntimeHud : MonoBehaviour
+    public sealed partial class RuntimeHud : MonoBehaviour
     {
         private GameSession session;
         private PlayerInputRouter input;
@@ -23,7 +23,7 @@ namespace TowerDefense.UI
         private Text perfText;
         private GameObject performancePanel;
         private Button performanceToggleButton;
-        private bool performancePanelVisible = true;
+        private bool performancePanelVisible;
         private readonly FrameTiming[] frameTimings = new FrameTiming[1];
         private float smoothedCpuFrameMs;
         private float smoothedGpuFrameMs;
@@ -184,18 +184,16 @@ namespace TowerDefense.UI
 
         private void Build(Transform parent)
         {
-            statusText = CreateText("Status", parent, new Vector2(12f, -12f), TextAnchor.UpperLeft, 13);
-            statusText.GetComponent<RectTransform>().sizeDelta = new Vector2(420f, 96f);
-            fpsText = CreateText("FpsCounter", parent, new Vector2(12f, -106f), TextAnchor.UpperLeft, 11);
-            fpsText.GetComponent<RectTransform>().sizeDelta = new Vector2(120f, 22f);
+            CreateStatusCard(parent);
+            fpsText = CreateText("FpsCounter", parent, new Vector2(12f, -62f), TextAnchor.UpperLeft, 9);
+            fpsText.GetComponent<RectTransform>().sizeDelta = new Vector2(120f, 14f);
             fpsText.text = "FPS: --";
             CreatePerformancePanel(parent);
-            towerText = CreateText("TowerSelection", parent, new Vector2(12f, -332f), TextAnchor.UpperLeft, 13);
-            towerText.GetComponent<RectTransform>().sizeDelta = new Vector2(340f, 178f);
+            CreateTowerCard(parent);
             CreateActiveWeaponSlot(parent);
             CreateSelectedTowerPanel(parent);
             CreateStartBattleButton(parent);
-            CreateChallengeButtons(parent);
+            CreateChallengeCard(parent);
             CreateResultPanel(parent);
             CreateDevAutoPurchasePanel(parent);
             CreateDevBestBotReportPanel(parent);
@@ -205,6 +203,7 @@ namespace TowerDefense.UI
             CreateDebugSpawnPanel(parent);
             CreateCodexPanel(parent);
             CreateDevPanel(parent);
+            CreatePlaytestPanel(parent);
             CreateTopRightToggles(parent);
             currentProcess = System.Diagnostics.Process.GetCurrentProcess();
             previousProcessCpuTime = currentProcess.TotalProcessorTime;
@@ -222,30 +221,10 @@ namespace TowerDefense.UI
             UpdateUpgradeHoverDelay();
             FrameTimingManager.CaptureFrameTimings();
 
-            var profile = session.Profile;
-            var text = new StringBuilder();
-            text.AppendLine($"{session.Level.displayName}   Lives: {session.Lives}");
-            if (session.Level.wave == null || session.Level.wave.totalEnemyCount <= 0)
-            {
-                text.AppendLine("Wave: placeholder / no enemies");
-            }
-            else if (session.Level.wave.useEndpointSeeking)
-            {
-                text.AppendLine("Wave: endpoint flow test");
-            }
-            text.AppendLine($"Spawned: {enemies.TotalSpawned}   Alive: {enemies.ActiveEnemyCount}");
-            text.AppendLine($"{FormatCurrencyBalance(profile, CurrencyType.KillEssence)}   {FormatCurrencyBalance(profile, CurrencyType.VictorySigil)}");
-            text.AppendLine($"{FormatCurrencyBalance(profile, CurrencyType.ChallengeToken)}   {FormatCurrencyBalance(profile, CurrencyType.BossCore)}");
-
-            if (session.Finished)
-            {
-                text.AppendLine(session.Won ? "VICTORY - press R to rebuild/replay" : "DEFEAT - press R to adjust towers");
-            }
-
-            statusText.text = text.ToString();
+            UpdateStatusCard();
             UpdateFpsCounter();
             UpdatePerformanceCounter();
-            UpdateTowerText();
+            UpdateTowerCard();
             UpdateSelectedTowerPanel();
             UpdateActiveWeaponSlot();
             UpdateDevSpeedButtons();
@@ -253,11 +232,13 @@ namespace TowerDefense.UI
             UpdateDevAutoPurchasePanel();
             UpdateDevBestBotReportPanel();
             UpdateStartBattleButton();
-            UpdateChallengeButtons();
+            UpdateChallengeCard();
             UpdateUpgradeShortcutButton();
             UpdateUpgradePanel();
             UpdateStatsPanel();
             UpdateCodexPanel();
+            UpdatePlaytestPanel();
+            ApplyCleanScreen();
         }
 
         private void UpdateFpsCounter()
@@ -384,10 +365,10 @@ namespace TowerDefense.UI
 
         private void CreatePerformancePanel(Transform parent)
         {
-            performancePanel = CreatePanel("PerformancePanel", parent, new Vector2(-12f, -104f), new Vector2(390f, 142f), new Vector2(1f, 1f), new Vector2(1f, 1f));
+            performancePanel = CreatePanel("PerformancePanel", parent, new Vector2(-8f, -36f), new Vector2(390f, 142f), new Vector2(1f, 1f), new Vector2(1f, 1f));
             if (performancePanel.TryGetComponent<Image>(out var image))
             {
-                image.color = PlaceholderPalette.Grey(.026f, 0.46f);
+                image.color = new Color(HudPanel.r, HudPanel.g, HudPanel.b, 0.82f);
                 image.raycastTarget = false;
             }
 
@@ -396,6 +377,7 @@ namespace TowerDefense.UI
             perfText.text = "PERFORMANCE MONITOR\nCollecting frame timings...";
             perfText.color = PlaceholderPalette.Grey(.905f, 0.9f);
             perfText.lineSpacing = 0.9f;
+            performancePanel.SetActive(performancePanelVisible);
         }
 
         private void HandleHudShortcuts()
@@ -414,6 +396,16 @@ namespace TowerDefense.UI
             if (UnityEngine.Input.GetKeyDown(KeyCode.F3))
             {
                 TogglePerformancePanel();
+            }
+
+            if (UnityEngine.Input.GetKeyDown(KeyCode.F11))
+            {
+                ToggleCleanScreen();
+            }
+
+            if (UnityEngine.Input.GetKeyDown(KeyCode.P) && !IsUpgradePanelOpen())
+            {
+                TogglePlaytestPanel();
             }
 
             if (IsUpgradePanelOpen())
@@ -436,6 +428,11 @@ namespace TowerDefense.UI
                 ToggleCodexPanel();
             }
 
+            if (UnityEngine.Input.GetKeyDown(KeyCode.N))
+            {
+                ToggleDebugSpawnPanel();
+            }
+
             if (UnityEngine.Input.GetKeyDown(KeyCode.BackQuote))
             {
                 ToggleDevPanel();
@@ -453,6 +450,12 @@ namespace TowerDefense.UI
             if (pausePanelVisible)
             {
                 SetPausePanelVisible(false);
+                return true;
+            }
+
+            if (playtestPanelVisible)
+            {
+                SetPlaytestPanelVisible(false);
                 return true;
             }
 
@@ -505,49 +508,32 @@ namespace TowerDefense.UI
             return false;
         }
 
-        private void UpdateTowerText()
-        {
-            if (towerText == null || towers.AvailableTowers == null)
-            {
-                return;
-            }
-
-            var text = new StringBuilder();
-            if (session.IsPlanning)
-            {
-                if (towers.AvailableTowers.Count == 0)
-                {
-                    text.AppendLine("No towers unlocked");
-                }
-
-                for (var i = 0; i < towers.AvailableTowers.Count; i++)
-                {
-                    var marker = input.Current.SelectedTowerIndex == i ? ">" : " ";
-                    var tower = towers.AvailableTowers[i];
-                    text.AppendLine($"{marker} {i + 1}. {tower.displayName}  {towers.CountOf(tower)}/{towers.GetPerTypeLimit(tower)}");
-                }
-            }
-            else
-            {
-                text.AppendLine("Active weapon");
-            }
-            towerText.text = text.ToString();
-        }
+        // The end of a run: a card in the middle, its top line green or red, the buttons inside it.
+        private Image resultStripe;
 
         private void CreateResultPanel(Transform parent)
         {
-            resultPanel = CreatePanel("ResultPanel", parent, new Vector2(0f, 92f), new Vector2(470f, 194f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f));
-            resultTitle = CreateText("ResultTitle", resultPanel.transform, Vector2.zero, TextAnchor.MiddleCenter, 25);
-            ConfigureCenteredRect(resultTitle.GetComponent<RectTransform>(), new Vector2(0f, 156f), new Vector2(410f, 34f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0.5f));
-            resultBody = CreateText("ResultBody", resultPanel.transform, Vector2.zero, TextAnchor.MiddleCenter, 14);
-            ConfigureCenteredRect(resultBody.GetComponent<RectTransform>(), new Vector2(0f, 96f), new Vector2(420f, 94f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0.5f));
-            resultRetryButton = CreateButton("RetryButton", resultPanel.transform, "RETRY", new Vector2(-84f, 30f), new Vector2(124f, 28f), 13);
+            resultPanel = CreatePanel("ResultPanel", parent, new Vector2(0f, 10f), new Vector2(330f, 146f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
+            input.RegisterBlockingUiRect(resultPanel.GetComponent<RectTransform>());
+            var stripe = new GameObject("ResultStripe", typeof(RectTransform));
+            PtPlace(stripe, resultPanel.transform, 0f, 0f, 330f, 4f);
+            resultStripe = stripe.AddComponent<Image>();
+            resultTitle = CreateText("ResultTitle", resultPanel.transform, Vector2.zero, TextAnchor.MiddleCenter, 24);
+            ConfigureCenteredRect(resultTitle.GetComponent<RectTransform>(), new Vector2(0f, -30f), new Vector2(300f, 32f), new Vector2(0.5f, 1f), new Vector2(0.5f, 0.5f));
+            resultTitle.fontStyle = FontStyle.Bold;
+            resultBody = CreateText("ResultBody", resultPanel.transform, Vector2.zero, TextAnchor.UpperCenter, 11);
+            ConfigureCenteredRect(resultBody.GetComponent<RectTransform>(), new Vector2(0f, -52f), new Vector2(300f, 70f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f));
+            resultBody.color = PtDim;
+            resultBody.supportRichText = true;
+            resultRetryButton = CreateAnchoredButton("RetryButton", resultPanel.transform, "RETRY  [R]", new Vector2(-84f, 22f), new Vector2(96f, 26f), new Vector2(0.5f, 0f), 11);
             resultRetryButton.onClick.AddListener(() => session.ResetToPlanning());
-            resultUpgradesButton = CreateButton("OpenUpgradesButton", resultPanel.transform, "UPGRADES", new Vector2(84f, 30f), new Vector2(124f, 28f), 13);
+            resultUpgradesButton = CreateAnchoredButton("OpenUpgradesButton", resultPanel.transform, "UPGRADES", new Vector2(84f, 22f), new Vector2(96f, 26f), new Vector2(0.5f, 0f), 11);
             resultUpgradesButton.onClick.AddListener(ShowUpgradePanel);
+            TintButton(resultUpgradesButton, new Color32(120, 96, 34, 255));
             // CONTINUE only after a win (user, 2026-11-24).
-            resultContinueButton = CreateButton("ContinueButton", resultPanel.transform, "CONTINUE", new Vector2(140f, 30f), new Vector2(124f, 28f), 13);
+            resultContinueButton = CreateAnchoredButton("ContinueButton", resultPanel.transform, "CONTINUE", new Vector2(104f, 22f), new Vector2(96f, 26f), new Vector2(0.5f, 0f), 11);
             resultContinueButton.onClick.AddListener(() => session.ContinueAfterWin());
+            TintButton(resultContinueButton, HudGo);
             resultPanel.SetActive(false);
         }
 
@@ -630,16 +616,17 @@ namespace TowerDefense.UI
 
         private void CreatePausePanel(Transform parent)
         {
-            pausePanel = CreatePanel("PausePanel", parent, new Vector2(0f, 124f), new Vector2(300f, 184f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f));
-            var title = CreateText("PauseTitle", pausePanel.transform, Vector2.zero, TextAnchor.MiddleCenter, 22);
-            ConfigureCenteredRect(title.GetComponent<RectTransform>(), new Vector2(0f, 152f), new Vector2(240f, 28f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0.5f));
+            pausePanel = CreatePanel("PausePanel", parent, Vector2.zero, new Vector2(220f, 164f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
+            AddTopStripe(pausePanel, PtAccent);
+            var title = CreateText("PauseTitle", pausePanel.transform, Vector2.zero, TextAnchor.MiddleCenter, 20);
+            ConfigureCenteredRect(title.GetComponent<RectTransform>(), new Vector2(0f, -24f), new Vector2(200f, 28f), new Vector2(0.5f, 1f), new Vector2(0.5f, 0.5f));
             title.text = "PAUSED";
-            var surrenderButton = CreateButton("SurrenderButton", pausePanel.transform, "SURRENDER", new Vector2(0f, 112f), new Vector2(132f, 28f), 13);
-            surrenderButton.onClick.AddListener(SurrenderFromPause);
-            var resumeButton = CreateButton("ResumeButton", pausePanel.transform, "RESUME", new Vector2(0f, 78f), new Vector2(132f, 28f), 13);
+            title.fontStyle = FontStyle.Bold;
+            var resumeButton = CreateButton("ResumeButton", pausePanel.transform, "RESUME", new Vector2(0f, -56f), new Vector2(160f, 24f), 11);
             resumeButton.onClick.AddListener(() => SetPausePanelVisible(false));
+            TintButton(resumeButton, HudGo);
             // Effects (user, 2026-11-09): one setting, Full / Reduced / Minimal, for crowded fights.
-            var effectsButton = CreateButton("EffectsButton", pausePanel.transform, EffectsButtonLabel(), new Vector2(0f, 44f), new Vector2(180f, 28f), 13);
+            var effectsButton = CreateButton("EffectsButton", pausePanel.transform, EffectsButtonLabel(), new Vector2(0f, -86f), new Vector2(160f, 24f), 11);
             var effectsLabel = effectsButton.GetComponentInChildren<Text>();
             effectsButton.onClick.AddListener(() =>
             {
@@ -649,9 +636,13 @@ namespace TowerDefense.UI
                     effectsLabel.text = EffectsButtonLabel();
                 }
             });
-            var hint = CreateText("PauseHint", pausePanel.transform, Vector2.zero, TextAnchor.MiddleCenter, 11);
-            ConfigureCenteredRect(hint.GetComponent<RectTransform>(), new Vector2(0f, 16f), new Vector2(250f, 22f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0.5f));
+            var surrenderButton = CreateButton("SurrenderButton", pausePanel.transform, "SURRENDER", new Vector2(0f, -116f), new Vector2(160f, 24f), 11);
+            surrenderButton.onClick.AddListener(SurrenderFromPause);
+            TintButton(surrenderButton, new Color32(110, 42, 38, 255));
+            var hint = CreateText("PauseHint", pausePanel.transform, Vector2.zero, TextAnchor.MiddleCenter, 9);
+            ConfigureCenteredRect(hint.GetComponent<RectTransform>(), new Vector2(0f, -146f), new Vector2(200f, 16f), new Vector2(0.5f, 1f), new Vector2(0.5f, 0.5f));
             hint.text = "Escape resumes the battle.";
+            hint.color = PtDim;
             input.RegisterBlockingUiRect(pausePanel.GetComponent<RectTransform>());
             pausePanel.SetActive(false);
         }
@@ -1381,15 +1372,12 @@ namespace TowerDefense.UI
 
         private void SetMainHudVisible(bool visible)
         {
+            SetChromeVisible(visible);
             if (statusText != null)
             {
                 statusText.gameObject.SetActive(visible);
             }
 
-            if (towerText != null)
-            {
-                towerText.gameObject.SetActive(visible);
-            }
 
             if (activeWeaponSlot != null)
             {
@@ -1449,14 +1437,11 @@ namespace TowerDefense.UI
 
         private void CreateSelectedTowerPanel(Transform parent)
         {
-            selectedTowerPanel = CreatePanel("SelectedTowerPanel", parent, new Vector2(12f, 18f), new Vector2(286f, 158f), new Vector2(0f, 0f), new Vector2(0f, 0f));
-            var image = selectedTowerPanel.GetComponent<Image>();
-            if (image != null)
-            {
-                image.color = PlaceholderPalette.Grey(.024f, 0.74f);
-            }
+            selectedTowerPanel = CreatePanel("SelectedTowerPanel", parent, new Vector2(186f, 8f), new Vector2(286f, 158f), new Vector2(0f, 0f), new Vector2(0f, 0f));
+            AddTopStripe(selectedTowerPanel, PtAccent);
 
             selectedTowerTitle = CreateText("SelectedTowerTitle", selectedTowerPanel.transform, Vector2.zero, TextAnchor.MiddleLeft, 13);
+            selectedTowerTitle.fontStyle = FontStyle.Bold;
             ConfigureCenteredRect(selectedTowerTitle.GetComponent<RectTransform>(), new Vector2(12f, -12f), new Vector2(260f, 22f), new Vector2(0f, 1f), new Vector2(0f, 1f));
             selectedTowerBody = CreateText("SelectedTowerBody", selectedTowerPanel.transform, Vector2.zero, TextAnchor.UpperLeft, 11);
             ConfigureCenteredRect(selectedTowerBody.GetComponent<RectTransform>(), new Vector2(12f, -38f), new Vector2(260f, 78f), new Vector2(0f, 1f), new Vector2(0f, 1f));
@@ -1516,13 +1501,7 @@ namespace TowerDefense.UI
                 }
 
                 button.gameObject.SetActive(tower != null && tower.CanChangeTargeting);
-                if (button.targetGraphic is Image image)
-                {
-                    var mode = (TowerTargetingMode)i;
-                    image.color = tower != null && tower.TargetingMode == mode
-                        ? PlaceholderPalette.Grey(.611f, 1f)
-                        : PlaceholderPalette.Grey(.402f, 1f);
-                }
+                HighlightSpeedButton(button, tower != null && tower.TargetingMode == (TowerTargetingMode)i);
             }
         }
 
@@ -1562,60 +1541,12 @@ namespace TowerDefense.UI
 
         private void CreateStartBattleButton(Transform parent)
         {
-            startBattleButton = CreateAnchoredButton("StartBattleButton", parent, "START BATTLE", new Vector2(-92f, 52f), new Vector2(154f, 34f), new Vector2(1f, 0f), 13);
+            startBattleButton = CreateAnchoredButton("StartBattleButton", parent, "START BATTLE", new Vector2(-134f, 26f), new Vector2(252f, 34f), new Vector2(1f, 0f), 14);
+            TintButton(startBattleButton, HudGo);
+            startBattleButton.GetComponentInChildren<Text>().fontStyle = FontStyle.Bold;
             RegisterBlockingButton(startBattleButton);
             startBattleButton.onClick.AddListener(() => session.StartLevel());
             startBattleButton.gameObject.SetActive(false);
-        }
-
-        // Level challenges (user, 2026-11-19): a button each over START BATTLE once the level is won.
-        private void CreateChallengeButtons(Transform parent)
-        {
-            for (var i = 0; i < 3; i++)
-            {
-                var index = i;
-                var button = CreateAnchoredButton($"ChallengeButton{i}", parent, "", new Vector2(-180f, 92f + i * 30f), new Vector2(330f, 26f), new Vector2(1f, 0f), 11);
-                RegisterBlockingButton(button);
-                button.onClick.AddListener(() => session.SelectChallenge(index));
-                button.gameObject.SetActive(false);
-                challengeButtons.Add(button);
-            }
-
-            challengeStatusText = CreateText("ChallengeStatus", parent, Vector2.zero, TextAnchor.LowerRight, 13);
-            ConfigureCenteredRect(challengeStatusText.GetComponent<RectTransform>(), new Vector2(-180f, 92f + 3 * 30f + 46f), new Vector2(330f, 86f), new Vector2(1f, 0f), new Vector2(0.5f, 0.5f));
-        }
-
-        private void UpdateChallengeButtons()
-        {
-            if (challengeStatusText == null)
-            {
-                return;
-            }
-
-            var hidden = IsUpgradePanelOpen() || session.DevBestBotRunning;
-            var show = !hidden && session.IsPlanning && session.ChallengesUnlocked;
-            var challenges = session.Challenges;
-            for (var i = 0; i < challengeButtons.Count; i++)
-            {
-                var active = show && i < challenges.Length;
-                challengeButtons[i].gameObject.SetActive(active);
-                if (active)
-                {
-                    challengeButtons[i].GetComponentInChildren<Text>().text = session.DescribeChallenge(i);
-                    HighlightSpeedButton(challengeButtons[i], session.SelectedChallenge == i);
-                }
-            }
-
-            // The picked challenge's details while planning; its progress during and after the run.
-            var status = hidden ? string.Empty : session.ChallengeStatus;
-            if (!hidden && session.IsPlanning && session.SelectedChallenge >= 0)
-            {
-                var details = session.DescribeChallengeDetails(session.SelectedChallenge);
-                var block = session.ChallengeStartBlockReason;
-                status = string.IsNullOrEmpty(block) ? details : details + "\n" + block;
-            }
-            challengeStatusText.text = status;
-            challengeStatusText.gameObject.SetActive(!string.IsNullOrEmpty(status));
         }
 
         private void UpdateStartBattleButton()
@@ -1630,16 +1561,18 @@ namespace TowerDefense.UI
 
         private void CreateDevPanel(Transform parent)
         {
-            devPanel = CreatePanel("DevWalletPanel", parent, new Vector2(-326f, -48f), new Vector2(230f, 386f), new Vector2(1f, 1f), new Vector2(1f, 1f));
+            devPanel = CreatePanel("DevWalletPanel", parent, new Vector2(-8f, -36f), new Vector2(230f, 344f), new Vector2(1f, 1f), new Vector2(1f, 1f));
             input.RegisterBlockingUiRect(devPanel.GetComponent<RectTransform>());
             var title = CreateText("DevTitle", devPanel.transform, Vector2.zero, TextAnchor.MiddleCenter, 13);
             ConfigureCenteredRect(title.GetComponent<RectTransform>(), new Vector2(0f, -14f), new Vector2(210f, 20f), new Vector2(0.5f, 1f), new Vector2(0.5f, 0.5f));
-            title.text = "DEV WALLET";
+            title.text = "DEV TOOLS";
+            title.fontStyle = FontStyle.Bold;
+            AddTopStripe(devPanel, PtOpen);
 
             var viewport = new GameObject("DevScrollViewport");
             viewport.transform.SetParent(devPanel.transform, false);
             var viewportRect = viewport.AddComponent<RectTransform>();
-            ConfigureCenteredRect(viewportRect, new Vector2(0f, -210f), new Vector2(214f, 336f), new Vector2(0.5f, 1f), new Vector2(0.5f, 0.5f));
+            ConfigureCenteredRect(viewportRect, new Vector2(0f, -188f), new Vector2(214f, 304f), new Vector2(0.5f, 1f), new Vector2(0.5f, 0.5f));
             viewport.AddComponent<RectMask2D>();
 
             var content = new GameObject("DevScrollContent");
@@ -1668,69 +1601,29 @@ namespace TowerDefense.UI
             CreateButton("AddBossCore", content.transform, $"+10000 {FormatCurrencySymbol(CurrencyType.BossCore)}", new Vector2(0f, -94f), new Vector2(178f, 24f), 12)
                 .onClick.AddListener(() => session.AddCurrency(CurrencyType.BossCore, 10000));
 
+            // Trimmed (user, 2026-11-26): the bot, the saves, rewards testing, auto resolve and PERF
+            // are gone from here (F3 still shows PERF); SPAWN has its own panel.
             var speedLabel = CreateText("DevSpeedTitle", content.transform, Vector2.zero, TextAnchor.MiddleCenter, 11);
-            ConfigureCenteredRect(speedLabel.GetComponent<RectTransform>(), new Vector2(0f, -152f), new Vector2(178f, 18f), new Vector2(0.5f, 1f), new Vector2(0.5f, 0.5f));
+            ConfigureCenteredRect(speedLabel.GetComponent<RectTransform>(), new Vector2(0f, -130f), new Vector2(178f, 18f), new Vector2(0.5f, 1f), new Vector2(0.5f, 0.5f));
             speedLabel.text = "TEST SPEED";
-            CreateButton("DevSpeedReset", content.transform, "1", new Vector2(-76f, -178f), new Vector2(24f, 22f), 11)
+            CreateButton("DevSpeedReset", content.transform, "1", new Vector2(-76f, -156f), new Vector2(24f, 22f), 11)
                 .onClick.AddListener(() => SetTestSpeed(1f));
-            devSpeedSlider = CreateSlider("DevSpeedSlider", content.transform, new Vector2(-4f, -178f), new Vector2(112f, 18f), 0.1f, 20f, selectedTestSpeed);
+            devSpeedSlider = CreateSlider("DevSpeedSlider", content.transform, new Vector2(-4f, -156f), new Vector2(112f, 18f), 0.1f, 20f, selectedTestSpeed);
             devSpeedSlider.onValueChanged.AddListener(SetTestSpeed);
             devSpeedValueText = CreateText("DevSpeedValue", content.transform, Vector2.zero, TextAnchor.MiddleRight, 11);
-            ConfigureCenteredRect(devSpeedValueText.GetComponent<RectTransform>(), new Vector2(70f, -178f), new Vector2(36f, 22f), new Vector2(0.5f, 1f), new Vector2(0.5f, 0.5f));
-            devSpeedValueText.color = PlaceholderPalette.Grey(.905f, 1f);
+            ConfigureCenteredRect(devSpeedValueText.GetComponent<RectTransform>(), new Vector2(70f, -156f), new Vector2(36f, 22f), new Vector2(0.5f, 1f), new Vector2(0.5f, 0.5f));
             SetTestSpeed(selectedTestSpeed);
 
             var testingLabel = CreateText("DevTestingTitle", content.transform, Vector2.zero, TextAnchor.MiddleCenter, 11);
-            ConfigureCenteredRect(testingLabel.GetComponent<RectTransform>(), new Vector2(0f, -208f), new Vector2(178f, 18f), new Vector2(0.5f, 1f), new Vector2(0.5f, 0.5f));
+            ConfigureCenteredRect(testingLabel.GetComponent<RectTransform>(), new Vector2(0f, -188f), new Vector2(178f, 18f), new Vector2(0.5f, 1f), new Vector2(0.5f, 0.5f));
             testingLabel.text = "TESTING";
-            devRewardTestingButton = CreateButton("DevRewardTesting", content.transform, "REWARDS: OFF", new Vector2(0f, -234f), new Vector2(178f, 24f), 11);
-            devRewardTestingButton.onClick.AddListener(() =>
-            {
-                session.ToggleRewardTesting();
-                UpdateDevSpeedButtons();
-            });
-            devAutoActiveButton = CreateButton("DevAutoActive", content.transform, "AUTO ACTIVE: OFF", new Vector2(0f, -262f), new Vector2(178f, 24f), 11);
+            devAutoActiveButton = CreateButton("DevAutoActive", content.transform, "AUTO ACTIVE: OFF", new Vector2(0f, -214f), new Vector2(178f, 24f), 11);
             devAutoActiveButton.onClick.AddListener(() =>
             {
                 session.ToggleDevAutoActive();
                 UpdateDevSpeedButtons();
             });
-            CreateButton("DevPreviousBot", content.transform, "<", new Vector2(-76f, -290f), new Vector2(30f, 24f), 12)
-                .onClick.AddListener(() => session.SelectPreviousDevBestBotProfile());
-            devBestBotProfileText = CreateText("DevBestBotProfile", content.transform, Vector2.zero, TextAnchor.MiddleCenter, 11);
-            ConfigureCenteredRect(devBestBotProfileText.GetComponent<RectTransform>(), new Vector2(0f, -290f), new Vector2(112f, 24f), new Vector2(0.5f, 1f), new Vector2(0.5f, 0.5f));
-            CreateButton("DevNextBot", content.transform, ">", new Vector2(76f, -290f), new Vector2(30f, 24f), 12)
-                .onClick.AddListener(() => session.SelectNextDevBestBotProfile());
-
-            devBestBotSpeed20Button = CreateButton("DevBotSpeed20x", content.transform, "20x", new Vector2(-69f, -318f), new Vector2(42f, 22f), 10);
-            devBestBotSpeed30Button = CreateButton("DevBotSpeed30x", content.transform, "30x", new Vector2(-23f, -318f), new Vector2(42f, 22f), 10);
-            devBestBotSpeed40Button = CreateButton("DevBotSpeed40x", content.transform, "40x", new Vector2(23f, -318f), new Vector2(42f, 22f), 10);
-            devBestBotSpeed50Button = CreateButton("DevBotSpeed50x", content.transform, "50x", new Vector2(69f, -318f), new Vector2(42f, 22f), 10);
-            devBestBotSpeed20Button.onClick.AddListener(() => session.SetDevBestBotTimeScale(20f));
-            devBestBotSpeed30Button.onClick.AddListener(() => session.SetDevBestBotTimeScale(30f));
-            devBestBotSpeed40Button.onClick.AddListener(() => session.SetDevBestBotTimeScale(40f));
-            devBestBotSpeed50Button.onClick.AddListener(() => session.SetDevBestBotTimeScale(50f));
-
-            devBestBotModeButton = CreateButton("DevBestBotMode", content.transform, "MODE: CAMPAIGN", new Vector2(0f, -346f), new Vector2(178f, 24f), 10);
-            devBestBotModeButton.onClick.AddListener(() =>
-            {
-                session.ToggleDevBestBotRunMode();
-                UpdateDevSpeedButtons();
-            });
-
-            devBestBotButton = CreateButton("DevBestBot", content.transform, "START", new Vector2(-46f, -374f), new Vector2(86f, 24f), 11);
-            devBestBotButton.onClick.AddListener(() =>
-            {
-                session.ToggleDevBestBot();
-                UpdateDevSpeedButtons();
-            });
-            devBestBotRunAllButton = CreateButton("DevBestBotRunAll", content.transform, "RUN ALL 6", new Vector2(46f, -374f), new Vector2(86f, 24f), 10);
-            devBestBotRunAllButton.onClick.AddListener(() =>
-            {
-                session.StartAllDevBestBots();
-                UpdateDevSpeedButtons();
-            });
-            CreateButton("DevStopRun", content.transform, "STOP RUN", new Vector2(0f, -402f), new Vector2(178f, 24f), 11)
+            CreateButton("DevStopRun", content.transform, "STOP RUN", new Vector2(0f, -242f), new Vector2(178f, 24f), 11)
                 .onClick.AddListener(() =>
                 {
                     if (session.DevBestBotRunning)
@@ -1743,51 +1636,18 @@ namespace TowerDefense.UI
                     }
                 });
 
-            devLevelMapsButton = CreateButton("DevLevelMaps", content.transform, "LEVEL MAPS", new Vector2(0f, -438f), new Vector2(178f, 24f), 11);
+            devLevelMapsButton = CreateButton("DevLevelMaps", content.transform, "LEVEL MAPS", new Vector2(0f, -270f), new Vector2(178f, 24f), 11);
             devLevelMapsButton.onClick.AddListener(() => SetDevLevelMapsDropdownVisible(!devLevelMapsDropdownVisible));
-            CreateDevLevelMapsDropdown(content.transform);
 
-            var saveLabel = CreateText("DevSaveTitle", content.transform, Vector2.zero, TextAnchor.MiddleCenter, 11);
-            ConfigureCenteredRect(saveLabel.GetComponent<RectTransform>(), new Vector2(0f, -474f), new Vector2(178f, 18f), new Vector2(0.5f, 1f), new Vector2(0.5f, 0.5f));
-            saveLabel.text = "DEV SAVES";
-
-            for (var slot = 1; slot <= 3; slot++)
-            {
-                var capturedSlot = slot;
-                var rowY = -474f - slot * 26f;
-                var status = CreateText($"DevSaveSlotStatus{slot}", content.transform, Vector2.zero, TextAnchor.MiddleCenter, 9);
-                ConfigureCenteredRect(status.GetComponent<RectTransform>(), new Vector2(0f, rowY), new Vector2(46f, 20f), new Vector2(0.5f, 1f), new Vector2(0.5f, 0.5f));
-                devSaveSlotStatusTexts[slot] = status;
-
-                CreateButton($"SaveDevSlot{slot}", content.transform, $"SAVE {slot}", new Vector2(-66f, rowY), new Vector2(64f, 22f), 10)
-                    .onClick.AddListener(() =>
-                    {
-                        session.SaveDevSnapshot(capturedSlot);
-                        UpdateDevSaveSlotIndicators();
-                    });
-                var loadButton = CreateButton($"LoadDevSlot{slot}", content.transform, $"LOAD {slot}", new Vector2(66f, rowY), new Vector2(64f, 22f), 10);
-                devLoadSlotButtons[slot] = loadButton;
-                loadButton.onClick.AddListener(() =>
-                {
-                    session.TryLoadDevSnapshot(capturedSlot);
-                    UpdateDevSaveSlotIndicators();
-                });
-            }
-
-            CreateButton("RefundUpgrades", content.transform, "RESET UPGRADES", new Vector2(0f, -586f), new Vector2(178f, 24f), 12)
+            CreateButton("RefundUpgrades", content.transform, "RESET UPGRADES", new Vector2(0f, -306f), new Vector2(178f, 24f), 12)
                 .onClick.AddListener(() => session.RefundAndResetUpgrades());
-            CreateButton("ClearCurrencies", content.transform, "CLEAR CURRENCIES", new Vector2(0f, -614f), new Vector2(178f, 24f), 12)
+            CreateButton("ClearCurrencies", content.transform, "CLEAR CURRENCIES", new Vector2(0f, -334f), new Vector2(178f, 24f), 12)
                 .onClick.AddListener(() => session.ClearCurrencies());
-            CreateButton("ResetRewardProgress", content.transform, "RESET CLEAR REWARDS", new Vector2(0f, -642f), new Vector2(178f, 24f), 11)
+            CreateButton("ResetRewardProgress", content.transform, "RESET CLEAR REWARDS", new Vector2(0f, -362f), new Vector2(178f, 24f), 11)
                 .onClick.AddListener(() => session.ClearLevelRewardProgress());
-            CreateButton("ResetBalanceTestProgress", content.transform, "RESET TEST STATS", new Vector2(0f, -670f), new Vector2(178f, 24f), 11)
-                .onClick.AddListener(() => session.ResetBalanceTestProgress());
-            CreateButton("AutoResolveRun", content.transform, "AUTO RESOLVE RUN", new Vector2(0f, -698f), new Vector2(178f, 24f), 11)
-                .onClick.AddListener(() => session.AutoResolveRun());
-            var autoResolveNote = CreateText("AutoResolveNote", content.transform, Vector2.zero, TextAnchor.MiddleCenter, 8);
-            ConfigureCenteredRect(autoResolveNote.GetComponent<RectTransform>(), new Vector2(0f, -724f), new Vector2(178f, 22f), new Vector2(0.5f, 1f), new Vector2(0.5f, 0.5f));
-            autoResolveNote.text = "AFK estimate, not perfect play";
-            autoResolveNote.color = PlaceholderPalette.Grey(.846f, 0.82f);
+            contentRect.sizeDelta = new Vector2(214f, 384f);
+            // Last, so the open list draws over the buttons under it.
+            CreateDevLevelMapsDropdown(content.transform);
 
             devPanelVisible = false;
             devPanel.SetActive(false);
@@ -1839,9 +1699,19 @@ namespace TowerDefense.UI
             RegisterBlockingButton(upgradeToggleButton);
             upgradeToggleButton.onClick.AddListener(ShowUpgradePanel);
 
-            devToggleButton = CreateAnchoredButton("DevToggle", parent, "DEV [`]", new Vector2(-428f, -18f), new Vector2(82f, 28f), new Vector2(1f, 1f), 11);
+            devToggleButton = CreateAnchoredButton("DevToggle", parent, "DEV", new Vector2(-428f, -18f), new Vector2(82f, 28f), new Vector2(1f, 1f), 11);
             RegisterBlockingButton(devToggleButton);
             devToggleButton.onClick.AddListener(ToggleDevPanel);
+
+            playtestToggleButton = CreateAnchoredButton("PlaytestToggle", parent, "PLAYTEST [P]", new Vector2(-534f, -18f), new Vector2(118f, 28f), new Vector2(1f, 1f), 10);
+            RegisterBlockingButton(playtestToggleButton);
+            playtestToggleButton.onClick.AddListener(TogglePlaytestPanel);
+
+            // One row, right to left. PERF has no button (F3).
+            TintButton(upgradeToggleButton, new Color32(120, 96, 34, 255));
+            debugSpawnToggleButton.GetComponentInChildren<Text>().text = "SPAWN [N]";
+            LayoutMenuRow((devToggleButton, 48f), (debugSpawnToggleButton, 72f), (playtestToggleButton, 78f), (statsToggleButton, 70f), (codexToggleButton, 82f), (upgradeToggleButton, 92f));
+            performanceToggleButton.gameObject.SetActive(false);
         }
 
         private void TogglePerformancePanel()
@@ -1869,6 +1739,10 @@ namespace TowerDefense.UI
         private void ToggleDevPanel()
         {
             devPanelVisible = !devPanelVisible;
+            if (devPanelVisible)
+            {
+                CloseRightPanelsExceptDev();
+            }
             if (!devPanelVisible)
             {
                 SetDevLevelMapsDropdownVisible(false);
@@ -1893,7 +1767,7 @@ namespace TowerDefense.UI
             devLevelMapsDropdown = CreatePanel(
                 "DevLevelMapsDropdown",
                 parent,
-                new Vector2(0f, -454f),
+                new Vector2(0f, -286f),
                 new Vector2(194f, height),
                 new Vector2(0.5f, 1f),
                 new Vector2(0.5f, 1f));
@@ -1960,6 +1834,7 @@ namespace TowerDefense.UI
             statsPanelVisible = !statsPanelVisible;
             if (statsPanelVisible)
             {
+                CloseDevPanel();
                 codexPanelVisible = false;
                 debugSpawnPanelVisible = false;
             }
@@ -1985,6 +1860,7 @@ namespace TowerDefense.UI
             codexPanelVisible = !codexPanelVisible;
             if (codexPanelVisible)
             {
+                CloseDevPanel();
                 statsPanelVisible = false;
                 debugSpawnPanelVisible = false;
                 codexListDirty = true;
@@ -2011,6 +1887,7 @@ namespace TowerDefense.UI
             debugSpawnPanelVisible = !debugSpawnPanelVisible;
             if (debugSpawnPanelVisible)
             {
+                CloseDevPanel();
                 statsPanelVisible = false;
                 codexPanelVisible = false;
                 RebuildDebugSpawnPanel();
@@ -2039,11 +1916,13 @@ namespace TowerDefense.UI
 
         private void CreateStatsPanel(Transform parent)
         {
-            statsPanel = CreatePanel("StatsPanel", parent, new Vector2(-14f, -48f), new Vector2(380f, 264f), new Vector2(1f, 1f), new Vector2(1f, 1f));
+            statsPanel = CreatePanel("StatsPanel", parent, new Vector2(-8f, -36f), new Vector2(380f, 264f), new Vector2(1f, 1f), new Vector2(1f, 1f));
             input.RegisterBlockingUiRect(statsPanel.GetComponent<RectTransform>());
             var title = CreateText("StatsTitle", statsPanel.transform, Vector2.zero, TextAnchor.MiddleCenter, 13);
             ConfigureCenteredRect(title.GetComponent<RectTransform>(), new Vector2(0f, -14f), new Vector2(350f, 20f), new Vector2(0.5f, 1f), new Vector2(0.5f, 0.5f));
             title.text = "DAMAGE STATS";
+            title.fontStyle = FontStyle.Bold;
+            AddTopStripe(statsPanel, PtAccent);
 
             statsRows.Clear();
             var towersForStats = session.AllTowerDefinitions ?? towers.AvailableTowers;
@@ -2069,64 +1948,22 @@ namespace TowerDefense.UI
             statsEmptyTowerText.text = "No towers unlocked";
             statsEmptyTowerText.color = PlaceholderPalette.Grey(.765f, 1f);
 
+            // As tall as its rows, not a fixed box with empty space under them.
+            var statsRowsCount = Mathf.Max(1, towersForStats.Count);
+            statsPanel.GetComponent<RectTransform>().sizeDelta = new Vector2(380f, 84f + statsRowsCount * 28f);
             statsPanelVisible = false;
             statsPanel.SetActive(false);
         }
 
-        private void CreateDebugSpawnPanel(Transform parent)
-        {
-            debugSpawnPanel = CreatePanel("DebugSpawnPanel", parent, new Vector2(-14f, -78f), new Vector2(220f, 220f), new Vector2(1f, 1f), new Vector2(1f, 1f));
-            input.RegisterBlockingUiRect(debugSpawnPanel.GetComponent<RectTransform>());
-
-            var title = CreateText("DebugSpawnTitle", debugSpawnPanel.transform, Vector2.zero, TextAnchor.MiddleCenter, 13);
-            ConfigureCenteredRect(title.GetComponent<RectTransform>(), new Vector2(0f, -16f), new Vector2(190f, 20f), new Vector2(0.5f, 1f), new Vector2(0.5f, 0.5f));
-            title.text = "SPAWN ENEMY";
-
-            debugSpawnPanelVisible = false;
-            debugSpawnPanel.SetActive(false);
-        }
-
-        private void RebuildDebugSpawnPanel()
-        {
-            if (debugSpawnPanel == null)
-            {
-                return;
-            }
-
-            for (var i = debugSpawnPanel.transform.childCount - 1; i >= 0; i--)
-            {
-                var child = debugSpawnPanel.transform.GetChild(i);
-                if (child.name != "DebugSpawnTitle")
-                {
-                    Destroy(child.gameObject);
-                }
-            }
-
-            var spawnableEnemies = session.GetDebugSpawnableEnemies();
-            if (spawnableEnemies.Count == 0)
-            {
-                var empty = CreateText("DebugSpawnEmpty", debugSpawnPanel.transform, Vector2.zero, TextAnchor.MiddleCenter, 11);
-                ConfigureCenteredRect(empty.GetComponent<RectTransform>(), new Vector2(0f, -70f), new Vector2(180f, 38f), new Vector2(0.5f, 1f), new Vector2(0.5f, 0.5f));
-                empty.text = "No enemies in this level";
-                empty.color = PlaceholderPalette.Grey(.785f, 1f);
-                return;
-            }
-
-            for (var i = 0; i < spawnableEnemies.Count; i++)
-            {
-                var enemy = spawnableEnemies[i];
-                var button = CreateButton($"DebugSpawn_{enemy.id}", debugSpawnPanel.transform, enemy.displayName, new Vector2(0f, -52f - i * 30f), new Vector2(174f, 24f), 10);
-                button.onClick.AddListener(() => session.SpawnDebugEnemy(enemy));
-            }
-        }
-
         private void CreateCodexPanel(Transform parent)
         {
-            codexPanel = CreatePanel("BreakerGrimoirePanel", parent, new Vector2(-14f, -48f), new Vector2(600f, 520f), new Vector2(1f, 1f), new Vector2(1f, 1f));
+            codexPanel = CreatePanel("BreakerGrimoirePanel", parent, new Vector2(-8f, -36f), new Vector2(600f, 344f), new Vector2(1f, 1f), new Vector2(1f, 1f));
             input.RegisterBlockingUiRect(codexPanel.GetComponent<RectTransform>());
             var title = CreateText("CodexTitle", codexPanel.transform, Vector2.zero, TextAnchor.MiddleCenter, 15);
             ConfigureCenteredRect(title.GetComponent<RectTransform>(), new Vector2(0f, -18f), new Vector2(480f, 24f), new Vector2(0.5f, 1f), new Vector2(0.5f, 0.5f));
             title.text = "THE BREAKER'S GRIMOIRE";
+            title.fontStyle = FontStyle.Bold;
+            AddTopStripe(codexPanel, PtAccent);
 
             CreateButton("CodexTurrets", codexPanel.transform, "TURRETS", new Vector2(-240f, -50f), new Vector2(92f, 24f), 10)
                 .onClick.AddListener(() => SetCodexSector(CodexSector.Turrets));
@@ -2139,8 +1976,8 @@ namespace TowerDefense.UI
             CreateButton("CodexLevels", codexPanel.transform, "LEVELS", new Vector2(240f, -50f), new Vector2(92f, 24f), 10)
                 .onClick.AddListener(() => SetCodexSector(CodexSector.Levels));
 
-            var listViewport = CreatePanel("CodexListViewport", codexPanel.transform, new Vector2(-185f, -82f), new Vector2(190f, 400f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f));
-            listViewport.GetComponent<Image>().color = PlaceholderPalette.Grey(.0f, 0.28f);
+            var listViewport = CreatePanel("CodexListViewport", codexPanel.transform, new Vector2(-185f, -82f), new Vector2(190f, 250f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f));
+            listViewport.GetComponent<Image>().color = PtCard;
             listViewport.AddComponent<Mask>().showMaskGraphic = false;
             var scrollInput = listViewport.AddComponent<CodexListScrollInput>();
             scrollInput.Initialize(OnCodexListScrolled);
@@ -2151,10 +1988,10 @@ namespace TowerDefense.UI
             codexListContent.anchorMin = new Vector2(0.5f, 1f);
             codexListContent.anchorMax = new Vector2(0.5f, 1f);
             codexListContent.pivot = new Vector2(0.5f, 1f);
-            codexListContent.sizeDelta = new Vector2(178f, 400f);
+            codexListContent.sizeDelta = new Vector2(178f, 250f);
 
-            var detailPanel = CreatePanel("CodexDetails", codexPanel.transform, new Vector2(118f, -82f), new Vector2(366f, 400f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f));
-            detailPanel.GetComponent<Image>().color = PlaceholderPalette.Grey(.0f, 0.36f);
+            var detailPanel = CreatePanel("CodexDetails", codexPanel.transform, new Vector2(118f, -82f), new Vector2(366f, 250f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f));
+            detailPanel.GetComponent<Image>().color = PtCard;
             detailPanel.AddComponent<Mask>().showMaskGraphic = false;
             var detailScrollInput = detailPanel.AddComponent<CodexListScrollInput>();
             detailScrollInput.Initialize(OnCodexDetailScrolled);
@@ -2166,10 +2003,10 @@ namespace TowerDefense.UI
             codexDetailContent.anchorMax = new Vector2(0.5f, 1f);
             codexDetailContent.pivot = new Vector2(0.5f, 1f);
             codexDetailContent.anchoredPosition = Vector2.zero;
-            codexDetailContent.sizeDelta = new Vector2(330f, 360f);
+            codexDetailContent.sizeDelta = new Vector2(330f, 230f);
 
             codexDetailText = CreateText("CodexDetailText", codexDetailContent, Vector2.zero, TextAnchor.UpperLeft, 11);
-            ConfigureCenteredRect(codexDetailText.GetComponent<RectTransform>(), new Vector2(0f, -14f), new Vector2(330f, 360f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f));
+            ConfigureCenteredRect(codexDetailText.GetComponent<RectTransform>(), new Vector2(0f, -14f), new Vector2(330f, 230f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f));
             codexDetailText.color = PlaceholderPalette.Grey(.917f, 1f);
 
             codexPanelVisible = false;
@@ -2197,19 +2034,16 @@ namespace TowerDefense.UI
 
             PlaceResultButtons(session.Won);
             resultTitle.text = session.Won ? "VICTORY" : "DEFEAT";
-            resultTitle.color = session.Won ? PlaceholderPalette.Grey(.859f, 1f) : PlaceholderPalette.Grey(.533f, 1f);
+            resultTitle.color = session.Won ? PtWin : HudHard;
+            resultStripe.color = session.Won ? PtWin : HudHard;
             var earnedText = FormatRunCurrencyDeltas();
             var testingText = session.RewardTestingEnabled ? $"\nTesting rewards: x{session.RewardTestMultiplier}" : string.Empty;
-            var progress = session.GetLevelProgress();
-            var testProgressText = $"\nTest session: {progress.testSessionAttempts} runs";
-            if (progress.testSessionEquivalentAttempts != progress.testSessionAttempts)
-            {
-                testProgressText += $" (~{progress.testSessionEquivalentAttempts} normal)";
-            }
-
-            resultBody.text = session.Won
-                ? $"Wave cleared. Lives: {session.Lives}\nKilled: {session.EnemiesKilled}\nEarned: {earnedText}{testingText}{testProgressText}"
-                : $"The horde broke through. Killed: {session.EnemiesKilled}\nEarned: {earnedText}{testingText}{testProgressText}";
+            var stage = session.Playtest.FindStage(session.PlaytestCurrentStageKey);
+            var tryText = stage != null && stage.attempts > 0 ? $"\nTry {stage.attempts} in this playthrough" : string.Empty;
+            var total = session.Level.wave != null ? session.Level.wave.totalEnemyCount : 0;
+            var kills = total > 0 ? $"{session.EnemiesKilled} / {total}" : session.EnemiesKilled.ToString();
+            resultBody.text = (session.Won ? "The wave is broken." : "The horde broke through.") +
+                              $"\n<color=#ECEEF2>Killed <b>{kills}</b>     Earned <b>{earnedText}</b></color>{testingText}{tryText}";
         }
 
         // Three buttons after a win (RETRY, UPGRADES, CONTINUE), two after a loss.
@@ -2221,8 +2055,8 @@ namespace TowerDefense.UI
             }
 
             resultContinueButton.gameObject.SetActive(won);
-            resultRetryButton.GetComponent<RectTransform>().anchoredPosition = new Vector2(won ? -140f : -84f, 30f);
-            resultUpgradesButton.GetComponent<RectTransform>().anchoredPosition = new Vector2(won ? 0f : 84f, 30f);
+            resultRetryButton.GetComponent<RectTransform>().anchoredPosition = new Vector2(won ? -104f : -54f, 22f);
+            resultUpgradesButton.GetComponent<RectTransform>().anchoredPosition = new Vector2(won ? 0f : 54f, 22f);
         }
 
         private void UpdateDevAutoPurchasePanel()
@@ -2401,20 +2235,30 @@ namespace TowerDefense.UI
             HighlightSpeedButton(devBestBotSpeed50Button, Mathf.Approximately(session.DevBestBotSelectedTimeScale, 50f));
         }
 
+        // An "on" button is warm and its label gold; an "off" one keeps the plain fill.
         private static void HighlightSpeedButton(Button button, bool active)
         {
-            if (button?.targetGraphic is Image image)
+            if (button == null)
             {
-                image.color = active ? PlaceholderPalette.Grey(.6f, 1f) : PlaceholderPalette.Grey(.402f, 1f);
+                return;
+            }
+
+            var fill = active ? HudSelected : PtButtonFill;
+            if (button.colors.normalColor != fill)
+            {
+                TintButton(button, fill);
+            }
+
+            var label = button.GetComponentInChildren<Text>();
+            if (label != null)
+            {
+                label.color = active ? PtAccent : PtText;
             }
         }
 
         private static void HighlightToggleButton(Button button, bool active)
         {
-            if (button?.targetGraphic is Image image)
-            {
-                image.color = active ? PlaceholderPalette.Grey(.6f, 1f) : PlaceholderPalette.Grey(.29f, 1f);
-            }
+            HighlightSpeedButton(button, active);
         }
 
         private void UpdateStatsPanel()
@@ -2544,10 +2388,7 @@ namespace TowerDefense.UI
                     codexListDirty = true;
                     UpdateCodexDetails();
                 });
-                if (button.targetGraphic is Image image && entry.id == selectedCodexId)
-                {
-                    image.color = PlaceholderPalette.Grey(.6f, 1f);
-                }
+                HighlightSpeedButton(button, entry.id == selectedCodexId);
             }
 
             ApplyCodexScroll(entries.Count);
@@ -2929,9 +2770,9 @@ namespace TowerDefense.UI
                 return;
             }
 
-            var contentHeight = Mathf.Max(400f, entryCount * 30f + 18f);
+            var contentHeight = Mathf.Max(250f, entryCount * 30f + 18f);
             codexListContent.sizeDelta = new Vector2(codexListContent.sizeDelta.x, contentHeight);
-            var maxScroll = Mathf.Max(0f, contentHeight - 400f);
+            var maxScroll = Mathf.Max(0f, contentHeight - 250f);
             codexScroll = Mathf.Clamp(codexScroll, 0f, maxScroll);
             codexListContent.anchoredPosition = new Vector2(0f, codexScroll);
         }
@@ -2944,14 +2785,14 @@ namespace TowerDefense.UI
             }
 
             var textRect = codexDetailText.GetComponent<RectTransform>();
-            var contentHeight = Mathf.Max(360f, codexDetailText.preferredHeight + 34f);
+            var contentHeight = Mathf.Max(230f, codexDetailText.preferredHeight + 34f);
             codexDetailContent.sizeDelta = new Vector2(codexDetailContent.sizeDelta.x, contentHeight);
             if (textRect != null)
             {
                 textRect.sizeDelta = new Vector2(textRect.sizeDelta.x, contentHeight - 28f);
             }
 
-            var maxScroll = Mathf.Max(0f, contentHeight - 360f);
+            var maxScroll = Mathf.Max(0f, contentHeight - 230f);
             codexDetailScroll = Mathf.Clamp(codexDetailScroll, 0f, maxScroll);
             codexDetailContent.anchoredPosition = new Vector2(0f, codexDetailScroll);
         }
@@ -4443,6 +4284,8 @@ namespace TowerDefense.UI
             rect.anchoredPosition = new Vector2(0f, 12f);
             rect.sizeDelta = new Vector2(72f, 86f);
 
+            var slotCard = CreateImage("SlotCard", root.transform, new Vector2(0f, 43f), new Vector2(68f, 86f), HudPanel);
+            slotCard.raycastTarget = false;
             activeWeaponIcon = CreateImage("Icon", root.transform, new Vector2(0f, 30f), new Vector2(50f, 50f), PlaceholderPalette.Grey(.486f, 1f));
             activeWeaponCooldownFill = CreateImage("CooldownFill", root.transform, new Vector2(0f, 30f), new Vector2(50f, 50f), PlaceholderPalette.Grey(.0f, 0.65f));
             activeWeaponCooldownFill.type = Image.Type.Filled;
@@ -4468,6 +4311,9 @@ namespace TowerDefense.UI
             activeWeaponLabel.GetComponent<RectTransform>().pivot = new Vector2(0.5f, 0.5f);
             activeWeaponLabel.GetComponent<RectTransform>().sizeDelta = new Vector2(110f, 18f);
             activeWeaponLabel.text = "Active";
+            activeWeaponLabel.fontSize = 8;
+            activeWeaponLabel.fontStyle = FontStyle.Bold;
+            activeWeaponLabel.color = PtDim;
 
             activeWeaponCooldownText = CreateText("CooldownText", root.transform, new Vector2(0f, 51f), TextAnchor.MiddleCenter, 13);
             activeWeaponCooldownText.GetComponent<RectTransform>().anchorMin = new Vector2(0.5f, 0f);
@@ -4483,12 +4329,12 @@ namespace TowerDefense.UI
                 return;
             }
 
-            activeWeaponIcon.color = activeWeapon.IsReady ? PlaceholderPalette.Grey(.611f, 1f) : PlaceholderPalette.Grey(.45f, 1f);
+            activeWeaponIcon.color = activeWeapon.IsReady ? (Color)new Color32(120, 96, 34, 255) : PtTrack;
             if (activeWeaponLabel != null)
             {
                 activeWeaponLabel.text = activeWeapon.Rock
                     ? "CLICK + AIM"
-                    : activeWeapon.KnockbackDistance > 0f ? "LMB: EXPLODE" : "Active";
+                    : activeWeapon.KnockbackDistance > 0f ? "LMB: EXPLODE" : activeWeapon.DisplayName.ToUpperInvariant();
             }
 
             if (rockAimHint != null)
@@ -4513,9 +4359,8 @@ namespace TowerDefense.UI
                 : activeWeapon.IsReady
                     ? "OK"
                     : activeWeapon.CanFire ? activeWeapon.CooldownRemaining.ToString("0.0") : "--";
-            activeWeaponCooldownText.color = activeWeapon.AutoFireEnabled
-                ? PlaceholderPalette.Grey(.826f, 1f)
-                : activeWeapon.IsReady ? PlaceholderPalette.Grey(.829f, 1f) : Color.white;
+            activeWeaponCooldownText.color = activeWeapon.IsReady || activeWeapon.AutoFireEnabled ? PtAccent : PtText;
+            activeWeaponCooldownText.fontStyle = FontStyle.Bold;
         }
 
         private static Image CreateImage(string name, Transform parent, Vector2 anchoredPosition, Vector2 size, Color color)
@@ -4545,7 +4390,7 @@ namespace TowerDefense.UI
             rect.anchoredPosition = anchoredPosition;
             rect.sizeDelta = size;
             var image = go.AddComponent<Image>();
-            image.color = PlaceholderPalette.Grey(.043f, 0.76f);
+            image.color = HudPanel;
             return go;
         }
 
@@ -4561,7 +4406,7 @@ namespace TowerDefense.UI
             var rect = go.AddComponent<RectTransform>();
             ConfigureCenteredRect(rect, anchoredPosition, size, anchor, new Vector2(0.5f, 0.5f));
             var image = go.AddComponent<Image>();
-            image.color = PlaceholderPalette.Grey(.402f, 1f);
+            image.color = Color.white;
             var button = go.AddComponent<Button>();
             button.targetGraphic = image;
             button.transition = Selectable.Transition.ColorTint;
@@ -4570,6 +4415,8 @@ namespace TowerDefense.UI
             var text = CreateText("Label", go.transform, Vector2.zero, TextAnchor.MiddleCenter, fontSize);
             ConfigureCenteredRect(text.GetComponent<RectTransform>(), Vector2.zero, size, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
             text.text = label;
+            text.color = PtText;
+            text.fontStyle = FontStyle.Bold;
             return button;
         }
 
@@ -4627,11 +4474,11 @@ namespace TowerDefense.UI
         {
             return new ColorBlock
             {
-                normalColor = PlaceholderPalette.Grey(.402f, 1f),
-                highlightedColor = PlaceholderPalette.Grey(.597f, 1f),
-                pressedColor = PlaceholderPalette.Grey(.259f, 1f),
-                selectedColor = PlaceholderPalette.Grey(.513f, 1f),
-                disabledColor = PlaceholderPalette.Grey(.147f, 0.72f),
+                normalColor = PtButtonFill,
+                highlightedColor = new Color32(78, 86, 104, 255),
+                pressedColor = new Color32(40, 44, 54, 255),
+                selectedColor = PtButtonFill,
+                disabledColor = new Color32(36, 39, 46, 200),
                 colorMultiplier = 1f,
                 fadeDuration = 0.08f
             };
@@ -4651,7 +4498,7 @@ namespace TowerDefense.UI
             var text = go.AddComponent<Text>();
             text.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             text.fontSize = fontSize;
-            text.color = Color.white;
+            text.color = PtText;
             text.alignment = anchor;
             text.horizontalOverflow = HorizontalWrapMode.Wrap;
             text.verticalOverflow = VerticalWrapMode.Overflow;

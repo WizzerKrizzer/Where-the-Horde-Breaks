@@ -108,7 +108,7 @@ namespace TowerDefense.Save
             return safe.Replace(' ', '_');
         }
 
-        private static PlayerProfile CreateDefaultProfile()
+        public static PlayerProfile CreateDefaultProfile()
         {
             var profile = new PlayerProfile { levelIdsVersion = 2 };
             profile.unlockedLevelIds.Add("level_01");

@@ -134,6 +134,35 @@ namespace TowerDefense.Runtime
         public int TotalResolved => totalResolved;
         public bool IsRunning => running;
 
+        // SPAWN before the battle (user, 2026-11-26): the prepared wave's horde is woken up and its
+        // places are filled one by one on request, with whatever enemy was asked for, instead of on
+        // the wave's clock. Starting the battle builds the wave afresh.
+        private bool sandbox;
+        private int sandboxQueued;
+
+        public bool InSandbox => sandbox;
+
+        public bool TrySpawnSandbox(EnemyDefinition definition)
+        {
+            if (definition == null || gpuSimulation == null || wave == null || path == null || (running && !sandbox))
+            {
+                return false;
+            }
+
+            var next = totalSpawned + sandboxQueued;
+            if (next >= spawnSequence.Count)
+            {
+                return false;
+            }
+
+            sandbox = true;
+            running = true;
+            spawnSequence[next] = definition;
+            spawnTimes[next] = 0f;
+            sandboxQueued++;
+            return true;
+        }
+
         public float TakeAreaReport(int reportId)
         {
             if (!areaReports.TryGetValue(reportId, out var mass))
@@ -408,6 +437,8 @@ namespace TowerDefense.Runtime
             gpuSimulation?.Dispose();
             gpuSimulation = null;
             running = false;
+            sandbox = false;
+            sandboxQueued = 0;
             wave = null;
             spawnSequence.Clear();
             material = null;
@@ -594,7 +625,14 @@ namespace TowerDefense.Runtime
         private void SpawnDueEnemies()
         {
             if (totalSpawned >= spawnSequence.Count) return;
-            if (wave.enforceSpawnClearance && wave.continuousSpawnRate > 0f)
+            if (sandbox)
+            {
+                if (sandboxQueued <= 0)
+                {
+                    return;
+                }
+            }
+            else if (wave.enforceSpawnClearance && wave.continuousSpawnRate > 0f)
             {
                 // A random gap before each one (exponential, as in a Poisson stream), capped at three
                 // times the average so the stream never stops for long. Clumps and short gaps come
@@ -643,9 +681,11 @@ namespace TowerDefense.Runtime
             // query at Time.timeScale > 1 created exact duplicate spawn positions.
             var bypassGpuSpawnClearance = entranceWasEmpty;
             var occupancyFrameAtBatchStart = lastSpawnOccupancyFrame;
-            var spawnWindowTarget = wave.enforceSpawnClearance
-                ? spawnWindowRemaining
-                : int.MaxValue;
+            var spawnWindowTarget = sandbox
+                ? sandboxQueued
+                : wave.enforceSpawnClearance
+                    ? spawnWindowRemaining
+                    : int.MaxValue;
             var spawnDiameter = GetSpawnClearanceDiameter();
             spawnBatchPositions.Clear();
             while (totalSpawned < spawnSequence.Count &&
@@ -812,10 +852,15 @@ namespace TowerDefense.Runtime
             }
 
             var batchCount = totalSpawned - batchStart;
+            if (sandbox)
+            {
+                sandboxQueued = Mathf.Max(0, sandboxQueued - batchCount);
+            }
+
             if (batchCount > 0)
             {
                 gpuSimulation?.SpawnBatch(gpuSpawnStates, gpuControls, batchStart, batchCount);
-                if (wave.enforceSpawnClearance)
+                if (wave.enforceSpawnClearance && !sandbox)
                 {
                     lastSpawnOccupancyFrame = Time.frameCount;
                     spawnWindowRemaining = Mathf.Max(0, spawnWindowRemaining - batchCount);
