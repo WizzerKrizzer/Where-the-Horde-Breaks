@@ -637,6 +637,24 @@ namespace TowerDefense.Runtime
             }
         }
 
+        /// <summary>Stuns up to maxTargets horde goblins around center (Stunning Stones, 2026-11-28).</summary>
+        public void StunAround(Vector3 center, float radius, float seconds, int maxTargets)
+        {
+            if (hordePrototype != null && hordePrototype.IsRunning)
+            {
+                hordePrototype.StunAround(center, radius, seconds, maxTargets);
+            }
+        }
+
+        /// <summary>Sets up to maxTargets horde goblins around center burning, or poisoned (2026-11-28).</summary>
+        public void BurnAround(Vector3 center, float radius, float damagePerSecond, float seconds, int maxTargets, int maxStacks, bool poison)
+        {
+            if (hordePrototype != null && hordePrototype.IsRunning)
+            {
+                hordePrototype.BurnAround(center, radius, damagePerSecond, seconds, maxTargets, maxStacks, poison);
+            }
+        }
+
         /// <summary>Stuns one horde goblin for seconds (the slingers' stunning stone).</summary>
         public void StunHordeTarget(int targetIndex, float seconds)
         {

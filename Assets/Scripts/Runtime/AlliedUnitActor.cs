@@ -5,7 +5,7 @@ using UnityEngine;
 
 namespace TowerDefense.Runtime
 {
-    public sealed class AlliedUnitActor : MonoBehaviour, ICombatTarget
+    public sealed class AlliedUnitActor : MonoBehaviour, ICombatTarget, IThornsFractionTarget
     {
         private static readonly List<AlliedUnitActor> AllUnits = new();
         private EnemyManager enemies;
@@ -39,11 +39,13 @@ namespace TowerDefense.Runtime
         private const float ChiefDamageMultiplier = 1.5f;
         private const float ChiefAuraRadius = 4f;
         private const float ChiefScale = 1.3f;
-        // The chief holds twice as many goblins as a caveman (user, 2026-11-11). TEMPORARY.
-        private const float ChiefBlockFactor = 2f;
+        // The chief holds three times as many goblins as a caveman (user, 2026-11-27; was twice). TEMPORARY.
+        private const float ChiefBlockFactor = 3f;
         public float FireResistance => 0f;
         public float SlowResistance => 0f;
         public float ThornsDamage => 0f;
+        // Spiked hides (user, 2026-11-27): this share of each blow goes back to the attacker.
+        public float ThornsFraction => definition != null ? Mathf.Clamp01(definition.alliedUnitThornsFraction) : 0f;
         private bool IsRangedArcher => definition != null && definition.barracksUnitType == AlliedUnitType.Archer;
 
         // Cavemen each hold their own post across the road and fight only what comes into their own
@@ -405,6 +407,14 @@ namespace TowerDefense.Runtime
                 return;
             }
 
+            // The torch sets the goblins around the one struck alight too (user, 2026-11-28).
+            if (definition.torchTargets > 0)
+            {
+                enemies.BurnAround(targetPosition, 1.5f, definition.torchBurnDamagePerSecond, definition.torchBurnSeconds,
+                    definition.torchTargets, 2, poison: false);
+                return;
+            }
+
             const float ticksPerSecond = 2f;
             enemies.DamageAndKnockbackInRadius(targetPosition, 0.6f, 0f, 0f, out _, null,
                 definition.torchBurnDamagePerSecond / ticksPerSecond, ticksPerSecond, definition.torchBurnSeconds, 2);
@@ -529,6 +539,11 @@ namespace TowerDefense.Runtime
             }
 
             var appliedDamage = Mathf.Max(0f, damage - Armor) * (1f - PhysicalResistance);
+            if (source != null && ThornsFraction > 0f)
+            {
+                source.ApplyDamage(damage * ThornsFraction);
+            }
+
             health -= appliedDamage;
             UpdateHealthBar();
             if (health > 0f)

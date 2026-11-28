@@ -83,7 +83,9 @@ namespace TowerDefense.Tests
             // +5 (2026-11-18): More Towers, Gatherers, the wall, its health and Extra Slinger.
             // +1 (2026-11-19): Auto Throw, a special for 2 Challenge Sigils.
             // +2 (2026-11-24): Wider Shake and More Spears, the heavy spear's and volley's own upgrades.
-            Assert.That(nodes.Length, Is.EqualTo(69));
+            // +5 (2026-11-27): More Caves, Stand Firm, Quick Tribe, Harder Shake and Rolling Quake.
+            // +1 (2026-11-28): Ready Hands, the volley's chance.
+            Assert.That(nodes.Length, Is.EqualTo(75));
             // The heavy spear and the volley are specials, for Challenge Sigils (user, 2026-11-18).
             foreach (var id in new[] { "spear_heavy", "spear_volley" })
             {
@@ -109,10 +111,11 @@ namespace TowerDefense.Tests
             Assert.That(byId["slingers_unlock"].costs[0].amount, Is.EqualTo(1));
             Assert.That(byId["slingers_towers"].maxRanks, Is.EqualTo(5), "Up to six towers.");
             // Each extra slinger is a Challenge Sigil (user, 2026-11-18), from 2 up to 8.
-            Assert.That(byId["slingers_crew"].maxRanks, Is.EqualTo(6));
+            Assert.That(byId["slingers_crew"].maxRanks, Is.EqualTo(3));
             Assert.That(byId["slingers_crew"].costs[0].currency, Is.EqualTo(CurrencyType.ChallengeToken));
             Assert.That(byId["slingers_crew"].costs[0].amount, Is.EqualTo(1));
             Assert.That(byId["slingers_crew"].costGrowthMultiplier, Is.EqualTo(1f));
+            Assert.That(byId["slingers_crew"].rankCosts, Is.EqualTo(new[] { 3, 4, 5 }));
             Assert.That(byId["slingers_towers"].costGrowthMultiplier, Is.GreaterThan(1.5f));
 
             // With nothing bought no tower is unlocked.
@@ -137,7 +140,7 @@ namespace TowerDefense.Tests
                 Assert.That(byId[id].costs[0].currency, Is.EqualTo(CurrencyType.KillEssence), id);
             }
 
-            // Three specials each for Challenge Sigils, about 3 on average, each with two Kill
+            // Specials for Challenge Sigils (prices balanced to equal power per sigil, 2026-11-28), each with two Kill
             // Essence upgrades of its own.
             var specials = new[]
             {
@@ -163,7 +166,7 @@ namespace TowerDefense.Tests
                 Assert.That(upgrades, Is.EqualTo(2), id);
             }
 
-            Assert.That(sigils / (float)specials.Length, Is.EqualTo(3f));
+            Assert.That(sigils, Is.EqualTo(37)); // Pierce and Poison 3 each (2026-11-28; were 2)
         }
 
         [Test]
@@ -465,7 +468,9 @@ namespace TowerDefense.Tests
             var dealt = new List<float>();
             var settings = new ThrownSpear.Settings
             {
-                Damage = 12f, StuckSeconds = 0.5f, SplashRadius = 2f, SplashFraction = 0.4f, CritChance = 1f, CritMultiplier = 3f
+                Damage = 12f, StuckSeconds = 0.5f, SplashRadius = 2f, SplashFraction = 0.4f, SplashTargets = 24, CritChance = 1f, CritMultiplier = 3f,
+                // A precise strike also passes through the goblins around (user, 2026-11-28).
+                CritPierce = 4
             };
             var spear = ThrownSpear.Throw(world.Enemies, aim, settings, dealt.Add);
             cleanup.Add(spear.gameObject);
@@ -480,13 +485,16 @@ namespace TowerDefense.Tests
             Assert.That(dealt[0], Is.EqualTo(36f).Within(0.01f), "A precise strike should deal 3 times the damage.");
             Assert.That(ThrownSpear.Shocks, Is.EqualTo(1), "The heavy spear's blow did not shake the ground.");
             // The blow's damage is counted when the horde reports it, a few frames later (2026-11-18).
-            for (var reportEnd = Time.realtimeSinceStartup + 1f; dealt.Count < 2 && Time.realtimeSinceStartup < reportEnd;)
+            for (var reportEnd = Time.realtimeSinceStartup + 1f; dealt.Count < 3 && Time.realtimeSinceStartup < reportEnd;)
             {
                 yield return null;
             }
 
-            Assert.That(dealt.Count, Is.EqualTo(2), "The blow hurt no goblin around the target.");
+            // The target, then the precise strike's pierce and the blow, each reported by the horde.
+            Assert.That(dealt.Count, Is.EqualTo(3), "The pierce or the blow hurt no goblin around the target.");
             Assert.That(dealt[1], Is.GreaterThan(0f));
+            Assert.That(dealt[2], Is.GreaterThan(0f));
+            Assert.That(dealt[1] + dealt[2], Is.GreaterThanOrEqualTo(36f), "The precise strike's pierce did not deal its full damage.");
 
             // The volley: two more spears, a moment apart, each at its own goblin when there is one.
             var weapon = new GameObject("Weapon").AddComponent<ActiveWeaponController>();
@@ -625,7 +633,8 @@ namespace TowerDefense.Tests
                 stunned = stuns;
             });
             Debug.Log($"Slingers: {plain} goblins wounded plain, {special} with ricochet and shrapnel; {stunned} stunned at most at once.");
-            Assert.That(stunned, Is.GreaterThan(0), "The stunning stones stunned no goblin.");
+            // A stun takes the goblins around with it (user, 2026-11-28).
+            Assert.That(stunned, Is.GreaterThanOrEqualTo(5), "The stunning stones stunned no group of goblins.");
             Assert.That(special, Is.GreaterThan(plain), "Ricochet and shrapnel hit no more goblins than plain stones.");
         }
 
@@ -639,10 +648,13 @@ namespace TowerDefense.Tests
             {
                 slingers.stunChance = 1f;
                 slingers.stunSeconds = 3f;
+                slingers.stunTargets = 6;
                 slingers.ricochetBounces = 2;
                 slingers.ricochetDamageFraction = 0.6f;
                 slingers.shrapnelTargets = 3;
                 slingers.shrapnelDamageFraction = 0.4f;
+                slingers.ricochetChance = 1f;
+                slingers.shrapnelChance = 1f;
             }
 
             world.Towers.SetAvailableTowers(new[] { slingers });
@@ -733,7 +745,8 @@ namespace TowerDefense.Tests
             Debug.Log($"Spears: plain wounded {plain.wounded}, took {plain.lost:F0}; special wounded {special.wounded}, took {special.lost:F0}, {special.burning} poisoned.");
             Assert.That(special.wounded, Is.GreaterThan(plain.wounded), "Piercing spears hit no more goblins.");
             Assert.That(special.lost, Is.GreaterThan(plain.lost * 1.5f), "Big-game hunters did not hit the brutes much harder.");
-            Assert.That(special.burning, Is.GreaterThan(0), "The poisoned tips poisoned no goblin.");
+            // The cloud poisons the goblins around the one hit too (user, 2026-11-28).
+            Assert.That(special.burning, Is.GreaterThanOrEqualTo(4), "The poisoned tips' cloud poisoned too few goblins.");
         }
 
         private IEnumerator SpearsAgainstBrutes(bool specials, System.Action<(int, float, int)> done)
@@ -749,6 +762,7 @@ namespace TowerDefense.Tests
                 spear.heavyDamageMultiplier = 2f;
                 spear.poisonDamagePerSecond = 1f;
                 spear.poisonSeconds = 5f;
+                spear.poisonCloudTargets = 3;
             }
 
             world.Towers.SetAvailableTowers(new[] { spear });
@@ -903,7 +917,7 @@ namespace TowerDefense.Tests
             RequireComputeShaders();
             var world = CreateWorld(cleanup);
             var cave = FindTower("cave");
-            // Five cavemen at once: the fifth out is the chief (user, 2026-11-11).
+            // Five cavemen at once: the first out is the chief (user, 2026-11-27; was the fifth).
             cave.barracksCapacity = 5;
             cave.barracksRespawnSeconds = 0.5f;
             cave.alliedUnitDamageReduction = 0.25f;
@@ -911,6 +925,7 @@ namespace TowerDefense.Tests
             cave.chiefHealthBonus = 1f;
             cave.torchBurnDamagePerSecond = 1f;
             cave.torchBurnSeconds = 5f;
+            cave.torchTargets = 7;
             world.Towers.SetAvailableTowers(new[] { cave });
             Assert.That(world.Towers.TryPlace(cave, new Vector3(-25f, 0f, 4.6f)), Is.True, "The Cave could not be placed.");
             var tower = world.Towers.Towers[0];
@@ -922,8 +937,9 @@ namespace TowerDefense.Tests
                 chiefs += unit.IsChief ? 1 : 0;
                 Assert.That(unit.PhysicalResistance, Is.EqualTo(0.25f), "The cavemen carry no shields.");
                 Assert.That(unit.MaximumHealth, Is.EqualTo(unit.IsChief ? cave.alliedUnitHealth * 2f : cave.alliedUnitHealth), "Wrong health.");
-                // Each caveman holds five goblins, the chief ten (user, 2026-11-11).
-                Assert.That(unit.BlockCapacity, Is.EqualTo(unit.IsChief ? 10f : 5f), "Wrong number of goblins held.");
+                // Each caveman holds five goblins, the chief fifteen (user, 2026-11-27).
+                Assert.That(unit.BlockCapacity, Is.EqualTo(unit.IsChief ? 15f : 5f), "Wrong number of goblins held.");
+                Assert.That(unit.IsChief, Is.EqualTo(unit.Slot == 0), "The chief must come out first.");
             }
 
             // With the cave's model installed it stands in for the greybox (user, 2026-11-11).
@@ -940,7 +956,7 @@ namespace TowerDefense.Tests
             world.Enemies.BeginWave(wave, world.Route, useDataHordePrototype: true);
             var burning = 0;
             var deadline = Time.realtimeSinceStartup + 30f;
-            while (burning == 0 && Time.realtimeSinceStartup < deadline)
+            while (burning < 4 && Time.realtimeSinceStartup < deadline)
             {
                 burning = Burning(world);
                 yield return new WaitForSeconds(0.25f);
@@ -948,7 +964,8 @@ namespace TowerDefense.Tests
 
             Debug.Log($"Cave: {burning} goblins burning from the torches; the cavemen dealt {tower.DamageDealt:F0}.");
             Assert.That(tower.DamageDealt, Is.GreaterThan(0f), "The cavemen never struck a goblin.");
-            Assert.That(burning, Is.GreaterThan(0), "The torches set no goblin burning.");
+            // A torch blow sets the goblins around alight too (user, 2026-11-28).
+            Assert.That(burning, Is.GreaterThanOrEqualTo(4), "The torches set too few goblins burning.");
         }
 
         private static float HealthLost(World world)

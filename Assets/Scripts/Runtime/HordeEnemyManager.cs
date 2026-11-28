@@ -1486,6 +1486,28 @@ namespace TowerDefense.Runtime
             }
         }
 
+        /// <summary>Stuns up to maxTargets goblins within radius of center (Stunning Stones, 2026-11-28). GPU horde only.</summary>
+        public void StunAround(Vector3 center, float radius, float seconds, int maxTargets)
+        {
+            if (radius <= 0f || seconds <= 0f || maxTargets <= 0 || activeCount <= 0)
+            {
+                return;
+            }
+
+            gpuSimulation?.QueueAreaEffect(center, radius, 0f, 0f, maxTargets, 0f, 0f, 0, StunSpeedMultiplier, seconds, float.MaxValue);
+        }
+
+        /// <summary>Sets up to maxTargets goblins within radius of center burning, or poisoned (2026-11-28). GPU horde only.</summary>
+        public void BurnAround(Vector3 center, float radius, float damagePerSecond, float seconds, int maxTargets, int maxStacks, bool poison)
+        {
+            if (radius <= 0f || damagePerSecond <= 0f || seconds <= 0f || maxTargets <= 0 || activeCount <= 0)
+            {
+                return;
+            }
+
+            gpuSimulation?.QueueAreaEffect(center, radius, 0f, 0f, maxTargets, damagePerSecond, seconds, maxStacks, poison: poison);
+        }
+
         /// <summary>Stuns one goblin for seconds (the slingers' stunning stone).</summary>
         public void StunTarget(int index, float seconds)
         {

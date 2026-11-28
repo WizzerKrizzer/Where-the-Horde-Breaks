@@ -674,7 +674,7 @@ namespace TowerDefense.UI
             var hint = CreateText("UpgradeHint", upgradePanel.transform, Vector2.zero, TextAnchor.MiddleCenter, 11);
             ConfigureCenteredRect(hint.GetComponent<RectTransform>(), new Vector2(0f, -72f), new Vector2(680f, 20f), new Vector2(0.5f, 1f), new Vector2(0.5f, 0.5f));
             hint.color = PlaceholderPalette.Grey(.759f, 1f);
-            hint.text = "Hover for 0.3 seconds to inspect. Click a node to buy its next rank. Right-click refunds one rank. Drag to pan. Mouse wheel zooms.";
+            hint.text = "Hover for 0.3 seconds to inspect. Click a node to buy its next rank, Shift+click to buy as many as you can. Right-click refunds one rank. Drag to pan. Mouse wheel zooms.";
 
             var viewport = CreatePanel("UpgradeTreeViewport", upgradePanel.transform, new Vector2(0f, -94f), Vector2.zero, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f));
             viewport.GetComponent<Image>().color = PlaceholderPalette.Grey(.0f, 0.18f);
@@ -943,27 +943,19 @@ namespace TowerDefense.UI
             nodeOutline.effectDistance = new Vector2(3f, -3f);
             nodeOutline.useGraphicAlpha = false;
 
-            // The rank is a bar along the bottom of the tile, not "0/3" (the numbers are in the
-            // details); a single-rank node needs none, its colour shows whether it is bought.
+            // The rank as "4/10" on a dark tag over the tile's bottom edge, on every node (user,
+            // 2026-11-27: the bar did not say how many were bought; it was 2026-11-18's).
             var label = button.GetComponentInChildren<Text>();
-            label.gameObject.name = "Rank";
             label.gameObject.SetActive(false);
-            if (node.maxRanks > 1)
-            {
-                var track = CreateImage("RankTrack", button.transform, Vector2.zero, new Vector2(tile - 12f, 5f), new Color(0.08f, 0.07f, 0.06f, 0.85f));
-                track.raycastTarget = false;
-                track.rectTransform.anchorMin = new Vector2(0.5f, 0.5f);
-                track.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
-                track.rectTransform.anchoredPosition = new Vector2(0f, -tile * 0.5f + 7f);
-                var fill = CreateImage("RankFill", track.transform, Vector2.zero, new Vector2(tile - 12f, 5f), new Color(1f, 0.96f, 0.86f, 1f));
-                fill.raycastTarget = false;
-                var fillRect = fill.rectTransform;
-                fillRect.anchorMin = new Vector2(0f, 0f);
-                fillRect.anchorMax = new Vector2(0f, 1f);
-                fillRect.pivot = new Vector2(0f, 0.5f);
-                fillRect.anchoredPosition = Vector2.zero;
-                fillRect.sizeDelta = new Vector2(0f, 0f);
-            }
+            var badge = CreateImage("RankBadge", button.transform, Vector2.zero, new Vector2(40f, 16f), new Color(0.06f, 0.05f, 0.04f, 0.92f));
+            badge.raycastTarget = false;
+            badge.rectTransform.anchorMin = new Vector2(0.5f, 0.5f);
+            badge.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
+            badge.rectTransform.anchoredPosition = new Vector2(0f, -tile * 0.5f);
+            var rankText = CreateText("Rank", badge.transform, Vector2.zero, TextAnchor.MiddleCenter, 12);
+            ConfigureCenteredRect(rankText.rectTransform, Vector2.zero, new Vector2(40f, 16f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
+            rankText.fontStyle = FontStyle.Bold;
+            rankText.raycastTarget = false;
 
             var geminiPicture = SkillTreePixelIcons.TryGetGeminiPicture(node.iconKey, out var pixelIcon);
             if (geminiPicture || SkillTreePixelIcons.TryGetSilhouette(node.iconKey, out pixelIcon))
@@ -976,7 +968,7 @@ namespace TowerDefense.UI
                 // Three times a 16x16 picture, one and a half times a 32x32 one: big in the tile.
                 // Gemini's pictures fill a little more of it.
                 var iconSize = geminiPicture ? 54f : 48f;
-                ConfigureCenteredRect(pixelRect, new Vector2(0f, node.maxRanks > 1 ? 4f : 0f), new Vector2(iconSize, iconSize),
+                ConfigureCenteredRect(pixelRect, new Vector2(0f, 4f), new Vector2(iconSize, iconSize),
                     new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
                 var pixelImage = pixelObject.AddComponent<RawImage>();
                 pixelImage.texture = pixelIcon;
@@ -1167,7 +1159,20 @@ namespace TowerDefense.UI
             selectedUpgradeNode = null;
             pendingHoveredUpgradeNode = null;
             hoveredUpgradeNode = node;
-            if (session.TryPurchaseUpgrade(node.id))
+            // Shift+click buys as many ranks as the currencies allow, up to all of them (user,
+            // 2026-11-27). The level is rebuilt once, when the tree closes.
+            var buyMax = UnityEngine.Input.GetKey(KeyCode.LeftShift) || UnityEngine.Input.GetKey(KeyCode.RightShift);
+            var bought = 0;
+            while (session.TryPurchaseUpgrade(node.id, deferReset: true))
+            {
+                bought++;
+                if (!buyMax)
+                {
+                    break;
+                }
+            }
+
+            if (bought > 0)
             {
                 UpdateUpgradePanel();
             }
@@ -1180,7 +1185,7 @@ namespace TowerDefense.UI
             selectedUpgradeNode = null;
             pendingHoveredUpgradeNode = null;
             hoveredUpgradeNode = node;
-            if (session.TryRefundUpgrade(node.id))
+            if (session.TryRefundUpgrade(node.id, deferReset: true))
             {
                 UpdateUpgradePanel();
             }
@@ -1205,7 +1210,7 @@ namespace TowerDefense.UI
                 for (var i = 0; i < nodes.Count && purchasedRanks < remainingRanks; i++)
                 {
                     var node = nodes[i];
-                    if (!session.CanPurchaseUpgrade(node.id) || !session.TryPurchaseUpgrade(node.id))
+                    if (!session.CanPurchaseUpgrade(node.id) || !session.TryPurchaseUpgrade(node.id, deferReset: true))
                     {
                         continue;
                     }
@@ -1297,6 +1302,11 @@ namespace TowerDefense.UI
             if (upgradePanel != null)
             {
                 upgradePanel.SetActive(visible);
+            }
+
+            if (!visible)
+            {
+                session?.ApplyPendingUpgradeChanges();
             }
 
             if (input != null)
@@ -2841,7 +2851,6 @@ namespace TowerDefense.UI
 
                 var nodeId = button.name.Substring(5);
                 var node = FindNode(session.UpgradeNodes, nodeId);
-                var label = button.GetComponentInChildren<Text>(true);
                 var image = button.targetGraphic as Image;
                 if (node == null)
                 {
@@ -2850,88 +2859,53 @@ namespace TowerDefense.UI
 
                 var rank = session.GetUpgradeRank(nodeId);
                 var maxRank = session.GetUpgradeMaxRank(nodeId);
-                label.text = $"{rank}/{maxRank}";
                 var icon = button.GetComponentInChildren<SkillTreeIconGraphic>();
                 var pixelIcon = button.transform.Find("PixelIcon")?.GetComponent<RawImage>();
                 var outline = button.GetComponent<Outline>();
                 var isInspected = selectedUpgradeNode == node || hoveredUpgradeNode == node;
+                // A tile in its kind's colour: bright once bought or when it can be bought, dark
+                // while it cannot; a gold frame when it is full, white while looked at. The same for
+                // nodes with a picture and those without (user, 2026-11-27).
+                button.interactable = true;
+                var maxed = rank >= maxRank;
+                var affordable = !maxed && session.CanPurchaseUpgrade(nodeId);
+                var kind = NodeKindColor(node);
+                if (image != null)
+                {
+                    image.color = maxed || rank > 0 ? kind
+                        : affordable ? Color.Lerp(kind, Color.black, 0.18f)
+                        : Color.Lerp(kind, Color.black, 0.62f);
+                }
+
+                var iconColor = maxed || affordable || rank > 0 ? Color.white : new Color(1f, 1f, 1f, 0.55f);
                 if (pixelIcon != null)
                 {
-                    // A tile in its kind's colour: bright once bought or when it can be bought, dark
-                    // while it cannot; a gold frame when it is full, white while looked at.
-                    button.interactable = true;
-                    var maxed = rank >= maxRank;
-                    var affordable = !maxed && session.CanPurchaseUpgrade(nodeId);
-                    var kind = NodeKindColor(node);
-                    if (image != null)
-                    {
-                        image.color = maxed || rank > 0 ? kind
-                            : affordable ? Color.Lerp(kind, Color.black, 0.18f)
-                            : Color.Lerp(kind, Color.black, 0.62f);
-                    }
-
-                    pixelIcon.color = maxed || affordable || rank > 0 ? Color.white : new Color(1f, 1f, 1f, 0.55f);
-                    var fill = button.transform.Find("RankTrack/RankFill") as RectTransform;
-                    if (fill != null)
-                    {
-                        var width = (fill.parent as RectTransform).sizeDelta.x;
-                        fill.sizeDelta = new Vector2(width * Mathf.Clamp01(maxRank > 0 ? (float)rank / maxRank : 0f), 0f);
-                    }
-
-                    if (outline != null)
-                    {
-                        // The frame keeps saying whether it can be bought while it is looked at (user,
-                        // 2026-11-18: it turned white on hover, hiding that); looked at, it is only
-                        // brighter and thicker.
-                        var frame = maxed ? NodeFrameMaxed
-                            : affordable ? NodeFrameAffordable
-                            : isInspected ? new Color(0.55f, 0.55f, 0.55f, 1f)
-                            : new Color(0f, 0f, 0f, 0.6f);
-                        outline.effectColor = isInspected && (maxed || affordable) ? Color.Lerp(frame, Color.white, 0.35f) : frame;
-                        outline.effectDistance = isInspected ? new Vector2(5f, -5f) : new Vector2(3f, -3f);
-                    }
-
-                    continue;
+                    pixelIcon.color = iconColor;
                 }
 
-                if (rank >= maxRank)
+                if (icon != null)
                 {
-                    button.interactable = true;
-                    if (image != null)
-                    {
-                        image.color = PlaceholderPalette.Grey(.426f, 1f);
-                    }
-                    label.color = PlaceholderPalette.Grey(.863f, 1f);
-                    if (icon != null) icon.color = PlaceholderPalette.Grey(.888f, 1f);
+                    icon.color = iconColor;
                 }
-                else if (session.CanPurchaseUpgrade(nodeId))
+
+                var rankText = button.transform.Find("RankBadge/Rank")?.GetComponent<Text>();
+                if (rankText != null)
                 {
-                    button.interactable = true;
-                    if (image != null)
-                    {
-                        image.color = PlaceholderPalette.Grey(.591f, 1f);
-                    }
-                    label.color = PlaceholderPalette.Grey(.844f, 1f);
-                    if (icon != null) icon.color = PlaceholderPalette.Grey(.884f, 1f);
-                }
-                else
-                {
-                    button.interactable = true;
-                    if (image != null)
-                    {
-                        image.color = PlaceholderPalette.Grey(.178f, 1f);
-                    }
-                    label.color = PlaceholderPalette.Grey(.532f, 1f);
-                    if (icon != null) icon.color = PlaceholderPalette.Grey(.512f, 1f);
+                    rankText.text = $"{rank}/{maxRank}";
+                    rankText.color = maxed ? NodeFrameMaxed : rank > 0 ? Color.white : new Color(0.75f, 0.72f, 0.66f, 1f);
                 }
 
                 if (outline != null)
                 {
-                    outline.effectColor = isInspected
-                        ? PlaceholderPalette.Grey(.863f, 1f)
-                        : rank >= maxRank
-                            ? PlaceholderPalette.Grey(.664f, 0.85f)
-                            : PlaceholderPalette.Grey(.55f, 0.72f);
+                    // The frame keeps saying whether it can be bought while it is looked at (user,
+                    // 2026-11-18: it turned white on hover, hiding that); looked at, it is only
+                    // brighter and thicker.
+                    var frame = maxed ? NodeFrameMaxed
+                        : affordable ? NodeFrameAffordable
+                        : isInspected ? new Color(0.55f, 0.55f, 0.55f, 1f)
+                        : new Color(0f, 0f, 0f, 0.6f);
+                    outline.effectColor = isInspected && (maxed || affordable) ? Color.Lerp(frame, Color.white, 0.35f) : frame;
+                    outline.effectDistance = isInspected ? new Vector2(5f, -5f) : new Vector2(3f, -3f);
                 }
             }
 
@@ -3421,6 +3395,12 @@ namespace TowerDefense.UI
                 case UpgradeEffectType.TowerRicochetDamagePercent: return $"{target} Ricochet Damage %";
                 case UpgradeEffectType.TowerShrapnelTargetsFlat: return $"{target} Shrapnel Targets";
                 case UpgradeEffectType.TowerShrapnelDamagePercent: return $"{target} Shrapnel Damage %";
+                case UpgradeEffectType.TowerRicochetChancePercent: return $"{target} Ricochet Chance %";
+                case UpgradeEffectType.TowerShrapnelChancePercent: return $"{target} Shrapnel Chance %";
+                case UpgradeEffectType.TowerStunTargetsFlat: return $"{target} Stunned Together";
+                case UpgradeEffectType.TowerPoisonCloudTargetsFlat: return $"{target} Poison Cloud Goblins";
+                case UpgradeEffectType.TowerTorchTargetsFlat: return $"{target} Goblins Set Alight";
+                case UpgradeEffectType.ActiveWeaponCritPierceFlat: return "Precise Strike Pierce";
                 case UpgradeEffectType.ActiveWeaponRollDistanceFlat: return "Rock Roll Distance";
                 case UpgradeEffectType.ActiveWeaponFireTrailUnlock: return "Fire Rock";
                 case UpgradeEffectType.ActiveWeaponFireDamagePercent: return "Rock Burn Damage %";
@@ -3441,6 +3421,10 @@ namespace TowerDefense.UI
                 case UpgradeEffectType.TowerBeastRageThresholdPercent: return $"{target} Rage Below Health %";
                 case UpgradeEffectType.TowerUnitDamageReductionPercent: return $"{target} Shield %";
                 case UpgradeEffectType.TowerUnitArmorFlat: return $"{target} Troop Armour";
+                case UpgradeEffectType.TowerUnitThornsPercent: return $"{target} Spikes %";
+                case UpgradeEffectType.BarracksUnitBlockFlat: return $"{target} Goblins Held";
+                case UpgradeEffectType.ActiveWeaponSplashDamagePercent: return "Shake Damage %";
+                case UpgradeEffectType.ActiveWeaponSplashTargetsFlat: return "Shake Goblins";
                 case UpgradeEffectType.TowerChiefAuraPercent: return $"{target} Chief Aura %";
                 case UpgradeEffectType.TowerChiefHealthPercent: return $"{target} Chief Health %";
                 case UpgradeEffectType.TowerTorchBurnDamagePerSecondFlat: return $"{target} Torch Burn/sec";
@@ -3511,6 +3495,10 @@ namespace TowerDefense.UI
                 case UpgradeEffectType.LevelEndKillEssenceFlat: return $"+{effect.value:0.#} essence";
                 case UpgradeEffectType.WallHealthFlat: return $"+{effect.value:0.#} wall health";
                 case UpgradeEffectType.TowerCrewFlat: return $"+{effect.value:0.#} thrower";
+                case UpgradeEffectType.TowerUnitThornsPercent: return $"+{effect.value:0.#}% blow back";
+                case UpgradeEffectType.BarracksUnitBlockFlat: return $"+{effect.value:0.#} held";
+                case UpgradeEffectType.ActiveWeaponSplashDamagePercent: return $"+{effect.value:0.#}% shake damage";
+                case UpgradeEffectType.ActiveWeaponSplashTargetsFlat: return $"+{effect.value:0.#} goblins shaken";
                 case UpgradeEffectType.UnlockTower: return FormatTowerUnlockText(effect.targetId);
                 case UpgradeEffectType.UnlockEra: return "Unlock era";
                 default: return string.Empty;
@@ -3637,7 +3625,8 @@ namespace TowerDefense.UI
                         case UpgradeEffectType.ActiveWeaponPierceFlat: return SkillTreeIconKind.Pierce;
                         case UpgradeEffectType.TowerSlowPercentFlat:
                         case UpgradeEffectType.TowerSlowCapacityFlat: return SkillTreeIconKind.Slow;
-                        case UpgradeEffectType.TowerThornsDamageFlat: return SkillTreeIconKind.Defense;
+                        case UpgradeEffectType.TowerThornsDamageFlat:
+                        case UpgradeEffectType.TowerUnitThornsPercent: return SkillTreeIconKind.Defense;
                         case UpgradeEffectType.EnableTowerFire:
                         case UpgradeEffectType.TowerFireDamagePerTickFlat:
                         case UpgradeEffectType.TowerFireTicksPerSecondFlat:

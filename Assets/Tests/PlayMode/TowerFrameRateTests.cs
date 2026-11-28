@@ -78,7 +78,27 @@ namespace TowerDefense.Tests
             Debug.Log(report.ToString());
         }
 
-        private static IEnumerator CountThrows(int framesPerSecond, float multiplier, int[] result)
+        // Extra Slinger (2026-11-27): the level 2 bot dealt the same damage with 3 more slingers on
+        // every tower as without them, with Quick Slings 8/8. More throwers must mean more throws.
+        [UnityTest, Timeout(600000)]
+        public IEnumerator Slingers_ExtraCrewThrowsMore()
+        {
+            var report = new System.Text.StringBuilder();
+            var counts = new int[2];
+            var crews = new[] { 0, 3 };
+            for (var i = 0; i < crews.Length; i++)
+            {
+                var result = new int[2];
+                yield return CountThrows(20, 1f, result, crews[i], 8);
+                counts[i] = result[0];
+                report.AppendLine($"CREW +{crews[i]} (Quick Slings 8/8): {result[0]} throws, {result[1]} kills in 15 s");
+            }
+
+            Debug.Log(report.ToString());
+            Assert.That(counts[1], Is.GreaterThan(counts[0] * 1.8f), report.ToString());
+        }
+
+        private static IEnumerator CountThrows(int framesPerSecond, float multiplier, int[] result, int extraCrew = -1, int quickSlings = 0)
         {
             PrehistoricTowerTests.RequireComputeShaders();
             Time.captureFramerate = 0;
@@ -94,6 +114,36 @@ namespace TowerDefense.Tests
             Assert.That(session.Level != null && session.Level.id == "level_02", Is.True, "Level 2 is not the selected level.");
             router.enabled = false;
             typeof(PlayerInputRouter).GetProperty("Current").SetValue(router, default(GameInputState));
+            if (extraCrew >= 0)
+            {
+                // Bought the way a player does, on a fresh profile.
+                session.Profile.purchasedUpgradeIds.Clear();
+                session.AddCurrency(TowerDefense.Data.CurrencyType.KillEssence, 100000);
+                session.AddCurrency(TowerDefense.Data.CurrencyType.ChallengeToken, 100);
+                Assert.That(session.TryPurchaseUpgrade("slingers_unlock"), Is.True, "slingers_unlock");
+                for (var rank = 0; rank < quickSlings; rank++)
+                {
+                    Assert.That(session.TryPurchaseUpgrade("slingers_speed"), Is.True, "slingers_speed");
+                }
+
+                // CREW_MAXED=1: Heavier Stones and Long Cords maxed too, as in the bot's snapshot.
+                if (System.Environment.GetEnvironmentVariable("CREW_MAXED") == "1")
+                {
+                    while (session.TryPurchaseUpgrade("slingers_damage")) { }
+                    while (session.TryPurchaseUpgrade("slingers_range")) { }
+                }
+
+                if (System.Environment.GetEnvironmentVariable("CREW_AFTER") != "1")
+                {
+                    for (var rank = 0; rank < extraCrew; rank++)
+                    {
+                        Assert.That(session.TryPurchaseUpgrade("slingers_crew"), Is.True, "slingers_crew");
+                    }
+                }
+
+                yield return null;
+            }
+
             towers.RemoveAll();
             foreach (var definition in session.AllTowerDefinitions)
             {
@@ -105,6 +155,16 @@ namespace TowerDefense.Tests
             }
 
             Assert.That(towers.TryPlace(towers.AvailableTowers[0], new Vector3(-3f, 0f, 2f)), Is.True, "The Slingers could not be placed.");
+            // CREW_AFTER=1: the slingers are bought with the tower already standing, as with a saved layout.
+            if (extraCrew > 0 && System.Environment.GetEnvironmentVariable("CREW_AFTER") == "1")
+            {
+                for (var rank = 0; rank < extraCrew; rank++)
+                {
+                    Assert.That(session.TryPurchaseUpgrade("slingers_crew"), Is.True, "slingers_crew");
+                }
+
+                yield return null;
+            }
             Time.captureFramerate = framesPerSecond;
             session.StartLevel();
             var weapon = Object.FindFirstObjectByType<ActiveWeaponController>();

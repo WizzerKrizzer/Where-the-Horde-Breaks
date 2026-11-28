@@ -724,17 +724,46 @@ namespace TowerDefense.Runtime
             return progression.CanPurchase(nodeId);
         }
 
-        public bool TryPurchaseUpgrade(string nodeId)
+        public bool TryPurchaseUpgrade(string nodeId) => TryPurchaseUpgrade(nodeId, false);
+
+        /// <summary>
+        /// Buys the next rank. With deferReset (the upgrade tree, user 2026-11-27: a click took about
+        /// half a second) only the numbers change now; the save and the rebuilt towers and wave wait
+        /// for ApplyPendingUpgradeChanges, when the tree closes or the level starts.
+        /// </summary>
+        public bool TryPurchaseUpgrade(string nodeId, bool deferReset)
         {
             var purchased = progression.TryPurchase(nodeId);
             if (purchased)
             {
                 ApplyProgressionStats();
-                profileStore.Save(profile);
-                ResetToPlanning();
+                if (deferReset)
+                {
+                    upgradeResetPending = true;
+                }
+                else
+                {
+                    profileStore.Save(profile);
+                    ResetToPlanning();
+                }
             }
 
             return purchased;
+        }
+
+        private bool upgradeResetPending;
+
+        /// <summary>Saves and rebuilds the level once after upgrades bought or refunded with deferReset.</summary>
+        public void ApplyPendingUpgradeChanges()
+        {
+            if (!upgradeResetPending)
+            {
+                return;
+            }
+
+            upgradeResetPending = false;
+            profileStore.Save(profile);
+            ResetToPlanning();
         }
 
         public bool CanRefundUpgrade(string nodeId)
@@ -742,15 +771,24 @@ namespace TowerDefense.Runtime
             return progression.CanRefundLatestRank(nodeId);
         }
 
-        public bool TryRefundUpgrade(string nodeId)
+        public bool TryRefundUpgrade(string nodeId) => TryRefundUpgrade(nodeId, false);
+
+        public bool TryRefundUpgrade(string nodeId, bool deferReset)
         {
             var refunded = progression.TryRefundLatestRank(nodeId);
             if (refunded)
             {
                 ApplyProgressionStats();
                 profile.ResetBalanceTestProgress();
-                profileStore.Save(profile);
-                ResetToPlanning();
+                if (deferReset)
+                {
+                    upgradeResetPending = true;
+                }
+                else
+                {
+                    profileStore.Save(profile);
+                    ResetToPlanning();
+                }
             }
 
             return refunded;
@@ -1852,6 +1890,11 @@ namespace TowerDefense.Runtime
                    type == UpgradeEffectType.TowerRicochetDamagePercent ||
                    type == UpgradeEffectType.TowerShrapnelTargetsFlat ||
                    type == UpgradeEffectType.TowerShrapnelDamagePercent ||
+                   type == UpgradeEffectType.TowerRicochetChancePercent ||
+                   type == UpgradeEffectType.TowerShrapnelChancePercent ||
+                   type == UpgradeEffectType.TowerStunTargetsFlat ||
+                   type == UpgradeEffectType.TowerPoisonCloudTargetsFlat ||
+                   type == UpgradeEffectType.TowerTorchTargetsFlat ||
                    (type >= UpgradeEffectType.TowerPierceFalloffPercent && type <= UpgradeEffectType.TowerTorchBurnSecondsFlat);
         }
 
@@ -1871,9 +1914,13 @@ namespace TowerDefense.Runtime
                    type == UpgradeEffectType.ActiveWeaponQuakeRadiusFlat ||
                    type == UpgradeEffectType.ActiveWeaponQuakeSecondsFlat ||
                    type == UpgradeEffectType.ActiveWeaponSplashRadiusFlat ||
+                   type == UpgradeEffectType.ActiveWeaponSplashDamagePercent ||
+                   type == UpgradeEffectType.ActiveWeaponSplashTargetsFlat ||
                    type == UpgradeEffectType.ActiveWeaponExtraSpearsFlat ||
+                   type == UpgradeEffectType.ActiveWeaponExtraSpearsChancePercent ||
                    type == UpgradeEffectType.ActiveWeaponCritChancePercent ||
-                   type == UpgradeEffectType.ActiveWeaponCritMultiplierFlat;
+                   type == UpgradeEffectType.ActiveWeaponCritMultiplierFlat ||
+                   type == UpgradeEffectType.ActiveWeaponCritPierceFlat;
         }
 
         private string FormatBestBotUpgradeEffects(SkillNodeDefinition node)
@@ -2360,6 +2407,7 @@ namespace TowerDefense.Runtime
                 return;
             }
 
+            ApplyPendingUpgradeChanges();
             FlushPendingKillRewardSave();
             SaveLayout();
             RecordPlaytestStart();
@@ -3096,14 +3144,18 @@ namespace TowerDefense.Runtime
                     towerDefinition.doubleShotChance = progression.GetEffectTotal(UpgradeEffectType.TowerDoubleShotChancePercent, towerDefinition.id) / 100f;
                     towerDefinition.stunChance = Mathf.Clamp01(progression.GetEffectTotal(UpgradeEffectType.TowerStunChancePercent, towerDefinition.id) / 100f);
                     towerDefinition.stunSeconds = progression.GetEffectTotal(UpgradeEffectType.TowerStunSecondsFlat, towerDefinition.id);
+                    towerDefinition.stunTargets = Mathf.RoundToInt(progression.GetEffectTotal(UpgradeEffectType.TowerStunTargetsFlat, towerDefinition.id));
                     towerDefinition.ricochetBounces = Mathf.RoundToInt(progression.GetEffectTotal(UpgradeEffectType.TowerRicochetBouncesFlat, towerDefinition.id));
                     towerDefinition.ricochetDamageFraction = progression.GetEffectTotal(UpgradeEffectType.TowerRicochetDamagePercent, towerDefinition.id) / 100f;
                     towerDefinition.shrapnelTargets = Mathf.RoundToInt(progression.GetEffectTotal(UpgradeEffectType.TowerShrapnelTargetsFlat, towerDefinition.id));
                     towerDefinition.shrapnelDamageFraction = progression.GetEffectTotal(UpgradeEffectType.TowerShrapnelDamagePercent, towerDefinition.id) / 100f;
+                    towerDefinition.ricochetChance = Mathf.Clamp01(progression.GetEffectTotal(UpgradeEffectType.TowerRicochetChancePercent, towerDefinition.id) / 100f);
+                    towerDefinition.shrapnelChance = Mathf.Clamp01(progression.GetEffectTotal(UpgradeEffectType.TowerShrapnelChancePercent, towerDefinition.id) / 100f);
                     towerDefinition.pierceDamageKeep = 1f - Mathf.Clamp(progression.GetEffectTotal(UpgradeEffectType.TowerPierceFalloffPercent, towerDefinition.id), 0f, 90f) / 100f;
                     towerDefinition.heavyDamageMultiplier = 1f + progression.GetEffectTotal(UpgradeEffectType.TowerHeavyDamagePercent, towerDefinition.id) / 100f;
                     towerDefinition.poisonDamagePerSecond = progression.GetEffectTotal(UpgradeEffectType.TowerPoisonDamagePerSecondFlat, towerDefinition.id);
                     towerDefinition.poisonSeconds = progression.GetEffectTotal(UpgradeEffectType.TowerPoisonSecondsFlat, towerDefinition.id);
+                    towerDefinition.poisonCloudTargets = Mathf.RoundToInt(progression.GetEffectTotal(UpgradeEffectType.TowerPoisonCloudTargetsFlat, towerDefinition.id));
                     towerDefinition.beastArmor = progression.GetEffectTotal(UpgradeEffectType.TowerBeastArmorFlat, towerDefinition.id);
                     towerDefinition.beastExtraHealth = towerDefinition.behavior == TowerBehavior.Charge
                         ? progression.GetEffectTotal(UpgradeEffectType.TowerHealthFlat, towerDefinition.id)
@@ -3115,10 +3167,13 @@ namespace TowerDefense.Runtime
                     towerDefinition.rageThreshold = Mathf.Clamp01(progression.GetEffectTotal(UpgradeEffectType.TowerBeastRageThresholdPercent, towerDefinition.id) / 100f);
                     towerDefinition.alliedUnitDamageReduction = Mathf.Clamp(progression.GetEffectTotal(UpgradeEffectType.TowerUnitDamageReductionPercent, towerDefinition.id), 0f, 90f) / 100f;
                     towerDefinition.alliedUnitBonusArmor = progression.GetEffectTotal(UpgradeEffectType.TowerUnitArmorFlat, towerDefinition.id);
+                    towerDefinition.alliedUnitThornsFraction = Mathf.Clamp(progression.GetEffectTotal(UpgradeEffectType.TowerUnitThornsPercent, towerDefinition.id), 0f, 100f) / 100f;
+                    towerDefinition.alliedUnitBlockCapacity += progression.GetEffectTotal(UpgradeEffectType.BarracksUnitBlockFlat, towerDefinition.id);
                     towerDefinition.chiefAuraBonus = progression.GetEffectTotal(UpgradeEffectType.TowerChiefAuraPercent, towerDefinition.id) / 100f;
                     towerDefinition.chiefHealthBonus = progression.GetEffectTotal(UpgradeEffectType.TowerChiefHealthPercent, towerDefinition.id) / 100f;
                     towerDefinition.torchBurnDamagePerSecond = progression.GetEffectTotal(UpgradeEffectType.TowerTorchBurnDamagePerSecondFlat, towerDefinition.id);
                     towerDefinition.torchBurnSeconds = progression.GetEffectTotal(UpgradeEffectType.TowerTorchBurnSecondsFlat, towerDefinition.id);
+                    towerDefinition.torchTargets = Mathf.RoundToInt(progression.GetEffectTotal(UpgradeEffectType.TowerTorchTargetsFlat, towerDefinition.id));
                     towerDefinition.slowPercent = progression.GetEffectTotal(UpgradeEffectType.TowerSlowPercentFlat, towerDefinition.id) / 100f;
                     towerDefinition.slowCapacity = progression.GetEffectTotal(UpgradeEffectType.TowerSlowCapacityFlat, towerDefinition.id);
                     towerDefinition.range += progression.GetEffectTotal(UpgradeEffectType.TowerRangeFlat, towerDefinition.id);
@@ -3181,10 +3236,15 @@ namespace TowerDefense.Runtime
             // goblins around its target for 40% of its damage; the volley throws more spears; a
             // precise strike deals 3 times the damage, more with upgrades.
             activeWeapon.SpearSplashRadius = progression.GetEffectTotal(UpgradeEffectType.ActiveWeaponSplashRadiusFlat);
-            activeWeapon.SpearSplashFraction = 0.4f;
+            // Its share and how many it reaches come from the tree (user, 2026-11-27: 30% and 6 at
+            // first, up to 40% and 18; it was 40% for up to 24).
+            activeWeapon.SpearSplashFraction = progression.GetEffectTotal(UpgradeEffectType.ActiveWeaponSplashDamagePercent) / 100f;
+            activeWeapon.SpearSplashTargets = Mathf.RoundToInt(progression.GetEffectTotal(UpgradeEffectType.ActiveWeaponSplashTargetsFlat));
             activeWeapon.SpearExtraSpears = Mathf.RoundToInt(progression.GetEffectTotal(UpgradeEffectType.ActiveWeaponExtraSpearsFlat));
+            activeWeapon.SpearExtraSpearsChance = Mathf.Clamp01(progression.GetEffectTotal(UpgradeEffectType.ActiveWeaponExtraSpearsChancePercent) / 100f);
             activeWeapon.SpearCritChance = Mathf.Clamp01(progression.GetEffectTotal(UpgradeEffectType.ActiveWeaponCritChancePercent) / 100f);
             activeWeapon.SpearCritMultiplier = 3f + progression.GetEffectTotal(UpgradeEffectType.ActiveWeaponCritMultiplierFlat);
+            activeWeapon.SpearCritPierce = Mathf.RoundToInt(progression.GetEffectTotal(UpgradeEffectType.ActiveWeaponCritPierceFlat));
             // The rock is the weapon on every level (user, 2026-11-08): the crowd-lab weapons of
             // Levels 2, 2.1 (Physics Charge) and 7 (Shockwave Bomb) no longer replace it.
             activeWeapon.AutoFireUnlocked = activeAutoFireUnlocked;
@@ -3244,6 +3304,7 @@ namespace TowerDefense.Runtime
             private readonly float alliedUnitDamage;
             private readonly float barracksRespawnSeconds;
             private readonly int barracksCapacity;
+            private readonly float alliedUnitBlockCapacity;
             private readonly int crewSize;
 
             public TowerBaseStats(TowerDefinition tower)
@@ -3257,6 +3318,7 @@ namespace TowerDefense.Runtime
                 alliedUnitDamage = tower.alliedUnitDamage;
                 barracksRespawnSeconds = tower.barracksRespawnSeconds;
                 barracksCapacity = tower.barracksCapacity;
+                alliedUnitBlockCapacity = tower.alliedUnitBlockCapacity;
                 crewSize = tower.crewSize;
             }
 
@@ -3273,18 +3335,23 @@ namespace TowerDefense.Runtime
                 tower.alliedUnitDamage = alliedUnitDamage;
                 tower.barracksRespawnSeconds = barracksRespawnSeconds;
                 tower.barracksCapacity = barracksCapacity;
+                tower.alliedUnitBlockCapacity = alliedUnitBlockCapacity;
                 tower.pierce = 0;
                 tower.doubleShotChance = 0f;
                 tower.stunChance = 0f;
                 tower.stunSeconds = 0f;
+                tower.stunTargets = 0;
                 tower.ricochetBounces = 0;
                 tower.ricochetDamageFraction = 0f;
                 tower.shrapnelTargets = 0;
                 tower.shrapnelDamageFraction = 0f;
+                tower.ricochetChance = 0f;
+                tower.shrapnelChance = 0f;
                 tower.pierceDamageKeep = 1f;
                 tower.heavyDamageMultiplier = 1f;
                 tower.poisonDamagePerSecond = 0f;
                 tower.poisonSeconds = 0f;
+                tower.poisonCloudTargets = 0;
                 tower.beastArmor = 0f;
                 tower.beastExtraHealth = 0f;
                 tower.beastCrowdResistance = 0f;
@@ -3298,6 +3365,7 @@ namespace TowerDefense.Runtime
                 tower.chiefHealthBonus = 0f;
                 tower.torchBurnDamagePerSecond = 0f;
                 tower.torchBurnSeconds = 0f;
+                tower.torchTargets = 0;
                 tower.slowPercent = 0f;
                 tower.slowCapacity = 0f;
                 tower.thornsDamage = 0f;

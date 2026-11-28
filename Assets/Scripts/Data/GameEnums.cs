@@ -176,7 +176,28 @@ namespace TowerDefense.Data
         WallHealthFlat,
         // More throwers on a crewed tower (user, 2026-11-18): each a Challenge Sigil; the Slingers
         // start with 2 and the tipi widens at 3, 5 and 7.
-        TowerCrewFlat
+        TowerCrewFlat,
+        // Cave (user, 2026-11-27): each caveman holds this many more goblins; and spiked hides send
+        // this share (%) of every blow back to the one who struck.
+        BarracksUnitBlockFlat,
+        TowerUnitThornsPercent,
+        // The heavy spear (user, 2026-11-27): the share (%) of the spear's damage its shake deals,
+        // and how many goblins around the target it reaches at most.
+        ActiveWeaponSplashDamagePercent,
+        ActiveWeaponSplashTargetsFlat,
+        // Ricochet and Shrapnel happen only by chance (user, 2026-11-28): the chance per stone (%).
+        TowerRicochetChancePercent,
+        TowerShrapnelChancePercent,
+        // Volley (user, 2026-11-28): the chance per click (%) that the extra spears fly.
+        ActiveWeaponExtraSpearsChancePercent,
+        // Group versions of the weak specials (user, 2026-11-28): each reaches the goblins around.
+        // Stunning Stones: goblins stunned with the one hit; Poisoned Tips: goblins the poison
+        // cloud reaches besides the one hit; Torches: goblins a blow sets alight at once;
+        // Precise Strike: goblins a critical spear passes through at full damage.
+        TowerStunTargetsFlat,
+        TowerPoisonCloudTargetsFlat,
+        TowerTorchTargetsFlat,
+        ActiveWeaponCritPierceFlat
     }
 
     /// <summary>The six eras of the campaign. TowerDefinition.eraIndex stores the value.</summary>

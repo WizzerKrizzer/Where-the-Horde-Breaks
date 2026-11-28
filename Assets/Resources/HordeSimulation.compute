@@ -148,6 +148,7 @@ struct DynamicTargetState
     float fireResistance;
     float slowResistance;
     float thornsDamage;
+    float thornsFraction;
     float slowMultiplier;
     float slowTimer;
     float burnDamagePerSecond;
@@ -177,7 +178,7 @@ struct DynamicTargetCommand
     float fireResistance;
     float slowResistance;
     float thornsDamage;
-    float padding;
+    float thornsFraction;
 };
 
 struct StatusCommand
@@ -227,6 +228,8 @@ struct AreaEffectCommand
     // hit only once.
     float falloffStart;
     float falloffEnd;
+    // Bit 0: the burn it sets is poison (drawn green), the poison cloud of Poisoned Tips.
+    uint markFlags;
 };
 
 // Throws sideways off the axis, a little forward, with some scatter per body so the spread is even.
@@ -1084,6 +1087,7 @@ void ApplyDynamicTargetCommands(uint3 id : SV_DispatchThreadID)
         state.fireResistance = command.fireResistance;
         state.slowResistance = command.slowResistance;
         state.thornsDamage = command.thornsDamage;
+        state.thornsFraction = command.thornsFraction;
         state.slowMultiplier = 1.0;
         state.slowTimer = 0.0;
         state.burnDamagePerSecond = 0.0;
@@ -1513,7 +1517,7 @@ void ApplyAreaEffect(uint3 id : SV_DispatchThreadID)
                         uint nextStacks = min(max(1u, command.maxBurnStacks), existingStacks + 1u);
                         state.burnDamagePerSecond = command.burnDamagePerSecond * nextStacks * (1.0 - saturate(state.fireResistance));
                         state.burnTimer = max(state.burnTimer, command.burnDuration);
-                        state.flags &= 0xFFFFFFF7u;
+                        state.flags = (command.markFlags & 1u) != 0u ? (state.flags | 8u) : (state.flags & 0xFFFFFFF7u);
                     }
 
                     if (state.status == 1 && applySlow)
@@ -2685,9 +2689,11 @@ void IntegrateXpbdBody(uint index, AgentState state, float4 control, float simul
                         state.combatFlags);
                 }
 
-                if (target.thornsDamage > 0.0)
+                // Spiked hides (user, 2026-11-27): a share of the blow itself comes back too.
+                float thornShare = target.thornsFraction * state.attackDamage * max(0.0, targetMultiplier);
+                if (target.thornsDamage > 0.0 || thornShare > 0.0)
                 {
-                    float thornDamage = max(0.0, target.thornsDamage - state.armor) *
+                    float thornDamage = (max(0.0, target.thornsDamage - state.armor) + thornShare) *
                         (1.0 - saturate(state.physicalResistance));
                     state.health = max(0.0, state.health - thornDamage);
                     if (state.health <= 0.0)

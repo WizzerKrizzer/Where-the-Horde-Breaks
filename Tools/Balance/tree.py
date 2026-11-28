@@ -1,0 +1,222 @@
+"""The prehistoric skill tree as the calculator sees it: prices and what each rank does.
+Copied by hand from TowerDefenseBootstrap.cs (2026-11-27); keep it in step when the tree changes.
+"""
+import math
+from dataclasses import dataclass
+from sim import Stats
+
+
+@dataclass
+class Node:
+    id: str
+    ranks: int
+    cost: float
+    growth: float = 1.2
+    currency: str = "KE"
+    costs: tuple = None
+    needs: str = None            # prerequisite node
+
+    def price(self, rank):
+        if self.costs:
+            return self.costs[rank]
+        return max(1, math.ceil(self.cost * self.growth ** rank - 1e-9))
+
+
+_N = [
+    Node("slingers_unlock", 1, 1),
+    Node("slingers_towers", 5, 0, costs=(3, 7, 15, 24, 46), needs="slingers_unlock"),
+    Node("slingers_crew", 3, 0, currency="CS", costs=(3, 4, 5), needs="slingers_unlock"),
+    Node("wall_unlock", 1, 1),
+    Node("wall_health", 10, 2, 1.3, needs="wall_unlock"),
+    Node("essence_gatherers", 5, 0, costs=(2, 4, 8, 10, 26)),
+    Node("slingers_damage", 8, 2, needs="slingers_unlock"),
+    Node("slingers_speed", 8, 3, needs="slingers_unlock"),
+    Node("slingers_range", 6, 4, 1.25, needs="slingers_unlock"),
+    Node("slingers_stun", 1, 2, currency="CS", needs="slingers_unlock"),
+    Node("slingers_stun_chance", 5, 6, 1.25, needs="slingers_stun"),
+    Node("slingers_stun_time", 5, 6, 1.25, needs="slingers_stun"),
+    Node("slingers_ricochet", 1, 2, currency="CS", needs="slingers_unlock"),
+    Node("slingers_ricochet_bounces", 1, 10, 1.5, needs="slingers_ricochet"),
+    Node("slingers_ricochet_damage", 5, 6, 1.25, needs="slingers_ricochet"),
+    Node("slingers_shrapnel", 1, 2, currency="CS", needs="slingers_unlock"),
+    Node("slingers_shrapnel_count", 2, 6, 1.25, needs="slingers_shrapnel"),
+    Node("slingers_shrapnel_damage", 5, 6, 1.25, needs="slingers_shrapnel"),
+    Node("spear_unlock", 1, 1, currency="VS"),
+    Node("spear_damage", 10, 2, needs="spear_unlock"),
+    Node("spear_speed", 8, 3, needs="spear_unlock"),
+    Node("spear_range", 5, 4, 1.25, needs="spear_unlock"),
+    Node("spear_poison", 1, 3, currency="CS", needs="spear_unlock"),
+    Node("spear_poison_damage", 5, 6, 1.25, needs="spear_poison"),
+    Node("spear_poison_time", 5, 6, 1.25, needs="spear_poison"),
+    Node("spear_pierce", 1, 3, currency="CS", needs="spear_unlock"),
+    Node("spear_pierce_count", 5, 6, 1.25, needs="spear_pierce"),
+    Node("spear_pierce_keep", 5, 6, 1.25, needs="spear_pierce"),
+    Node("spear_big_game", 1, 4, currency="CS", needs="spear_unlock"),
+    Node("spear_big_game_damage", 5, 6, 1.25, needs="spear_big_game"),
+    Node("spear_big_game_weight", 5, 6, 1.25, needs="spear_big_game"),
+    Node("cave_unlock", 1, 1, currency="VS"),
+    Node("cave_damage", 10, 2, needs="cave_unlock"),
+    Node("cave_health", 10, 2, needs="cave_unlock"),
+    Node("cave_capacity", 4, 16, 2.0, needs="cave_unlock"),
+    Node("cave_more", 2, 0, costs=(168, 412), needs="cave_unlock"),
+    Node("cave_hold", 5, 6, 1.5, needs="cave_unlock"),
+    Node("cave_respawn", 5, 6, 1.5, needs="cave_health"),
+    Node("cave_shields", 1, 2, currency="CS", needs="cave_unlock"),
+    Node("cave_shields_strong", 5, 6, 1.25, needs="cave_shields"),
+    Node("cave_shields_hide", 5, 6, 1.25, needs="cave_shields"),
+    Node("cave_chief", 1, 3, currency="CS", needs="cave_unlock"),
+    Node("cave_chief_aura", 5, 6, 1.25, needs="cave_chief"),
+    Node("cave_chief_health", 5, 6, 1.25, needs="cave_chief"),
+    Node("cave_torches", 1, 4, currency="CS", needs="cave_unlock"),
+    Node("cave_torches_hot", 5, 6, 1.25, needs="cave_torches"),
+    Node("cave_torches_long", 5, 6, 1.25, needs="cave_torches"),
+    Node("rock_damage", 10, 2),
+    Node("spear_auto", 1, 1, currency="CS", needs="rock_damage"),
+    Node("rock_cooldown", 8, 3),
+    Node("spear_heavy", 1, 4, currency="CS"),
+    Node("spear_heavy_reach", 5, 20, 1.6, needs="spear_heavy"),
+    Node("spear_heavy_power", 5, 20, 1.6, needs="spear_heavy_reach"),
+    Node("spear_heavy_targets", 6, 20, 1.5, needs="spear_heavy"),
+    Node("spear_volley", 1, 4, currency="CS"),
+    Node("spear_volley_more", 3, 40, 2.0, needs="spear_volley"),
+    Node("spear_volley_chance", 5, 6, 1.25, needs="spear_volley"),
+    Node("spear_precise", 1, 3, currency="CS"),
+    Node("spear_precise_chance", 10, 6, 1.25, needs="spear_precise"),
+    Node("spear_precise_damage", 5, 6, 1.25, needs="spear_precise"),
+]
+NODES = {n.id: n for n in _N}
+# Bought with Kill Essence but adding a whole tower: the buyer values them by a run.
+TOWER_NODES = {"slingers_unlock", "slingers_towers", "cave_more"}
+
+
+# The main number of each special, as in the game now (2026-11-28). tune.py changes these to find
+# the numbers that give every special the same power per sigil.
+KNOBS = dict(
+    crew_price=3,            # Extra Slinger: Sigils for the first; each next one costs 1 more
+    ricochet_frac=50,        # % of the hit a bounce deals
+    ricochet_chance=15,      # % per stone; Lucky Bounce +3 a rank, up to 30
+    shrapnel_chance=15,      # % per stone; Brittle Stones +3 a rank, up to 30
+    shrapnel_frac=50,        # % of the hit the first pebble deals
+    volley_price=4,          # Sigils for Volley
+    volley_chance=20,        # % of clicks on which the extra spears fly (2026-11-28)
+    pierce_keep=35,          # % of the damage the next goblin takes (was 30% falloff)
+    pierce_count=2,          # goblins a spear passes through
+    heavy_frac=18,           # % of the spear's damage the shake deals
+    stun_chance=15,          # % per stone
+    precise_chance=12,       # % per spear
+    poison_dps=2,
+    big_game_mult=2.0,       # times the damage against heavy enemies
+    torch_dps=2,
+    shield_pct=10,           # % less damage taken
+    chief_aura=35,           # % harder hits near the chief
+    # Group versions (trial 2026-11-28); group=0 keeps the single-target specials of the game.
+    group=1,
+    stun_group=6,            # goblins behind the target stunned with it
+    precise_pierce=4,        # goblins a critical spear passes through
+    poison_cloud=2,          # goblins the poison cloud reaches
+    stagger_seconds=0.0,     # Big Game: unchanged in the game (user, 2026-11-28: kept for orcs and the boss); trial 2.0
+    stagger_group=0,
+    shield_block=0.0,        # Shields: unchanged in the game (user, 2026-11-28); trial 3.0
+    torch_targets=7,         # Torches: goblins at the cave set alight at once
+)
+
+
+def stats(r, extra=None):
+    """r: node id -> rank. extra: test-only additions such as {"caves": 2}."""
+    g = lambda k: r.get(k, 0)
+    extra = extra or {}
+    s = Stats()
+    s.slingers = g("slingers_unlock") + g("slingers_towers")
+    crew = min(8, 2 + g("slingers_crew"))
+    s.stone = 6.0 * (1 + 0.12 * g("slingers_damage"))
+    s.sling_interval = (1 / 1.15 ** 2) / (1 + 0.08 * g("slingers_speed")) * 2 / crew
+    s.sling_range_bonus = 0.4 * g("slingers_range")
+    if g("slingers_stun"):
+        s.stun_chance = (KNOBS["stun_chance"] + 4 * g("slingers_stun_chance")) / 100
+        s.stun_seconds = 0.7 + 0.15 * g("slingers_stun_time")
+        if KNOBS["group"]:
+            s.stun_group = KNOBS["stun_group"]
+    if g("slingers_ricochet"):
+        s.ricochet = 1 + g("slingers_ricochet_bounces")
+        s.ricochet_frac = KNOBS["ricochet_frac"] / 100
+        s.ricochet_chance = (KNOBS["ricochet_chance"] + 3 * g("slingers_ricochet_damage")) / 100
+    if g("slingers_shrapnel"):
+        s.shrapnel = 1 + g("slingers_shrapnel_count")
+        s.shrapnel_frac = KNOBS["shrapnel_frac"] / 100
+        s.shrapnel_chance = (KNOBS["shrapnel_chance"] + 3 * g("slingers_shrapnel_damage")) / 100
+    s.throwers = g("spear_unlock") + extra.get("throwers", 0)
+    s.thrower_damage = 12 * (1 + 0.10 * g("spear_damage") + 0.05 * g("spear_big_game_weight"))
+    s.thrower_interval = 1.6 / (1 + 0.06 * g("spear_speed"))
+    s.thrower_range_bonus = 0.5 * g("spear_range")
+    if g("spear_pierce"):
+        s.pierce = KNOBS["pierce_count"] + g("spear_pierce_count")
+        s.pierce_keep = min(1.0, (KNOBS["pierce_keep"] + 5 * g("spear_pierce_keep")) / 100)
+    if g("spear_big_game"):
+        s.heavy_mult = KNOBS["big_game_mult"] + 0.25 * g("spear_big_game_damage")
+        if KNOBS["group"]:
+            s.stagger_seconds = KNOBS["stagger_seconds"]
+            s.stagger_group = KNOBS["stagger_group"]
+    if g("spear_poison"):
+        s.poison_dps = KNOBS["poison_dps"] + g("spear_poison_damage")
+        s.poison_seconds = 3 + g("spear_poison_time")
+        if KNOBS["group"]:
+            s.poison_cloud = KNOBS["poison_cloud"]
+    s.caves = (g("cave_unlock") + g("cave_more") if g("cave_unlock") else 0) + extra.get("caves", 0)
+    s.cavemen = min(5, 1 + g("cave_capacity"))
+    s.caveman_hp = 40 * (1 + 0.08 * g("cave_health"))
+    s.caveman_damage = 3 * (1 + 0.08 * g("cave_damage"))
+    s.caveman_block = 5 + g("cave_hold")
+    s.respawn = 8 / 1.5 * max(0.1, 1 - 0.10 * g("cave_respawn"))
+    s.chief = bool(g("cave_chief"))
+    s.chief_aura = (KNOBS["chief_aura"] + 10 * g("cave_chief_aura")) / 100 if s.chief else 0
+    s.chief_hp = 1 + 0.25 * g("cave_chief_health")
+    if g("cave_shields"):
+        s.shield = (KNOBS["shield_pct"] + 5 * g("cave_shields_strong")) / 100
+        s.thorns = 0.10 * g("cave_shields_hide")
+        if KNOBS["group"]:
+            s.shield_block = KNOBS["shield_block"]
+    if g("cave_torches"):
+        s.torch_dps = KNOBS["torch_dps"] + g("cave_torches_hot")
+        s.torch_seconds = 3 + g("cave_torches_long")
+        if KNOBS["group"]:
+            s.torch_targets = KNOBS["torch_targets"]
+    s.spear = 12 * (1 + 0.10 * g("rock_damage"))
+    s.spear_cooldown = 0.7 * max(0.1, 1 - 0.06 * g("rock_cooldown"))
+    s.spear_count = 1 + (g("spear_volley") + g("spear_volley_more")) * min(100, KNOBS["volley_chance"] + 4 * g("spear_volley_chance")) / 100
+    if g("spear_heavy"):
+        s.splash_radius = 0.5 + 0.2 * g("spear_heavy_reach")
+        s.splash_frac = (KNOBS["heavy_frac"] + 2 * g("spear_heavy_power")) / 100
+        s.splash_targets = 6 + 2 * g("spear_heavy_targets")
+    if g("spear_precise"):
+        s.crit_chance = (KNOBS["precise_chance"] + 2 * g("spear_precise_chance")) / 100
+        s.crit_mult = 3 + 0.25 * g("spear_precise_damage")
+        if KNOBS["group"]:
+            s.crit_pierce = KNOBS["precise_pierce"]
+    # Auto Throw: the spear throws itself as fast as the fastest clicking would (user, 2026-11-28:
+    # a comfort for the player, not a power).
+    s.auto = bool(g("spear_auto"))
+    s.wall = (20 + 5 * g("wall_health")) if g("wall_unlock") else 0
+    return s
+
+
+def maxed(towers=("slingers",), sigil_nodes=()):
+    """Every Kill Essence node of the given towers at its top rank, plus the sigil nodes."""
+    allowed_unlocks = {"slingers": "slingers_unlock", "spear": "spear_unlock", "cave": "cave_unlock"}
+    unlocks = {allowed_unlocks[t] for t in towers}
+    r = {}
+    for nid in sigil_nodes:
+        r[nid] = r.get(nid, 0) + 1
+    r.update({u: 1 for u in unlocks})
+    changed = True
+    while changed:
+        changed = False
+        for n in _N:
+            if n.currency != "KE" or r.get(n.id, 0) >= n.ranks:
+                continue
+            if n.needs and not r.get(n.needs):
+                continue
+            if n.id in ("slingers_unlock", "spear_unlock", "cave_unlock") and n.id not in unlocks:
+                continue
+            r[n.id] = n.ranks
+            changed = True
+    return r

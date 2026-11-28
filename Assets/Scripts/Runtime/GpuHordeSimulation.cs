@@ -149,6 +149,7 @@ namespace TowerDefense.Runtime
             public float FireResistance;
             public float SlowResistance;
             public float ThornsDamage;
+            public float ThornsFraction;
             public float SlowMultiplier;
             public float SlowTimer;
             public float BurnDamagePerSecond;
@@ -179,7 +180,7 @@ namespace TowerDefense.Runtime
             public float FireResistance;
             public float SlowResistance;
             public float ThornsDamage;
-            public float Padding;
+            public float ThornsFraction;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -222,6 +223,8 @@ namespace TowerDefense.Runtime
             // is hit once.
             public float FalloffStart;
             public float FalloffEnd;
+            // Bit 0: the burn is poison, drawn green (the poison cloud, 2026-11-28).
+            public uint MarkFlags;
         }
 
         private struct PendingBombWave
@@ -362,7 +365,9 @@ namespace TowerDefense.Runtime
         // Small hordes (levels 1 to about 4, 2026-11-22: 200 to 400 enemies) always draw the full
         // model, from any height: the player asked for good-looking enemies while there are few of
         // them. The cheaper levels come back for the big hordes (about 1000 and more).
-        private const int FullModelOnlyMaxAgents = 600;
+        // 900 (user, 2026-11-27: level 2's 753 enemies dropped to the cheap levels and looked bad;
+        // was 600). TEMPORARY, watch the frame rate.
+        private const int FullModelOnlyMaxAgents = 1100; // 1100 for level 2's 1063 (2026-11-27)
         private bool FullModelOnly => capacity <= FullModelOnlyMaxAgents;
         // For side-by-side clips only: draw without the tiny level (GoblinShowcaseCaptureTests, HORDE_NO_TINY).
         internal static bool TinyLevelOffForTests;
@@ -1862,7 +1867,8 @@ namespace TowerDefense.Runtime
                 PhysicalResistance = target != null ? Mathf.Clamp(target.PhysicalResistance, 0f, 0.95f) : 0f,
                 FireResistance = target != null ? Mathf.Clamp(target.FireResistance, 0f, 0.95f) : 0f,
                 SlowResistance = target != null ? Mathf.Clamp(target.SlowResistance, 0f, 0.95f) : 0f,
-                ThornsDamage = target != null ? Mathf.Max(0f, target.ThornsDamage) : 0f
+                ThornsDamage = target != null ? Mathf.Max(0f, target.ThornsDamage) : 0f,
+                ThornsFraction = target is IThornsFractionTarget thorny ? Mathf.Clamp01(thorny.ThornsFraction) : 0f
             };
         }
 
@@ -2341,7 +2347,8 @@ namespace TowerDefense.Runtime
             float heal = 0f,
             int skipAgent = -1,
             Vector3 pushAxis = default,
-            float pushForward = 1f)
+            float pushForward = 1f,
+            bool poison = false)
         {
             if (disposed || radius <= 0f || queuedAreaEffects.Count >= MaxAreaCommands)
             {
@@ -2370,7 +2377,8 @@ namespace TowerDefense.Runtime
                 SkipAgent = skipAgent >= 0 ? (uint)skipAgent + 1u : 0u,
                 PushAxis = new Vector2(pushAxis.x, pushAxis.z).sqrMagnitude > 0.0001f
                     ? new Vector2(pushAxis.x, pushAxis.z).normalized * Mathf.Max(0.1f, pushForward)
-                    : Vector2.zero
+                    : Vector2.zero,
+                MarkFlags = poison ? 1u : 0u
             };
             if (propagationRadius > 0f && knockback > 0f && maxTargets == 0)
             {

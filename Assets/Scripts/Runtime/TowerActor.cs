@@ -114,9 +114,6 @@ namespace TowerDefense.Runtime
         private GameObject cave;
         private Vector3 caveMouth;
         private Vector3 caveInside;
-        // Cavemen out of this cave so far: with the Chief bought, every fifth is a chief (user, 2026-11-11).
-        private int spawnCount;
-        private const int ChiefEvery = 5;
 
         private void CreateCave()
         {
@@ -585,7 +582,8 @@ namespace TowerDefense.Runtime
         // Slinger specials (user, 2026-11-08). TEMPORARY sizes until balancing.
         // Shrapnel: the pebbles fly on past the target and hit inside a circle this far beyond it.
         private const float ShrapnelReach = 1.5f;
-        private const float ShrapnelRadius = 1.2f;
+        // Each pebble hits one goblin within this of where it lands.
+        private const float ShrapnelPebbleRadius = 0.9f;
         private const float ShrapnelSpreadDegrees = 30f;
         // Ricochet: each bounce hops this far on along the shot and hits one goblin near there.
         private const float RicochetHop = 1.6f;
@@ -593,6 +591,8 @@ namespace TowerDefense.Runtime
         // Poisoned spear tips are drawn green.
         private static readonly Color PoisonedSpearColor = new(0.42f, 0.78f, 0.24f, 1f);
         private const float RicochetSeconds = 0.12f;
+        // How far around the goblin hit the group specials reach: stun, poison cloud (2026-11-28).
+        private const float GroupSpecialRadius = 1.6f;
 
         private void ApplyStoneSpecials(int targetIndex, float damage, Vector3 impactPosition)
         {
@@ -604,6 +604,11 @@ namespace TowerDefense.Runtime
             if (definition.stunChance > 0f && definition.stunSeconds > 0f && Random.value < definition.stunChance)
             {
                 enemies.StunHordeTarget(targetIndex, definition.stunSeconds);
+                // The goblins around it are stunned with it (user, 2026-11-28).
+                if (definition.stunTargets > 0)
+                {
+                    enemies.StunAround(impactPosition, GroupSpecialRadius, definition.stunSeconds, definition.stunTargets + 1);
+                }
             }
 
             var direction = impactPosition - transform.position;
@@ -612,26 +617,29 @@ namespace TowerDefense.Runtime
             var stoneColor = PlaceholderPalette.Grey(.841f);
             var from = impactPosition + Vector3.up * 0.45f;
 
-            if (definition.shrapnelTargets > 0 && definition.shrapnelDamageFraction > 0f)
+            if (definition.shrapnelTargets > 0 && definition.shrapnelDamageFraction > 0f && Random.value < definition.shrapnelChance)
             {
-                // Only the damage really done counts (2026-11-18), reported by the horde.
-                enemies.DamageInRadius(impactPosition + direction * ShrapnelReach, ShrapnelRadius,
-                    damage * definition.shrapnelDamageFraction, definition.shrapnelTargets, out _, targetIndex, RecordDamage);
-                // The stone bursts: a puff where it struck and pebbles hopping on in a fan.
+                // The stone bursts: a puff where it struck and one pebble per goblin, in a fan. Each
+                // pebble hits one goblin for a share of the one before (user, 2026-11-27: 10, 5,
+                // 2.5 at 50%). Only the damage really done counts (2026-11-18), reported by the horde.
                 SpecialEffectVisuals.SpawnPuff(impactPosition, 0.9f);
-                var pebbles = Mathf.Clamp(definition.shrapnelTargets, 2, 6);
+                var pebbles = Mathf.Clamp(definition.shrapnelTargets, 1, 6);
+                var pebbleDamage = damage;
                 for (var i = 0; i < pebbles; i++)
                 {
-                    var angle = Mathf.Lerp(-ShrapnelSpreadDegrees, ShrapnelSpreadDegrees, pebbles > 1 ? i / (pebbles - 1f) : 0.5f);
+                    var angle = pebbles > 1 ? Mathf.Lerp(-ShrapnelSpreadDegrees, ShrapnelSpreadDegrees, i / (pebbles - 1f)) : 0f;
                     angle += Random.Range(-6f, 6f);
-                    var reach = (ShrapnelReach + ShrapnelRadius) * Random.Range(0.7f, 1.05f);
-                    var to = impactPosition + Quaternion.Euler(0f, angle, 0f) * direction * reach;
+                    var aim = Quaternion.Euler(0f, angle, 0f) * direction;
+                    pebbleDamage *= definition.shrapnelDamageFraction;
+                    enemies.DamageInRadius(impactPosition + aim * ShrapnelReach, ShrapnelPebbleRadius, pebbleDamage, 1, out _, targetIndex, RecordDamage);
+                    var reach = (ShrapnelReach + ShrapnelPebbleRadius) * Random.Range(0.8f, 1.05f);
+                    var to = impactPosition + aim * reach;
                     to.y = 0.05f;
                     HordeProjectileVisual.SpawnPebble(from, to, stoneColor, Random.Range(0.18f, 0.26f), Random.Range(0.3f, 0.55f), 0.09f);
                 }
             }
 
-            if (definition.ricochetBounces > 0 && definition.ricochetDamageFraction > 0f)
+            if (definition.ricochetBounces > 0 && definition.ricochetDamageFraction > 0f && Random.value < definition.ricochetChance)
             {
                 StartCoroutine(Ricochet(impactPosition, direction, damage * definition.ricochetDamageFraction,
                     definition.ricochetBounces, targetIndex));
@@ -810,7 +818,24 @@ namespace TowerDefense.Runtime
                 HordeProjectileVisual.Spawn(start, end, shotColor, false, duration, 0.12f, onTravel, projectileId);
             }
             StartCoroutine(ReleaseHordeReservationAfterFlight(reservedTargetIndex, damage, targetDuration + 0.12f));
+            if (poisoned && definition.poisonCloudTargets > 0)
+            {
+                StartCoroutine(PoisonCloudAfterFlight(predictedTarget, targetDuration));
+            }
             RecordDamage(damage);
+        }
+
+        // Poisoned Tips (user, 2026-11-28): where the spear strikes, a cloud poisons the goblins around.
+        private IEnumerator PoisonCloudAfterFlight(Vector3 at, float delay)
+        {
+            yield return new WaitForSeconds(delay);
+            if (enemies == null || definition == null)
+            {
+                yield break;
+            }
+
+            enemies.BurnAround(at, GroupSpecialRadius, definition.poisonDamagePerSecond, definition.poisonSeconds,
+                definition.poisonCloudTargets + 1, 3, poison: true);
         }
 
         private IEnumerator ReleaseHordeReservationAfterFlight(int targetIndex, float damage, float delay)
@@ -939,9 +964,10 @@ namespace TowerDefense.Runtime
                 unit.ComeOutThrough(caveMouth + offset * 0.3f);
             }
 
-            // With the Chief bought, every fifth caveman out of the cave is a chief (user, 2026-11-11).
-            spawnCount++;
-            if ((definition.chiefAuraBonus > 0f || definition.chiefHealthBonus > 0f) && spawnCount % ChiefEvery == 0)
+            // With the Chief bought and room for at least 2 cavemen, the chief always comes out first,
+            // and again first after he falls (user, 2026-11-27; was every fifth caveman).
+            if ((definition.chiefAuraBonus > 0f || definition.chiefHealthBonus > 0f) && definition.barracksCapacity >= 2 &&
+                !alliedUnits.Exists(other => other != null && other.IsAlive && other.IsChief))
             {
                 unit.MakeChief();
             }

@@ -160,7 +160,7 @@ namespace TowerDefense.Runtime
             }
 
             // Trees, big rocks and the river (LevelScenery, 2026-11-17).
-            if (checkGround && LevelScenery.BlocksTower(route, position, BorderRadius(border, position)))
+            if (checkGround && LevelScenery.BlocksTower(route, border))
             {
                 return "Blocked by trees, rocks or water";
             }
@@ -176,21 +176,6 @@ namespace TowerDefense.Runtime
             }
 
             return string.Empty;
-        }
-
-        private static float BorderRadius(Vector2[] border, Vector3 position)
-        {
-            var radius = 0.5f;
-            if (border != null)
-            {
-                foreach (var point in border)
-                {
-                    radius = Mathf.Max(radius, (point - new Vector2(position.x, position.z)).magnitude);
-                }
-            }
-
-            // The outline's corners reach further than most of it; three quarters reads fair.
-            return radius * 0.75f;
         }
 
         public bool TryPlace(TowerDefinition definition, Vector3 position)
@@ -363,7 +348,7 @@ namespace TowerDefense.Runtime
             }
 
             // Only the tower on the key pressed (user, 2026-11-26): a key with no tower leaves the mouse
-            // free, with no ghost. A full tower still shows, greyed, and says its limit on a click.
+            // free, with no ghost. A full tower shows no ghost either (TowerPlacementFeedback) and says its limit on a click.
             return selectedIndex >= 0 && selectedIndex < AvailableTowers.Count ? AvailableTowers[selectedIndex] : null;
         }
 

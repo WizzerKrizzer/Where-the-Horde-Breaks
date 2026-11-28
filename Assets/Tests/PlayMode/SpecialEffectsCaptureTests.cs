@@ -50,8 +50,10 @@ namespace TowerDefense.Tests
             slingers.stunSeconds = 3f;
             slingers.ricochetBounces = 2;
             slingers.ricochetDamageFraction = 0.6f;
+            slingers.ricochetChance = 1f;
             slingers.shrapnelTargets = 3;
             slingers.shrapnelDamageFraction = 0.4f;
+            slingers.shrapnelChance = 1f;
             world.Towers.SetAvailableTowers(new[] { slingers });
             world.Towers.SetPerTypeLimitBonus("slingers", 1);
             Assert.That(world.Towers.TryPlace(slingers, TowerSpot), Is.True);
@@ -98,12 +100,14 @@ namespace TowerDefense.Tests
             {
                 slingers.ricochetBounces = 2;
                 slingers.ricochetDamageFraction = 0.6f;
+                slingers.ricochetChance = 1f;
             }
 
             if (parts.Contains("shrapnel"))
             {
                 slingers.shrapnelTargets = 3;
                 slingers.shrapnelDamageFraction = 0.4f;
+                slingers.shrapnelChance = 1f;
             }
 
             world.Towers.SetAvailableTowers(new[] { slingers });

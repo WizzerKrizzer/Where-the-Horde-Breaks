@@ -29,12 +29,17 @@ namespace TowerDefense.Data
         // Stun: chance per hit (0-1) and seconds.
         public float stunChance;
         public float stunSeconds;
+        // Goblins around the one hit stunned with it (2026-11-28).
+        public int stunTargets;
         // Ricochet: goblins the stone bounces on to after the hit, each for this share of it.
         public int ricochetBounces;
         public float ricochetDamageFraction;
         // Shrapnel: goblins the pebbles hit in a cone past the target, each for this share of it.
         public int shrapnelTargets;
         public float shrapnelDamageFraction;
+        // The chance per stone (0-1) that the stone bounces or bursts at all (user, 2026-11-28).
+        public float ricochetChance;
+        public float shrapnelChance;
         // Spear Thrower specials, set from the skill tree each run. TEMPORARY numbers.
         // Each goblin a spear passes through takes this share of what the one before took.
         public float pierceDamageKeep = 1f;
@@ -42,6 +47,8 @@ namespace TowerDefense.Data
         public float heavyDamageMultiplier = 1f;
         public float poisonDamagePerSecond;
         public float poisonSeconds;
+        // Goblins around the one hit the poison cloud reaches (2026-11-28).
+        public int poisonCloudTargets;
         // Mammoth specials. Armour and bought health add to beastHealth; the armour is lost first.
         public float beastArmor;
         public float beastExtraHealth;
@@ -54,6 +61,8 @@ namespace TowerDefense.Data
         public float rageThreshold;
         // Cave specials. Share (0-0.9) of each blow the cavemen's shields stop, and flat armour.
         public float alliedUnitDamageReduction;
+        // Spiked hides (user, 2026-11-27): this share of each blow goes back to the attacker.
+        public float alliedUnitThornsFraction;
         public float alliedUnitBonusArmor;
         // The chief: the cavemen near him deal this much more (0.25 = 25%); he has this much more
         // health. Both 0 = no chief.
@@ -61,6 +70,8 @@ namespace TowerDefense.Data
         public float chiefHealthBonus;
         public float torchBurnDamagePerSecond;
         public float torchBurnSeconds;
+        // Goblins a torch blow sets alight at once (2026-11-28).
+        public int torchTargets;
         public ProjectilePattern projectilePattern = ProjectilePattern.Direct;
         public float splashRadius;
         public float knockbackDistance;

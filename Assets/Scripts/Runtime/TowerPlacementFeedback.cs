@@ -14,6 +14,7 @@ namespace TowerDefense.Runtime
         private Renderer previewRenderer;
         private Renderer rangeRenderer;
         private string previewTowerId;
+        private int previewCrew;
         // The towers the one being placed would overlap, shown all red, with the preview (user, 2026-11-12).
         private static readonly Color OverlapRed = new(1f, 0.12f, 0.1f, 0.78f);
         private readonly List<TowerActor> overlapped = new();
@@ -50,7 +51,11 @@ namespace TowerDefense.Runtime
             // The ghost shows exactly the tower a click would build, and none over a built tower,
             // where a click selects it instead.
             var definition = towers.GetPlaceableTower(input.Current.SelectedTowerIndex);
-            if (definition == null || towers.GetTowerAt(input.Current.PointerWorld) != null)
+            // Nothing either when that kind is all built, or the challenge's tower count is reached
+            // (user, 2026-11-26: a full limit shows no tower).
+            if (definition == null || towers.GetTowerAt(input.Current.PointerWorld) != null ||
+                towers.CountOf(definition) >= towers.GetPerTypeLimit(definition) ||
+                (towers.MaxTotalTowers > 0 && towers.Towers.Count >= towers.MaxTotalTowers))
             {
                 SetVisible(false);
                 return;
@@ -95,7 +100,8 @@ namespace TowerDefense.Runtime
 
         private void EnsurePreviewTower(TowerDefense.Data.TowerDefinition definition)
         {
-            if (previewTower != null && previewTowerId == definition.id)
+            // Rebuilt when Extra Slinger changes the crew (user, 2026-11-26: it kept showing 2).
+            if (previewTower != null && previewTowerId == definition.id && previewCrew == definition.crewSize)
             {
                 return;
             }
@@ -108,6 +114,7 @@ namespace TowerDefense.Runtime
             previewTower = TowerVisualFactory.CreateTowerVisual(definition, "TowerPlacementPreview");
             previewRenderer = previewTower.GetComponent<Renderer>();
             previewTowerId = definition.id;
+            previewCrew = definition.crewSize;
             BuildGhost(definition);
         }
 

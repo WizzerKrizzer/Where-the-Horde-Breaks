@@ -1,0 +1,17 @@
+{
+ "tower_eff": 0.9299999999999999,
+ "spear_eff": 0.7899999999999999,
+ "window": 34.95,
+ "gap": 11.8,
+ "range_gain": 2.0,
+ "wall_attackers": 3,
+ "spear_reach": 4.0,
+ "gap_flow": 43.0,
+ "thrower_eff": 0.9659999999999999,
+ "l2_tower_eff": 1.028,
+ "l2_spear_eff": 0.9460000000000001,
+ "l2_reach": 0.856,
+ "sling_skip_brute": 0.03999999999999995,
+ "body": 0.0,
+ "crowd": 1.7219999999999998
+}

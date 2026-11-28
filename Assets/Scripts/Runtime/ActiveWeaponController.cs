@@ -32,10 +32,15 @@ namespace TowerDefense.Runtime
         // Spear upgrades (user, 2026-11-12): the heavy spear's blow (radius, share of the damage),
         // the volley's extra spears, and the precise strike (chance 0-1, times the damage).
         public float SpearSplashRadius { get; set; }
-        public float SpearSplashFraction { get; set; } = 0.4f;
+        public float SpearSplashFraction { get; set; } = 0.3f;
+        public int SpearSplashTargets { get; set; } = 6;
         public int SpearExtraSpears { get; set; }
+        // The chance per click (0-1) that the extra spears fly at all (2026-11-28).
+        public float SpearExtraSpearsChance { get; set; } = 1f;
         public float SpearCritChance { get; set; }
         public float SpearCritMultiplier { get; set; } = 3f;
+        // A precise strike passes through this many goblins around at full damage (2026-11-28).
+        public int SpearCritPierce { get; set; }
         public float RockRollDistance { get; set; } = 8f;
         public bool RockFireTrail { get; set; }
         // Rock specials (user, 2026-11-08), set from the skill tree; 0 = not bought.
@@ -180,8 +185,10 @@ namespace TowerDefense.Runtime
                 StuckSeconds = SpearStuckSeconds,
                 SplashRadius = SpearSplashRadius,
                 SplashFraction = SpearSplashFraction,
+                SplashTargets = SpearSplashTargets,
                 CritChance = SpearCritChance,
-                CritMultiplier = SpearCritMultiplier
+                CritMultiplier = SpearCritMultiplier,
+                CritPierce = SpearCritPierce
             };
             void Count(float dealt)
             {
@@ -192,7 +199,8 @@ namespace TowerDefense.Runtime
             ThrownSpear.Throw(enemies, point, settings, Count);
             // The volley: the other spears go to points around the click, each at the goblin
             // nearest its point, a moment apart.
-            for (var i = 0; i < SpearExtraSpears; i++)
+            var extraSpears = Random.value < SpearExtraSpearsChance ? SpearExtraSpears : 0;
+            for (var i = 0; i < extraSpears; i++)
             {
                 var angle = (i * 360f / Mathf.Max(1, SpearExtraSpears) + 30f) * Mathf.Deg2Rad;
                 var offset = new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * ThrownSpear.VolleySpread;

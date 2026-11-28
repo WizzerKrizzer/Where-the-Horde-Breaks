@@ -46,9 +46,12 @@ namespace TowerDefense.Runtime
             // The heavy spear: goblins within this of its target take this share of its damage.
             public float SplashRadius;
             public float SplashFraction;
+            public int SplashTargets;
             // The precise strike: the chance (0-1) and how many times the damage.
             public float CritChance;
             public float CritMultiplier;
+            // Goblins around a critical spear's target that take its full damage too (2026-11-28).
+            public int CritPierce;
             // Seconds before it is thrown (the volley's spears come a moment apart).
             public float Delay;
         }
@@ -56,6 +59,7 @@ namespace TowerDefense.Runtime
         private EnemyManager enemies;
         private System.Action<float> onDamage;
         private Settings settings;
+        private const float CritPierceRadius = 1.6f;
         private float wait;
         private int hordeIndex = -1;
         private EnemyActor actor;
@@ -294,15 +298,22 @@ namespace TowerDefense.Runtime
                 Hit(dealt, WasCrit, target);
             }
 
+            // A precise strike goes on through the goblins behind at full damage (user, 2026-11-28).
+            if (WasCrit && settings.CritPierce > 0 && enemies != null)
+            {
+                enemies.DamageInRadius(target, CritPierceRadius, damage, settings.CritPierce, out _, hordeIndex,
+                    amount => onDamage?.Invoke(amount));
+            }
+
             // The heavy spear: the blow shakes the ground and hurts the goblins around (not the one
             // it hit again).
-            if (settings.SplashRadius > 0f)
+            if (settings.SplashRadius > 0f && settings.SplashFraction > 0f && settings.SplashTargets > 0)
             {
                 Shocks++;
                 SpecialEffectVisuals.SpawnSpearShock(target, settings.SplashRadius);
                 if (enemies != null)
                 {
-                    enemies.DamageInRadius(target, settings.SplashRadius, settings.Damage * settings.SplashFraction, 24, out _, hordeIndex,
+                    enemies.DamageInRadius(target, settings.SplashRadius, settings.Damage * settings.SplashFraction, settings.SplashTargets, out _, hordeIndex,
                         amount => onDamage?.Invoke(amount));
                 }
             }

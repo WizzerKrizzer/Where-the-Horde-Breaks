@@ -24,6 +24,12 @@ namespace TowerDefense.Runtime
         void ApplyGpuCombatState(float authoritativeHealth, bool destroyed, EnemyDefinition sourceDefinition);
     }
 
+    /// <summary>A target that sends this share (0-1) of each blow back to the one who struck it.</summary>
+    public interface IThornsFractionTarget
+    {
+        float ThornsFraction { get; }
+    }
+
     public interface IOrientedCombatTarget
     {
         Vector3 CombatAxis { get; }

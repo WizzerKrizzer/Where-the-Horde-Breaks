@@ -19,12 +19,21 @@ namespace TowerDefense.Runtime
         private static Mesh cone;
         private static Mesh rock;
 
-        /// <summary>True when a tower footprint of `radius` at `position` touches a tree, rock or the river.</summary>
-        public static bool BlocksTower(PathRoute road, Vector3 position, float radius)
+        // Only this much of each blocked circle keeps a tower off, so a tower may touch a rock's or a
+        // tree's edge (user, 2026-11-27: many spots looked free but said blocked).
+        private const float BlockedCore = 0.8f;
+
+        /// <summary>True when a tower's real outline (x, z) touches a tree, rock or the river.</summary>
+        public static bool BlocksTower(PathRoute road, Vector2[] border)
         {
+            if (border == null || border.Length < 3)
+            {
+                return false;
+            }
+
             foreach (var scenery in All)
             {
-                if (scenery != null && scenery.route == road && scenery.Blocks(position, radius))
+                if (scenery != null && scenery.route == road && scenery.Blocks(border))
                 {
                     return true;
                 }
@@ -33,21 +42,47 @@ namespace TowerDefense.Runtime
             return false;
         }
 
-        private bool Blocks(Vector3 position, float radius)
+        // The outline was a circle 3/4 as wide as the tower's furthest corner around its front spot,
+        // which reached well past the tipi towards the road; now it is the outline itself.
+        private bool Blocks(Vector2[] border)
         {
             for (var i = 0; i < Blocked.Count; i++)
             {
                 var circle = Blocked[i];
-                var dx = position.x - circle.x;
-                var dz = position.z - circle.y;
-                var reach = circle.z + radius;
-                if (dx * dx + dz * dz < reach * reach)
+                var centre = new Vector2(circle.x, circle.y);
+                var radius = circle.z * BlockedCore;
+                if (Inside(border, centre))
                 {
                     return true;
+                }
+
+                for (int a = 0, b = border.Length - 1; a < border.Length; b = a++)
+                {
+                    var edge = border[a] - border[b];
+                    var t = Mathf.Clamp01(Vector2.Dot(centre - border[b], edge) / Mathf.Max(1e-6f, edge.sqrMagnitude));
+                    if ((border[b] + edge * t - centre).sqrMagnitude < radius * radius)
+                    {
+                        return true;
+                    }
                 }
             }
 
             return false;
+        }
+
+        private static bool Inside(Vector2[] polygon, Vector2 point)
+        {
+            var inside = false;
+            for (int i = 0, j = polygon.Length - 1; i < polygon.Length; j = i++)
+            {
+                if ((polygon[i].y > point.y) != (polygon[j].y > point.y) &&
+                    point.x < (polygon[j].x - polygon[i].x) * (point.y - polygon[i].y) / (polygon[j].y - polygon[i].y) + polygon[i].x)
+                {
+                    inside = !inside;
+                }
+            }
+
+            return inside;
         }
 
         private void OnDestroy()
@@ -109,7 +144,8 @@ namespace TowerDefense.Runtime
                 }
 
                 var size = i < 8 ? 1.2f + (float)random.NextDouble() * 0.9f : 0.4f + (float)random.NextDouble() * 0.5f;
-                root.Rock(p, size, random, area.Contains(new Vector2(p.x, p.z)));
+                // Level 1's rocks never keep a tower off (user, 2026-11-26).
+                root.Rock(p, size, random, false);
             }
 
             // Bushes: small, everywhere off the road; towers may stand on them.
@@ -169,7 +205,21 @@ namespace TowerDefense.Runtime
                         continue;
                     }
 
-                    root.Rock(p, 1.6f + (float)random.NextDouble() * 1.6f, random, inside);
+                    var size = 1.6f + (float)random.NextDouble() * 1.6f;
+                    // Room for towers above the last stretch, up to the wall (user, 2026-11-27): the
+                    // cliffs there start further right. The same draws are used, so the rest of the
+                    // gorge stays as it was.
+                    if (p.x > area.xMax - 3f && p.x < 45f && p.z > -18.5f && p.z < -5f)
+                    {
+                        for (var draw = 0; draw < 4; draw++)
+                        {
+                            random.NextDouble();
+                        }
+
+                        continue;
+                    }
+
+                    root.Rock(p, size, random, inside);
                 }
             }
 

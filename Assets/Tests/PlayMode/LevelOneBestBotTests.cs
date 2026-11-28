@@ -94,6 +94,11 @@ namespace TowerDefense.Tests
                 profile.AddCurrency(CurrencyType.ChallengeToken, 9);
                 foreach (var step in (System.Environment.GetEnvironmentVariable("SIGIL_PLAN") ?? string.Empty).Split(','))
                 {
+                    if (string.IsNullOrWhiteSpace(step))
+                    {
+                        continue;
+                    }
+
                     var parts = step.Split('*');
                     var ranks = parts.Length > 1 ? int.Parse(parts[1]) : 1;
                     for (var rank = 0; rank < ranks; rank++)
