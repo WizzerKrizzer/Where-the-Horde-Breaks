@@ -123,6 +123,9 @@ class Stats:
     chief: bool = False
     chief_aura: float = 0.0
     chief_hp: float = 1.0
+    chief_targets: int = 3         # goblins one blow of the chief hits (2026-11-28)
+    chief_mult: float = 1.5        # the chief's blow, times a caveman's
+    chief_speed: float = 1.0       # the chief's blows a second, times a caveman's
     shield: float = 0.0
     thorns: float = 0.0
     torch_dps: float = 0.0
@@ -216,10 +219,10 @@ def run(level, st, model, seed, max_seconds=200.0, dt=0.1):
 
     def new_caveman(cave, chief):
         hpm = st.caveman_hp * (2 * st.chief_hp if chief else 1)
-        return [hpm, hpm, (st.caveman_block + st.shield_block) * (3 if chief else 1), st.caveman_damage * (1.5 if chief else 1), chief, cave]
+        return [hpm, hpm, (st.caveman_block + st.shield_block) * (3 if chief else 1), st.caveman_damage * (st.chief_mult if chief else 1), chief, cave]
 
     for c in range(st.caves):
-        cavemen.append(new_caveman(c, st.chief and st.cavemen >= 2))
+        cavemen.append(new_caveman(c, st.chief))
     cave_clock = 0.0
 
     spawned = 0
@@ -315,9 +318,9 @@ def run(level, st, model, seed, max_seconds=200.0, dt=0.1):
                             c2[0] -= tp.blow_splash * dt / tp.blow_interval * (1 - st.shield)
                 aura = 1 + (st.chief_aura if any(c[4] and c[0] > 0 for c in standing) else 0)
                 for c in standing:
-                    targets = [i for i in hold if alive[i]][: (3 if c[4] else 1)]
+                    targets = [i for i in hold if alive[i]][: (st.chief_targets if c[4] else 1)]
                     for i in targets:
-                        hit(i, c[3] * aura * dt / 1.1)
+                        hit(i, c[3] * (st.chief_speed if c[4] else aura) * dt / 1.1)
                         if st.torch_dps and not st.torch_targets:
                             burn_dps[i] = st.torch_dps
                             burn_until[i] = t + st.torch_seconds
@@ -334,7 +337,7 @@ def run(level, st, model, seed, max_seconds=200.0, dt=0.1):
                     if cave_timer[cave] >= st.respawn or not mine:
                         if cave_timer[cave] >= st.respawn:
                             cave_timer[cave] = 0.0
-                            chief = st.chief and st.cavemen >= 2 and not any(c[4] for c in mine)
+                            chief = st.chief and not any(c[4] for c in mine)
                             cavemen.append(new_caveman(cave, chief))
                 else:
                     cave_timer[cave] = 0.0

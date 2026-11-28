@@ -964,9 +964,9 @@ namespace TowerDefense.Runtime
                 unit.ComeOutThrough(caveMouth + offset * 0.3f);
             }
 
-            // With the Chief bought and room for at least 2 cavemen, the chief always comes out first,
-            // and again first after he falls (user, 2026-11-27; was every fifth caveman).
-            if ((definition.chiefAuraBonus > 0f || definition.chiefHealthBonus > 0f) && definition.barracksCapacity >= 2 &&
+            // With the Chief bought the chief always comes out first, and again first after he falls
+            // (user, 2026-11-27; was every fifth caveman), even from a cave of one (user, 2026-11-28).
+            if ((definition.chiefAuraBonus > 0f || definition.chiefHealthBonus > 0f) &&
                 !alliedUnits.Exists(other => other != null && other.IsAlive && other.IsChief))
             {
                 unit.MakeChief();

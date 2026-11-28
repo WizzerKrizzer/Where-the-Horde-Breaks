@@ -109,6 +109,10 @@ KNOBS = dict(
     torch_dps=2,
     shield_pct=10,           # % less damage taken
     chief_aura=35,           # % harder hits near the chief
+    chief_targets=5,         # goblins a blow of the chief hits (2026-11-28: he comes out at once)
+    chief_mult=2.0,          # his blow, times a caveman's
+    chief_speed=1.2,         # his blows a second, times a caveman's
+    chief_opt=None,          # tuning: (targets, mult, speed) at once
     # Group versions (trial 2026-11-28); group=0 keeps the single-target specials of the game.
     group=1,
     stun_group=6,            # goblins behind the target stunned with it
@@ -170,6 +174,12 @@ def stats(r, extra=None):
     s.chief = bool(g("cave_chief"))
     s.chief_aura = (KNOBS["chief_aura"] + 10 * g("cave_chief_aura")) / 100 if s.chief else 0
     s.chief_hp = 1 + 0.25 * g("cave_chief_health")
+    if s.chief:
+        s.chief_targets = KNOBS["chief_targets"]
+        s.chief_mult = KNOBS["chief_mult"]
+        s.chief_speed = KNOBS["chief_speed"]
+        if KNOBS.get("chief_opt"):
+            s.chief_targets, s.chief_mult, s.chief_speed = KNOBS["chief_opt"]
     if g("cave_shields"):
         s.shield = (KNOBS["shield_pct"] + 5 * g("cave_shields_strong")) / 100
         s.thorns = 0.10 * g("cave_shields_hide")

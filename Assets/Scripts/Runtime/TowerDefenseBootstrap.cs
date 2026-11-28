@@ -465,7 +465,7 @@ namespace TowerDefense.Runtime
             cave.alliedUnitBlockCapacity = 5f;
             // Slower, heavier blows; the chief's hurt up to three goblins at once (user, 2026-11-11). TEMPORARY.
             cave.alliedUnitAttackInterval = 1.1f;
-            cave.alliedUnitSplashTargets = 3;
+            cave.alliedUnitSplashTargets = 5; // the chief's blow: 5 goblins (2026-11-28; was 3)
             cave.alliedUnitMoveSpeed = 2.2f;
             cave.alliedUnitAggroRange = 6f;
             var mammoth = CreateTower("mammoth", "Tamed Mammoth", TowerRole.ControlLine,
@@ -1181,7 +1181,7 @@ namespace TowerDefense.Runtime
                 // blow a rank goes back to the one who struck. TEMPORARY numbers.
                 TreeNode("cave_shields_hide", "Spiked Shields", "Shields: 10% of each blow goes back to the attacker.", "shield|plus", new Vector2(-725f, -165f), 5, CurrencyType.KillEssence, 6, 1.25f, "cave_shields", false,
                     TreeEffect(UpgradeEffectType.TowerUnitThornsPercent, 10f, "cave")),
-                TreeNode("cave_chief", "Chief", "Special: with room for 2 cavemen or more, the chief always comes out first: twice the health, 50% harder hits, holds three times as many goblins, and cavemen near him hit 35% harder.", "chief", new Vector2(-403f, -296f), 1, CurrencyType.ChallengeToken, 3, 1.2f, "cave_unlock", true,
+                TreeNode("cave_chief", "Chief", "Special: the chief always comes out first: twice the health, twice as hard and 20% faster blows that hit 5 goblins at once, holds three times as many goblins, and cavemen near him hit 35% harder.", "chief", new Vector2(-403f, -296f), 1, CurrencyType.ChallengeToken, 3, 1.2f, "cave_unlock", true,
                     TreeEffect(UpgradeEffectType.TowerChiefAuraPercent, 35f, "cave"), TreeEffect(UpgradeEffectType.TowerChiefHealthPercent, 100f, "cave")),
                 TreeNode("cave_chief_aura", "War Cry", "Chief: the cavemen near him hit 10% harder.", "chief|up", new Vector2(-275f, -345f), 5, CurrencyType.KillEssence, 6, 1.25f, "cave_chief", false,
                     TreeEffect(UpgradeEffectType.TowerChiefAuraPercent, 10f, "cave")),

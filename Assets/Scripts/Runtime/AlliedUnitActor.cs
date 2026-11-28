@@ -36,7 +36,9 @@ namespace TowerDefense.Runtime
         public float PhysicalResistance => definition != null ? Mathf.Clamp(definition.alliedUnitDamageReduction, 0f, 0.9f) : 0f;
         // The cave's chief (a special): tougher, hits harder, and the cavemen near him hit harder.
         public bool IsChief { get; private set; }
-        private const float ChiefDamageMultiplier = 1.5f;
+        // Twice as hard and 20% faster (user, 2026-11-28: a fine idea, but far too weak; was 50% harder).
+        private const float ChiefDamageMultiplier = 2f;
+        private const float ChiefAttackSpeed = 1.2f;
         private const float ChiefAuraRadius = 4f;
         private const float ChiefScale = 1.3f;
         // The chief holds three times as many goblins as a caveman (user, 2026-11-27; was twice). TEMPORARY.
@@ -352,7 +354,7 @@ namespace TowerDefense.Runtime
 
             var appliedDamage = target.ApplyDamage(definition.alliedUnitDamage * GetDamageMultiplier());
             owner?.RecordDamage(appliedDamage);
-            attackCooldown = Mathf.Max(0.1f, definition.alliedUnitAttackInterval);
+            attackCooldown = Mathf.Max(0.1f, definition.alliedUnitAttackInterval / (IsChief ? ChiefAttackSpeed : 1f));
         }
 
         public void MakeChief()
@@ -461,7 +463,7 @@ namespace TowerDefense.Runtime
             {
                 LightTorchBurn(targetPosition);
             }
-            attackCooldown = Mathf.Max(0.1f, definition.alliedUnitAttackInterval);
+            attackCooldown = Mathf.Max(0.1f, definition.alliedUnitAttackInterval / (IsChief ? ChiefAttackSpeed : 1f));
         }
 
         private void UpdateArcherCombat(EnemyActor target)

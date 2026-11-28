@@ -4,6 +4,7 @@
 | Spear Throwers | Pierce | 3 | 578 | 421 | +52 |
 | Cave | 1 Extra Slinger | 3 | 564 | 413 | +50 |
 | Cave | 2 Extra Slinger | 7 | 734 | 413 | +46 |
+| Cave | Chief | 3 | 550 | 413 | +46 |
 | Spear Throwers | Poison | 3 | 557 | 421 | +45 |
 | Spear Throwers | 1 Extra Slinger | 3 | 553 | 421 | +44 |
 | none | 2 Extra Slinger | 7 | 705 | 398 | +44 |
@@ -30,7 +31,6 @@
 | Cave | Shrapnel | 2 | 457 | 413 | +22 |
 | Spear Throwers | Ricochet | 2 | 458 | 421 | +18 |
 | Spear Throwers | Shrapnel | 2 | 457 | 421 | +18 |
-| Cave | Chief | 3 | 458 | 413 | +15 |
 | Spear Throwers | Big Game | 4 | 461 | 421 | +10 |
 | Cave | Shields | 2 | 417 | 413 | +2 |
 | none | Stun | 2 | 397 | 398 | -1 |
