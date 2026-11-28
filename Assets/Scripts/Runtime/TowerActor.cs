@@ -608,6 +608,12 @@ namespace TowerDefense.Runtime
                 if (definition.stunTargets > 0)
                 {
                     enemies.StunAround(impactPosition, GroupSpecialRadius, definition.stunSeconds, definition.stunTargets + 1);
+                    // The shock hurts them a little (user, 2026-11-28: the stun alone did nothing).
+                    if (definition.stunShockFraction > 0f)
+                    {
+                        enemies.DamageInRadius(impactPosition, GroupSpecialRadius, damage * definition.stunShockFraction, definition.stunTargets, out _, targetIndex,
+                            RecordDamage);
+                    }
                 }
             }
 

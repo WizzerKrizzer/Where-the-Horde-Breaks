@@ -31,6 +31,8 @@ namespace TowerDefense.Data
         public float stunSeconds;
         // Goblins around the one hit stunned with it (2026-11-28).
         public int stunTargets;
+        // The share of the stone the goblins stunned around it take (2026-11-28).
+        public float stunShockFraction;
         // Ricochet: goblins the stone bounces on to after the hit, each for this share of it.
         public int ricochetBounces;
         public float ricochetDamageFraction;

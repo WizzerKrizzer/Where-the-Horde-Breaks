@@ -1893,6 +1893,7 @@ namespace TowerDefense.Runtime
                    type == UpgradeEffectType.TowerRicochetChancePercent ||
                    type == UpgradeEffectType.TowerShrapnelChancePercent ||
                    type == UpgradeEffectType.TowerStunTargetsFlat ||
+                   type == UpgradeEffectType.TowerStunShockPercent ||
                    type == UpgradeEffectType.TowerPoisonCloudTargetsFlat ||
                    type == UpgradeEffectType.TowerTorchTargetsFlat ||
                    (type >= UpgradeEffectType.TowerPierceFalloffPercent && type <= UpgradeEffectType.TowerTorchBurnSecondsFlat);
@@ -3145,6 +3146,7 @@ namespace TowerDefense.Runtime
                     towerDefinition.stunChance = Mathf.Clamp01(progression.GetEffectTotal(UpgradeEffectType.TowerStunChancePercent, towerDefinition.id) / 100f);
                     towerDefinition.stunSeconds = progression.GetEffectTotal(UpgradeEffectType.TowerStunSecondsFlat, towerDefinition.id);
                     towerDefinition.stunTargets = Mathf.RoundToInt(progression.GetEffectTotal(UpgradeEffectType.TowerStunTargetsFlat, towerDefinition.id));
+                    towerDefinition.stunShockFraction = progression.GetEffectTotal(UpgradeEffectType.TowerStunShockPercent, towerDefinition.id) / 100f;
                     towerDefinition.ricochetBounces = Mathf.RoundToInt(progression.GetEffectTotal(UpgradeEffectType.TowerRicochetBouncesFlat, towerDefinition.id));
                     towerDefinition.ricochetDamageFraction = progression.GetEffectTotal(UpgradeEffectType.TowerRicochetDamagePercent, towerDefinition.id) / 100f;
                     towerDefinition.shrapnelTargets = Mathf.RoundToInt(progression.GetEffectTotal(UpgradeEffectType.TowerShrapnelTargetsFlat, towerDefinition.id));
@@ -3341,6 +3343,7 @@ namespace TowerDefense.Runtime
                 tower.stunChance = 0f;
                 tower.stunSeconds = 0f;
                 tower.stunTargets = 0;
+                tower.stunShockFraction = 0f;
                 tower.ricochetBounces = 0;
                 tower.ricochetDamageFraction = 0f;
                 tower.shrapnelTargets = 0;

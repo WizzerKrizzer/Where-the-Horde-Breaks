@@ -1079,9 +1079,10 @@ namespace TowerDefense.Runtime
                 TreeNode("slingers_range", "Long Cords", "Slingers reach further.", "range", new Vector2(-571f, 13f), 6, CurrencyType.KillEssence, 4, 1.25f, "slingers_unlock", false,
                     TreeEffect(UpgradeEffectType.TowerRangeFlat, 0.4f, "slingers")),
                 // Specials toned down (user, 2026-11-24): each alone won level 2 at once. TEMPORARY numbers.
-                TreeNode("slingers_stun", "Stunning Stones", "Special: a stone sometimes (15%) stuns the goblin it hits and up to 6 around it, for 0.7 s.", "stun", new Vector2(-674f, 153f), 1, CurrencyType.ChallengeToken, 2, 1.2f, "slingers_unlock", true,
+                TreeNode("slingers_stun", "Stunning Stones", "Special: a stone sometimes (15%) stuns the goblin it hits and up to 6 around it, for 0.7 s; those around take 20% of the stone.", "stun", new Vector2(-674f, 153f), 1, CurrencyType.ChallengeToken, 2, 1.2f, "slingers_unlock", true,
                     TreeEffect(UpgradeEffectType.TowerStunChancePercent, 15f, "slingers"), TreeEffect(UpgradeEffectType.TowerStunSecondsFlat, 0.7f, "slingers"),
-                    TreeEffect(UpgradeEffectType.TowerStunTargetsFlat, 6f, "slingers")), // a group (user, 2026-11-28)
+                    TreeEffect(UpgradeEffectType.TowerStunTargetsFlat, 6f, "slingers"), // a group (user, 2026-11-28)
+                    TreeEffect(UpgradeEffectType.TowerStunShockPercent, 20f, "slingers")), // and a shock (user, 2026-11-28: it did nothing)
                 TreeNode("slingers_stun_chance", "Sure Stun", "Stunning Stones: +4% chance to stun.", "stun|up", new Vector2(-777f, 120f), 5, CurrencyType.KillEssence, 6, 1.25f, "slingers_stun", false,
                     TreeEffect(UpgradeEffectType.TowerStunChancePercent, 4f, "slingers")),
                 TreeNode("slingers_stun_time", "Long Daze", "Stunning Stones: the stun lasts 0.15 s longer.", "stun|time", new Vector2(-762f, 29f), 5, CurrencyType.KillEssence, 6, 1.25f, "slingers_stun", false,

@@ -3398,6 +3398,7 @@ namespace TowerDefense.UI
                 case UpgradeEffectType.TowerRicochetChancePercent: return $"{target} Ricochet Chance %";
                 case UpgradeEffectType.TowerShrapnelChancePercent: return $"{target} Shrapnel Chance %";
                 case UpgradeEffectType.TowerStunTargetsFlat: return $"{target} Stunned Together";
+                case UpgradeEffectType.TowerStunShockPercent: return $"{target} Stun Shock %";
                 case UpgradeEffectType.TowerPoisonCloudTargetsFlat: return $"{target} Poison Cloud Goblins";
                 case UpgradeEffectType.TowerTorchTargetsFlat: return $"{target} Goblins Set Alight";
                 case UpgradeEffectType.ActiveWeaponCritPierceFlat: return "Precise Strike Pierce";

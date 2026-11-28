@@ -103,6 +103,9 @@ KNOBS = dict(
     pierce_count=2,          # goblins a spear passes through
     heavy_frac=18,           # % of the spear's damage the shake deals
     stun_chance=15,          # % per stone
+    stun_vuln=0,              # % more damage a stunned goblin takes
+    stun_splash=10,          # % of the stone the stunned around take; matches the game's 20% (bot, 2026-11-28)
+    stun_opt=None,           # tuning: (knob, value)
     precise_chance=12,       # % per spear
     poison_dps=2,
     big_game_mult=2.0,       # times the damage against heavy enemies
@@ -140,6 +143,10 @@ def stats(r, extra=None):
         s.stun_seconds = 0.7 + 0.15 * g("slingers_stun_time")
         if KNOBS["group"]:
             s.stun_group = KNOBS["stun_group"]
+        s.stun_vuln = KNOBS["stun_vuln"] / 100
+        s.stun_splash = KNOBS["stun_splash"] / 100
+        if KNOBS.get("stun_opt"):
+            setattr(s, KNOBS["stun_opt"][0], KNOBS["stun_opt"][1] / 100)
     if g("slingers_ricochet"):
         s.ricochet = 1 + g("slingers_ricochet_bounces")
         s.ricochet_frac = KNOBS["ricochet_frac"] / 100

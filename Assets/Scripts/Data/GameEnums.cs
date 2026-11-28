@@ -197,7 +197,10 @@ namespace TowerDefense.Data
         TowerStunTargetsFlat,
         TowerPoisonCloudTargetsFlat,
         TowerTorchTargetsFlat,
-        ActiveWeaponCritPierceFlat
+        ActiveWeaponCritPierceFlat,
+        // Stunning Stones (2026-11-28): the goblins stunned around the one hit take this share (%)
+        // of the stone (a stunned goblin taking more was lost to the towers' damage reservation).
+        TowerStunShockPercent
     }
 
     /// <summary>The six eras of the campaign. TowerDefinition.eraIndex stores the value.</summary>

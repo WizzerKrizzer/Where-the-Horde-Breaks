@@ -123,6 +123,8 @@ class Stats:
     chief: bool = False
     chief_aura: float = 0.0
     chief_hp: float = 1.0
+    stun_splash: float = 0.0       # share of the stone the stunned goblins around take
+    stun_vuln: float = 0.0         # a stunned goblin takes this much more damage (share)
     chief_targets: int = 3         # goblins one blow of the chief hits (2026-11-28)
     chief_mult: float = 1.5        # the chief's blow, times a caveman's
     chief_speed: float = 1.0       # the chief's blows a second, times a caveman's
@@ -242,6 +244,8 @@ def run(level, st, model, seed, max_seconds=200.0, dt=0.1):
     def hit(i, dmg):
         if not alive[i]:
             return
+        if st.stun_vuln and stun[i] > t:
+            dmg *= 1 + st.stun_vuln            # a stunned goblin takes more (2026-11-28)
         hp[i] -= dmg
         if hp[i] <= 0:
             kill(i)
@@ -378,7 +382,7 @@ def run(level, st, model, seed, max_seconds=200.0, dt=0.1):
                     break
                 src[0] -= 1
                 taken.add(tgt)
-                kidx = front.index(tgt) if kind != "sling" or st.ricochet or st.shrapnel else 0
+                kidx = front.index(tgt) if kind != "sling" or st.ricochet or st.shrapnel or st.stun_group else 0
                 if kind == "sling":
                     hit(tgt, st.stone)
                     if st.stun_chance and rng.random() < st.stun_chance:
@@ -388,6 +392,8 @@ def run(level, st, model, seed, max_seconds=200.0, dt=0.1):
                             if nxt is None:
                                 break
                             stun[nxt] = max(stun[nxt], t + st.stun_seconds)
+                            if st.stun_splash:
+                                hit(nxt, st.stone * st.stun_splash)
                     if st.ricochet and rng.random() < st.ricochet_chance:
                         frac = st.ricochet_frac
                         for b in range(st.ricochet):
