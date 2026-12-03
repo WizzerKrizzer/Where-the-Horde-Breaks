@@ -14,6 +14,20 @@ namespace TowerDefense.Input
         public GameInputState Current { get; private set; }
         public bool GameplayInputBlocked { get; set; }
 
+        // While a text field has the keyboard (the DEV panel's currency amount), keys type into it
+        // and do not select towers, start or restart the level (user, 2026-12-01).
+        public static bool TypingInField
+        {
+            get
+            {
+                var selected = UnityEngine.EventSystems.EventSystem.current != null
+                    ? UnityEngine.EventSystems.EventSystem.current.currentSelectedGameObject
+                    : null;
+                var field = selected != null ? selected.GetComponent<UnityEngine.UI.InputField>() : null;
+                return field != null && field.isFocused;
+            }
+        }
+
         public void Initialize(Camera camera)
         {
             targetCamera = camera;
@@ -59,7 +73,11 @@ namespace TowerDefense.Input
                 mousePanActive = false;
             }
 
-            UpdateTowerHotkeySelection();
+            var typing = TypingInField;
+            if (!typing)
+            {
+                UpdateTowerHotkeySelection();
+            }
 
             var leftClick = UnityEngine.Input.GetMouseButtonDown(0) && !pointerOverUi;
             Current = new GameInputState
@@ -71,10 +89,10 @@ namespace TowerDefense.Input
                 FireHeld = UnityEngine.Input.GetMouseButton(0),
                 FireReleased = UnityEngine.Input.GetMouseButtonUp(0),
                 PlaceTower = leftClick,
-                RemoveTower = UnityEngine.Input.GetKeyDown(KeyCode.Delete),
-                RemoveAllTowers = UnityEngine.Input.GetKeyDown(KeyCode.Backspace),
-                StartLevel = UnityEngine.Input.GetKeyDown(KeyCode.Space) || UnityEngine.Input.GetKeyDown(KeyCode.Return),
-                RestartLevel = UnityEngine.Input.GetKeyDown(KeyCode.R),
+                RemoveTower = !typing && UnityEngine.Input.GetKeyDown(KeyCode.Delete),
+                RemoveAllTowers = !typing && UnityEngine.Input.GetKeyDown(KeyCode.Backspace),
+                StartLevel = !typing && (UnityEngine.Input.GetKeyDown(KeyCode.Space) || UnityEngine.Input.GetKeyDown(KeyCode.Return)),
+                RestartLevel = !typing && UnityEngine.Input.GetKeyDown(KeyCode.R),
                 SelectedTowerIndex = selectedTowerIndex,
                 PointerWorld = PointerToWorld()
             };

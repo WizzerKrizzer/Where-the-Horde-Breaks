@@ -583,11 +583,11 @@ namespace TowerDefense.Runtime
         // Shrapnel: the pebbles fly on past the target and hit inside a circle this far beyond it.
         private const float ShrapnelReach = 1.5f;
         // Each pebble hits one goblin within this of where it lands.
-        private const float ShrapnelPebbleRadius = 0.9f;
+        private const float ShrapnelPebbleRadius = 0.90f;
         private const float ShrapnelSpreadDegrees = 30f;
         // Ricochet: each bounce hops this far on along the shot and hits one goblin near there.
         private const float RicochetHop = 1.6f;
-        private const float RicochetRadius = 0.9f;
+        private const float RicochetRadius = 0.98f;
         // Poisoned spear tips are drawn green.
         private static readonly Color PoisonedSpearColor = new(0.42f, 0.78f, 0.24f, 1f);
         private const float RicochetSeconds = 0.12f;

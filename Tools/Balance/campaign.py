@@ -19,7 +19,7 @@ def _load_model():
 
 
 MODEL = _load_model()
-TOWER_UNLOCKS = {"slingers_unlock", "spear_unlock", "cave_unlock"}
+TOWER_UNLOCKS = {"slingers_unlock", "spear_unlock", "cave_unlock", "mammoth_unlock"}
 
 
 def can_buy(r, nid, allowed_unlocks):
@@ -28,8 +28,10 @@ def can_buy(r, nid, allowed_unlocks):
         return False
     if n.needs and not r.get(n.needs):
         return False
+    if n.needs_max and r.get(n.needs, 0) < NODES[n.needs].ranks:
+        return False
     # The other towers' nodes stay shut until their tower is unlocked.
-    for unlock in ("spear_unlock", "cave_unlock"):
+    for unlock in ("spear_unlock", "cave_unlock", "mammoth_unlock"):
         if nid.startswith(unlock.split("_")[0] + "_") and nid != "spear_unlock" and not r.get(unlock):
             if not (nid.startswith("spear_") and nid in SPEAR_ACTIVE):
                 return False
@@ -38,10 +40,27 @@ def can_buy(r, nid, allowed_unlocks):
 
 # The thrown spear's nodes share the "spear_" prefix with the Spear Throwers'; these belong to the spear.
 SPEAR_ACTIVE = {"spear_auto", "spear_heavy", "spear_heavy_reach", "spear_heavy_power", "spear_heavy_targets",
-                "spear_volley", "spear_volley_more", "spear_volley_chance", "spear_precise", "spear_precise_chance", "spear_precise_damage"}
+                "spear_volley", "spear_volley_more", "spear_volley_chance", "spear_volley_chance_more", "spear_precise", "spear_precise_chance", "spear_precise_damage"}
+
+
+_VALUE_CACHE = {}
 
 
 def value(level, r, seeds):
+    # The same ranks on the same seeds always play the same: remember them (2026-12-01, speed).
+    from tree import KNOBS
+    key = (level.name, tuple(sorted((k, v) for k, v in r.items() if v)), tuple(seeds), repr(sorted(KNOBS.items())))
+    hit = _VALUE_CACHE.get(key)
+    if hit is not None:
+        return hit
+    hit = _value(level, r, seeds)
+    if len(_VALUE_CACHE) > 200000:
+        _VALUE_CACHE.clear()
+    _VALUE_CACHE[key] = hit
+    return hit
+
+
+def _value(level, r, seeds):
     total = level.runners + level.brutes
     v = 0.0
     for s in seeds:
@@ -74,6 +93,7 @@ def buy(level, r, ke, seeds, runs_left=10):
             gain = value(level, trial, seeds) - base
         ranked.append((gain / price, nid))
     ranked.sort(reverse=True)
+    bought = False
     for ratio, nid in ranked:
         if ratio <= 0:
             break
@@ -82,14 +102,23 @@ def buy(level, r, ke, seeds, runs_left=10):
             break
         ke -= price
         r[nid] = r.get(nid, 0) + 1
+        bought = True
+    if not bought and ranked and ranked[0][0] <= 0:
+        # Near a win every trial run already kills almost all, so no upgrade shows a gain; a player
+        # still spends: the cheapest one left (2026-12-01: it used to stop buying at ~1050 of 1063).
+        cheapest = min((NODES[n].price(r.get(n, 0)), n) for _, n in ranked)
+        if cheapest[0] <= ke:
+            ke -= cheapest[0]
+            r[cheapest[1]] = r.get(cheapest[1], 0) + 1
     return ke
 
 
-def play(level, r, ke, seed, max_runs=40):
-    """Runs until the first win. Returns (tries or None, ranks, Kill Essence left, log)."""
+def play(level, r, ke, seed, max_runs=40, buy_seeds=2):
+    """Runs until the first win. Returns (tries or None, ranks, Kill Essence left, log).
+    buy_seeds: trial runs the buyer weighs each upgrade on (1 is about twice as fast)."""
     log = []
     for attempt in range(1, max_runs + 1):
-        ke = buy(level, r, ke, (seed * 100 + 1, seed * 100 + 2))
+        ke = buy(level, r, ke, (seed * 100 + 1, seed * 100 + 2)[:buy_seeds])
         won, mass, kills, sec = run(level, stats(r), MODEL, seed * 1000 + attempt)
         log.append((attempt, won, kills, round(sec)))
         ke += int(mass // 10) + 3 * r.get("essence_gatherers", 0)
@@ -166,12 +195,14 @@ def main():
 
 GENERAL = {"slingers_stun": 2, "slingers_ricochet": 2, "slingers_shrapnel": 2, "spear_auto": 1,
            "spear_heavy": 4, "spear_volley": 4, "spear_precise": 3}
-OWN = {None: {}, "cave": {"cave_shields": 2, "cave_chief": 3, "cave_torches": 4},
-       "spear": {"spear_poison": 3, "spear_pierce": 3, "spear_big_game": 4}}
+OWN = {None: {}, "cave": {"cave_shields": 1, "cave_chief": 3, "cave_torches": 4},
+       "spear": {"spear_poison": 3, "spear_pierce": 4, "spear_big_game": 1},
+       "mammoth": {"mammoth_rage": 2, "mammoth_riders": 2, "mammoth_armor": 1, "mammoth_slam": 2}}
 SHORT = {"slingers_stun": "Stun", "slingers_ricochet": "Ricochet", "slingers_shrapnel": "Shrapnel",
          "spear_auto": "Auto Throw", "spear_heavy": "Heavy Spear", "spear_volley": "Volley",
          "spear_precise": "Precise", "cave_shields": "Shields", "cave_chief": "Chief", "cave_torches": "Torches",
-         "spear_poison": "Poison", "spear_pierce": "Pierce", "spear_big_game": "Big Game"}
+         "spear_poison": "Poison", "spear_pierce": "Pierce", "spear_big_game": "Big Game",
+         "mammoth_rage": "Rage", "mammoth_riders": "Riders", "mammoth_armor": "Armour", "mammoth_slam": "Slam"}
 
 
 def all_plans(tower, sigils=6):
@@ -184,10 +215,11 @@ def all_plans(tower, sigils=6):
         for chosen in combinations(names, n):
             cost = sum(specials[x] for x in chosen)
             for crew in range(0, 4):
-                from tree import KNOBS
-                total = cost + sum(KNOBS["crew_price"] + i for i in range(crew))
+                from tree import KNOBS, NODES; crew_costs = NODES["slingers_crew"].costs
+                total = cost + (sum(crew_costs[:crew]) if KNOBS["crew_price"] == crew_costs[0] else sum(KNOBS["crew_price"] + 2 * i for i in range(crew)))
                 left = sigils - total
-                if left < 0 or any(specials[x] <= left for x in names if x not in chosen) or KNOBS["crew_price"] + crew <= left:
+                next_crew = (crew_costs[crew] if KNOBS["crew_price"] == crew_costs[0] else KNOBS["crew_price"] + 2 * crew) if crew < len(crew_costs) else 999
+                if left < 0 or any(specials[x] <= left for x in names if x not in chosen) or next_crew <= left:
                     continue
                 label = " + ".join([SHORT[x] for x in chosen] + ([f"{crew} Extra Slinger"] if crew else []))
                 plans.append((label, list(chosen) + ["slingers_crew"] * crew))

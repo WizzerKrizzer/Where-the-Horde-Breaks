@@ -96,6 +96,9 @@ namespace TowerDefense.Runtime
         private const float RiderSeconds = 0.7f;
         private const float RiderReach = 2.5f;
         private const float RiderRadius = 3f;
+        // Where a rider's stone lands it hits this many goblins within this radius.
+        private const float RiderStoneRadius = 1.6f;
+        private const int RiderStoneTargets = 2;   // was 4: far too strong (calculator, 2026-12-01)
         private static readonly float[] StretchProbeDistances = { 1.5f, 5f, 8.5f };
 
         private TowerActor tower;
@@ -143,6 +146,17 @@ namespace TowerDefense.Runtime
         // Out of the pen: running to the road, charging, fighting or falling.
         public bool IsOut => state != State.Resting;
         public int ChargeCount { get; private set; }
+
+        // Totals over every mammoth since the last ResetStats (2026-12-01), for the balance bot to
+        // compare the game with the calculator: charges, metres run, seconds fighting, falls, scoops.
+        public static int StatCharges, StatFalls, StatScoops;
+        public static float StatMetres, StatFightSeconds;
+
+        public static void ResetStats()
+        {
+            StatCharges = StatFalls = StatScoops = 0;
+            StatMetres = StatFightSeconds = 0f;
+        }
         public int FallCount { get; private set; }
         public int RiderVolleys { get; private set; }
         // Rage: wounded below the threshold, it scoops faster (and harder with the special).
@@ -380,6 +394,7 @@ namespace TowerDefense.Runtime
         private void BeginRun()
         {
             ChargeCount++;
+            StatCharges++;
             state = State.Charging;
             runSpeed = definition.chargeSpeed;
             hitTimer = 0f;
@@ -450,14 +465,37 @@ namespace TowerDefense.Runtime
         {
             state = State.Fighting;
             LastRunDistance = chargeStart - chargeDistance;
+            StatMetres += LastRunDistance;
             stompTimer = 0f;
             scoopAge = -1f;
             blockers.Clear();
             enemies.RegisterCombatTarget(this);
+            Slam();
+        }
+
+        // Rearing Slam (a special, user 2026-12-02): as the charge ends it rears up and slams down
+        // on the goblins ahead, its full damage to each.
+        public int Slams { get; private set; }
+
+        private void Slam()
+        {
+            if (definition.slamTargets <= 0 || definition.slamRadius <= 0f)
+            {
+                return;
+            }
+
+            Slams++;
+            var center = beast.position + beast.forward * (definition.slamRadius * 0.5f + 1f);
+            center.y = 0f;
+            var slamTower = tower;
+            var slamDamage = definition.damage * (definition.slamDamageMultiplier > 0f ? definition.slamDamageMultiplier : 1f) * tower.DamageMultiplier;
+            enemies.DamageInRadius(center, definition.slamRadius * 0.5f + 1.5f, slamDamage,
+                definition.slamTargets, out _, -1, amount => slamTower?.RecordDamage(amount));
         }
 
         private void UpdateFight()
         {
+            StatFightSeconds += Time.deltaTime;
             // It does not tire while it roars either: it loses no health at all.
             if (!IsRoaring)
             {
@@ -538,6 +576,7 @@ namespace TowerDefense.Runtime
             tower.RecordDamage(dealt);
             enemies.ThrowOffLine(center, ScoopRadius, ScoopKnockback * rage, ScoopLaunch, forward, ScoopForward, PushLimit);
             ScoopCount++;
+            StatScoops++;
             SpecialEffectVisuals.SpawnPuff(center, IsRaging ? 2f : 1.4f);
         }
 
@@ -676,12 +715,16 @@ namespace TowerDefense.Runtime
             center.y = 0f;
             // Only the damage really done counts (2026-11-18), reported by the horde.
             var riderTower = tower;
-            enemies.DamageInRadius(center, RiderRadius, definition.riderDamage * tower.DamageMultiplier,
-                definition.riderCount, out _, -1, amount => riderTower?.RecordDamage(amount));
+            var damage = definition.riderDamage * tower.DamageMultiplier;
+            // Each stone lands among the goblins ahead and hits the one it strikes and up to 3
+            // around it (user, 2026-12-01: the riders were far too weak one goblin a stone).
             for (var i = 0; i < definition.riderCount; i++)
             {
                 var spot = UnityEngine.Random.insideUnitCircle * RiderRadius * 0.7f;
-                HordeProjectileVisual.Spawn(beast.position + Vector3.up * 2.6f, center + new Vector3(spot.x, 0.3f, spot.y),
+                var landing = center + new Vector3(spot.x, 0f, spot.y);
+                enemies.DamageInRadius(landing, RiderStoneRadius, damage, RiderStoneTargets, out _, -1,
+                    amount => riderTower?.RecordDamage(amount));
+                HordeProjectileVisual.Spawn(beast.position + Vector3.up * 2.6f, landing + Vector3.up * 0.3f,
                     PlaceholderPalette.Grey(.841f), false, 0.18f, 0.1f);
             }
         }
@@ -697,6 +740,7 @@ namespace TowerDefense.Runtime
             blockers.Clear();
             enemies.UnregisterCombatTarget(this);
             FallCount++;
+            StatFalls++;
         }
 
         // It sinks into the crowd and the ground, then the next mammoth waits for its turn.

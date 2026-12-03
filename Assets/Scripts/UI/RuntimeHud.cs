@@ -382,6 +382,11 @@ namespace TowerDefense.UI
 
         private void HandleHudShortcuts()
         {
+            if (TowerDefense.Input.PlayerInputRouter.TypingInField)
+            {
+                return;
+            }
+
             if (UnityEngine.Input.GetKeyDown(KeyCode.Escape) && CloseCurrentOverlay())
             {
                 return;
@@ -1602,14 +1607,28 @@ namespace TowerDefense.UI
             scrollRect.movementType = ScrollRect.MovementType.Clamped;
             scrollRect.scrollSensitivity = 28f;
 
-            CreateButton("AddKillEssence", content.transform, $"+10000 {FormatCurrencySymbol(CurrencyType.KillEssence)}", new Vector2(0f, -10f), new Vector2(178f, 24f), 12)
-                .onClick.AddListener(() => session.AddCurrency(CurrencyType.KillEssence, 10000));
-            CreateButton("AddVictorySigil", content.transform, $"+10000 {FormatCurrencySymbol(CurrencyType.VictorySigil)}", new Vector2(0f, -38f), new Vector2(178f, 24f), 12)
-                .onClick.AddListener(() => session.AddCurrency(CurrencyType.VictorySigil, 10000));
-            CreateButton("AddChallengeToken", content.transform, $"+10000 {FormatCurrencySymbol(CurrencyType.ChallengeToken)}", new Vector2(0f, -66f), new Vector2(178f, 24f), 12)
-                .onClick.AddListener(() => session.AddCurrency(CurrencyType.ChallengeToken, 10000));
-            CreateButton("AddBossCore", content.transform, $"+10000 {FormatCurrencySymbol(CurrencyType.BossCore)}", new Vector2(0f, -94f), new Vector2(178f, 24f), 12)
-                .onClick.AddListener(() => session.AddCurrency(CurrencyType.BossCore, 10000));
+            // Currencies by the amount typed in (user, 2026-12-01: as much as I choose, not 10000).
+            // A negative amount takes away.
+            var amountLabel = CreateText("DevAmountTitle", content.transform, Vector2.zero, TextAnchor.MiddleLeft, 11);
+            ConfigureCenteredRect(amountLabel.GetComponent<RectTransform>(), new Vector2(-58f, -10f), new Vector2(62f, 24f), new Vector2(0.5f, 1f), new Vector2(0.5f, 0.5f));
+            amountLabel.text = "AMOUNT";
+            var amountField = CreateIntegerField("DevAmountField", content.transform, new Vector2(30f, -10f), new Vector2(118f, 24f), "10");
+            int TypedAmount() => int.TryParse(amountField.text, out var typed) ? typed : 0;
+            CreateButton("AddKillEssence", content.transform, $"+ {FormatCurrencySymbol(CurrencyType.KillEssence)}", new Vector2(-45f, -38f), new Vector2(86f, 24f), 12)
+                .onClick.AddListener(() => session.AddCurrency(CurrencyType.KillEssence, TypedAmount()));
+            CreateButton("AddVictorySigil", content.transform, $"+ {FormatCurrencySymbol(CurrencyType.VictorySigil)}", new Vector2(45f, -38f), new Vector2(86f, 24f), 12)
+                .onClick.AddListener(() => session.AddCurrency(CurrencyType.VictorySigil, TypedAmount()));
+            CreateButton("AddChallengeToken", content.transform, $"+ {FormatCurrencySymbol(CurrencyType.ChallengeToken)}", new Vector2(-45f, -66f), new Vector2(86f, 24f), 12)
+                .onClick.AddListener(() => session.AddCurrency(CurrencyType.ChallengeToken, TypedAmount()));
+            CreateButton("AddBossCore", content.transform, $"+ {FormatCurrencySymbol(CurrencyType.BossCore)}", new Vector2(45f, -66f), new Vector2(86f, 24f), 12)
+                .onClick.AddListener(() => session.AddCurrency(CurrencyType.BossCore, TypedAmount()));
+            // The build as text on the clipboard, to paste into a chat (user, 2026-12-01).
+            var copyBuild = CreateButton("CopyBuild", content.transform, "COPY BUILD", new Vector2(0f, -96f), new Vector2(178f, 24f), 12);
+            copyBuild.onClick.AddListener(() =>
+            {
+                CopyBuildText();
+                copyBuild.GetComponentInChildren<Text>().text = "COPIED - PASTE IT";
+            });
 
             // Trimmed (user, 2026-11-26): the bot, the saves, rewards testing, auto resolve and PERF
             // are gone from here (F3 still shows PERF); SPAWN has its own panel.
@@ -3418,6 +3437,8 @@ namespace TowerDefense.UI
                 case UpgradeEffectType.TowerBeastCrowdPercent: return $"{target} Crowd Push %";
                 case UpgradeEffectType.TowerBeastRidersFlat: return $"{target} Riders";
                 case UpgradeEffectType.TowerBeastRiderDamageFlat: return $"{target} Rider Damage";
+                case UpgradeEffectType.TowerBeastSlamTargetsFlat: return $"{target} Slam Goblins";
+                case UpgradeEffectType.TowerBeastSlamRadiusFlat: return $"{target} Slam Reach";
                 case UpgradeEffectType.TowerBeastRagePercent: return $"{target} Rage %";
                 case UpgradeEffectType.TowerBeastRageThresholdPercent: return $"{target} Rage Below Health %";
                 case UpgradeEffectType.TowerUnitDamageReductionPercent: return $"{target} Shield %";
@@ -3539,26 +3560,17 @@ namespace TowerDefense.UI
                 }
                 var prerequisite = FindNode(session.UpgradeNodes, node.prerequisiteNodeIds[i]);
                 result.Append(prerequisite != null ? prerequisite.displayName : node.prerequisiteNodeIds[i]);
+                if (node.needsPrerequisitesMaxed)
+                {
+                    result.Append(" (all ranks)");
+                }
             }
             return result.ToString();
         }
 
         private bool MissingPrerequisites(SkillNodeDefinition node)
         {
-            if (node.prerequisiteNodeIds == null)
-            {
-                return false;
-            }
-
-            for (var i = 0; i < node.prerequisiteNodeIds.Length; i++)
-            {
-                if (!session.IsUpgradePurchased(node.prerequisiteNodeIds[i]))
-                {
-                    return true;
-                }
-            }
-
-            return false;
+            return !session.UpgradePrerequisitesMet(node);
         }
 
         private static SkillNodeDefinition FindNode(IReadOnlyList<SkillNodeDefinition> nodes, string id)
@@ -4472,6 +4484,28 @@ namespace TowerDefense.UI
                 colorMultiplier = 1f,
                 fadeDuration = 0.08f
             };
+        }
+
+        // A field for a whole number (a minus sign allowed), with the usual box and text.
+        private static InputField CreateIntegerField(string name, Transform parent, Vector2 anchoredPosition, Vector2 size, string value)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            var rect = go.AddComponent<RectTransform>();
+            ConfigureCenteredRect(rect, anchoredPosition, size, new Vector2(0.5f, 1f), new Vector2(0.5f, 0.5f));
+            var image = go.AddComponent<Image>();
+            image.color = PtCard;
+            var text = CreateText("Text", go.transform, Vector2.zero, TextAnchor.MiddleCenter, 12);
+            ConfigureCenteredRect(text.GetComponent<RectTransform>(), Vector2.zero, size - new Vector2(10f, 0f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
+            text.supportRichText = false;
+            text.horizontalOverflow = HorizontalWrapMode.Overflow;
+            var field = go.AddComponent<InputField>();
+            field.targetGraphic = image;
+            field.textComponent = text;
+            field.contentType = InputField.ContentType.IntegerNumber;
+            field.characterLimit = 9;
+            field.text = value;
+            return field;
         }
 
         private static Text CreateText(string name, Transform parent, Vector2 anchoredPosition, TextAnchor anchor, int fontSize)

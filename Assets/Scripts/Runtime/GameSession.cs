@@ -329,6 +329,8 @@ namespace TowerDefense.Runtime
 
         public void AddCurrency(CurrencyType currency, int amount)
         {
+            // A negative amount takes away, but never below zero.
+            amount = Mathf.Max(amount, -profile.GetCurrency(currency));
             profile.AddCurrency(currency, amount);
             profileStore.Save(profile);
         }
@@ -648,6 +650,11 @@ namespace TowerDefense.Runtime
         public bool IsUpgradePurchased(string nodeId)
         {
             return progression.IsPurchased(nodeId);
+        }
+
+        public bool UpgradePrerequisitesMet(SkillNodeDefinition node)
+        {
+            return progression.PrerequisitesMet(node);
         }
 
         public int GetUpgradeRank(string nodeId)
@@ -1172,7 +1179,7 @@ namespace TowerDefense.Runtime
             devBestBotWaitingToStart = false;
             devBestBotAttemptCount++;
             devBestBotCurrentAttemptSeconds = 0f;
-            devBestBotCurrentSeed = DevBestBotSeedBase + devBestBotCurrentLevelIndex * 104729 + devBestBotAttemptCount * 7919;
+            devBestBotCurrentSeed = DevBestBotSeedBase + DevBestBotSeedOffset * 1000003 + devBestBotCurrentLevelIndex * 104729 + devBestBotAttemptCount * 7919;
             UnityEngine.Random.InitState(devBestBotCurrentSeed);
             StartLevel();
         }
@@ -1266,6 +1273,7 @@ namespace TowerDefense.Runtime
         /// </summary>
         public static int DevBestBotSigils { get; set; }
         public static string[] DevBestBotSigilPlan { get; set; }
+        public static int DevBestBotSeedOffset { get; set; }
 
         private void ApplyDevBestBotSigilPlan()
         {
@@ -1985,6 +1993,10 @@ namespace TowerDefense.Runtime
                     return $"-{effect.value:0.#}% {target} respawn time";
                 case UpgradeEffectType.EnableTowerFire:
                     return $"Enables {target} fire damage";
+                case UpgradeEffectType.TowerBeastSlamTargetsFlat:
+                    return $"+{effect.value:0} {target} slam goblins";
+                case UpgradeEffectType.TowerBeastSlamRadiusFlat:
+                    return $"+{effect.value:0.#} m {target} slam reach";
                 case UpgradeEffectType.TowerPushesHeavy:
                     return $"{target} also throws heavy enemies";
                 case UpgradeEffectType.ActiveWeaponRollDistanceFlat:
@@ -2082,20 +2094,7 @@ namespace TowerDefense.Runtime
 
         private bool AreUpgradePrerequisitesMet(SkillNodeDefinition node)
         {
-            if (node?.prerequisiteNodeIds == null)
-            {
-                return true;
-            }
-
-            for (var i = 0; i < node.prerequisiteNodeIds.Length; i++)
-            {
-                if (!progression.IsPurchased(node.prerequisiteNodeIds[i]))
-                {
-                    return false;
-                }
-            }
-
-            return true;
+            return progression.PrerequisitesMet(node);
         }
 
         private static bool HasUpgradeEffect(SkillNodeDefinition node, UpgradeEffectType effectType)
@@ -3164,6 +3163,8 @@ namespace TowerDefense.Runtime
                         : 0f;
                     towerDefinition.beastCrowdResistance = Mathf.Clamp(progression.GetEffectTotal(UpgradeEffectType.TowerBeastCrowdPercent, towerDefinition.id), 0f, 90f) / 100f;
                     towerDefinition.riderCount = Mathf.RoundToInt(progression.GetEffectTotal(UpgradeEffectType.TowerBeastRidersFlat, towerDefinition.id));
+                    towerDefinition.slamTargets = Mathf.RoundToInt(progression.GetEffectTotal(UpgradeEffectType.TowerBeastSlamTargetsFlat, towerDefinition.id));
+                    towerDefinition.slamRadius = progression.GetEffectTotal(UpgradeEffectType.TowerBeastSlamRadiusFlat, towerDefinition.id);
                     towerDefinition.riderDamage = progression.GetEffectTotal(UpgradeEffectType.TowerBeastRiderDamageFlat, towerDefinition.id);
                     towerDefinition.rageBonus = progression.GetEffectTotal(UpgradeEffectType.TowerBeastRagePercent, towerDefinition.id) / 100f;
                     towerDefinition.rageThreshold = Mathf.Clamp01(progression.GetEffectTotal(UpgradeEffectType.TowerBeastRageThresholdPercent, towerDefinition.id) / 100f);
@@ -3186,7 +3187,9 @@ namespace TowerDefense.Runtime
                     towerDefinition.alliedUnitHealth *= 1f + progression.GetEffectTotal(UpgradeEffectType.BarracksUnitHealthPercent, towerDefinition.id) / 100f;
                     towerDefinition.barracksRespawnSeconds *= Mathf.Max(0.1f, 1f - progression.GetEffectTotal(UpgradeEffectType.BarracksRespawnCooldownPercent, towerDefinition.id) / 100f);
                     towerDefinition.appliesFire = progression.GetEffectTotal(UpgradeEffectType.EnableTowerFire, towerDefinition.id) > 0f;
-                    towerDefinition.pushesHeavy = progression.GetEffectTotal(UpgradeEffectType.TowerPushesHeavy, towerDefinition.id) > 0f;
+                    // Every mammoth throws Orc Brutes now (user, 2026-12-02: Brute Tosser became the base).
+                    towerDefinition.pushesHeavy = towerDefinition.behavior == TowerBehavior.Charge ||
+                                                  progression.GetEffectTotal(UpgradeEffectType.TowerPushesHeavy, towerDefinition.id) > 0f;
                     towerDefinition.fireDamagePerTick = progression.GetEffectTotal(UpgradeEffectType.TowerFireDamagePerTickFlat, towerDefinition.id);
                     towerDefinition.fireTicksPerSecond = progression.GetEffectTotal(UpgradeEffectType.TowerFireTicksPerSecondFlat, towerDefinition.id);
                     towerDefinition.fireMaxStacks = Mathf.RoundToInt(progression.GetEffectTotal(UpgradeEffectType.TowerFireMaxStacksFlat, towerDefinition.id));
@@ -3359,6 +3362,8 @@ namespace TowerDefense.Runtime
                 tower.beastExtraHealth = 0f;
                 tower.beastCrowdResistance = 0f;
                 tower.riderCount = 0;
+                tower.slamTargets = 0;
+                tower.slamRadius = 0f;
                 tower.riderDamage = 0f;
                 tower.rageBonus = 0f;
                 tower.rageThreshold = 0f;
@@ -4052,6 +4057,22 @@ namespace TowerDefense.Runtime
             var baseDamage = GetTowerBaseDamage("slingers");
             var baseRate = GetTowerBaseFireRate("slingers");
             var towerRate = SmartTowerKillRate(towerCount, damage, interval);
+            var spearThrower = GetTowerDefinition("spear_thrower");
+            var throwerUnlocked = progression.GetEffectTotal(UpgradeEffectType.UnlockTower, "spear_thrower") > 0f;
+            var throwerCount = spearThrower != null && throwerUnlocked ? towers.GetPerTypeLimit(spearThrower) : 0;
+            var throwerDamage = spearThrower != null ? spearThrower.damage : 0f;
+            var throwerInterval = spearThrower != null ? spearThrower.fireInterval : 1f;
+            var throwerBaseDamage = GetTowerBaseDamage("spear_thrower");
+            var throwerBaseRate = GetTowerBaseFireRate("spear_thrower");
+            var throwerThrowsPerSec = throwerCount > 0 ? throwerCount / Mathf.Max(0.05f, throwerInterval) : 0f;
+            var throwerRate = throwerThrowsPerSec * (throwerDamage / 11f) * (1f + (spearThrower?.pierce ?? 0) * (spearThrower?.pierceDamageKeep ?? 0f));
+            var cave = GetTowerDefinition("cave");
+            var caveUnlocked = progression.GetEffectTotal(UpgradeEffectType.UnlockTower, "cave") > 0f;
+            var caveCount = cave != null && caveUnlocked ? towers.GetPerTypeLimit(cave) : 0;
+            var cavemen = cave != null ? cave.barracksCapacity : 0;
+            var mammoth = GetTowerDefinition("mammoth");
+            var mammothUnlocked = progression.GetEffectTotal(UpgradeEffectType.UnlockTower, "mammoth") > 0f;
+            var mammothCount = mammoth != null && mammothUnlocked ? towers.GetPerTypeLimit(mammoth) : 0;
             var spearRate = SmartSpearKillRate(activeWeapon.Damage, activeWeapon.CooldownSeconds);
             var value = 0f;
             // A challenge's rules make some upgrades worth nothing (2026-11-19).
@@ -4086,7 +4107,8 @@ namespace TowerDefense.Runtime
                         value += towerRate * 0.15f * effect.value * runSeconds;
                         break;
                     case UpgradeEffectType.ActiveWeaponDamagePercent:
-                        value += (SmartSpearKillRate(activeWeapon.Damage + SpearDamage * effect.value / 100f, activeWeapon.CooldownSeconds) - spearRate) * runSeconds;
+                        var bruteBonus = level != null && level.id != "level_01" ? 0.25f * (effect.value / 100f) * spearRate * runSeconds : 0f;
+                        value += (SmartSpearKillRate(activeWeapon.Damage + SpearDamage * effect.value / 100f, activeWeapon.CooldownSeconds) - spearRate) * runSeconds + bruteBonus;
                         break;
                     case UpgradeEffectType.ActiveWeaponCooldownPercent:
                         value += (SmartSpearKillRate(activeWeapon.Damage, Mathf.Max(0.1f, activeWeapon.CooldownSeconds - SpearCooldown * effect.value / 100f)) - spearRate) * runSeconds;
@@ -4101,6 +4123,133 @@ namespace TowerDefense.Runtime
                         break;
                     case UpgradeEffectType.TowerCrewFlat when effect.targetId == "slingers":
                         value += towerRate * runSeconds;
+                        break;
+                    case UpgradeEffectType.TowerStunChancePercent when effect.targetId == "slingers" && slingers != null:
+                        value += towerRate * 0.25f * (effect.value / 100f) * runSeconds;
+                        break;
+                    case UpgradeEffectType.TowerStunSecondsFlat when effect.targetId == "slingers" && slingers != null:
+                        value += towerRate * 0.12f * effect.value * runSeconds;
+                        break;
+                    case UpgradeEffectType.TowerRicochetBouncesFlat when effect.targetId == "slingers" && slingers != null:
+                        value += towerRate * slingers.ricochetChance * slingers.ricochetDamageFraction * effect.value * runSeconds;
+                        break;
+                    case UpgradeEffectType.TowerRicochetChancePercent when effect.targetId == "slingers" && slingers != null:
+                        value += towerRate * slingers.ricochetBounces * slingers.ricochetDamageFraction * (effect.value / 100f) * runSeconds;
+                        break;
+                    case UpgradeEffectType.TowerShrapnelTargetsFlat when effect.targetId == "slingers" && slingers != null:
+                        value += towerRate * slingers.shrapnelChance * slingers.shrapnelDamageFraction * 0.5f * effect.value * runSeconds;
+                        break;
+                    case UpgradeEffectType.TowerShrapnelChancePercent when effect.targetId == "slingers" && slingers != null:
+                        value += towerRate * slingers.shrapnelTargets * slingers.shrapnelDamageFraction * 0.6f * (effect.value / 100f) * runSeconds;
+                        break;
+                    case UpgradeEffectType.TowerDamagePercent when effect.targetId == "spear_thrower" && throwerUnlocked:
+                        value += throwerThrowsPerSec * (throwerBaseDamage * effect.value / 100f / 11f) * (1f + spearThrower.pierce * spearThrower.pierceDamageKeep) * runSeconds;
+                        break;
+                    case UpgradeEffectType.TowerFireRatePercent when effect.targetId == "spear_thrower" && throwerUnlocked:
+                    {
+                        var oldRate = 1f / Mathf.Max(0.05f, throwerInterval);
+                        var newRate = oldRate + throwerBaseRate * effect.value / 100f;
+                        value += throwerRate * (newRate / oldRate - 1f) * runSeconds;
+                        break;
+                    }
+                    case UpgradeEffectType.TowerRangeFlat when effect.targetId == "spear_thrower" && throwerUnlocked:
+                        value += throwerRate * 0.12f * effect.value * runSeconds;
+                        break;
+                    case UpgradeEffectType.TowerPierceFlat when effect.targetId == "spear_thrower" && throwerUnlocked:
+                        value += throwerThrowsPerSec * (throwerDamage / 11f) * spearThrower.pierceDamageKeep * effect.value * runSeconds;
+                        break;
+                    case UpgradeEffectType.TowerPierceFalloffPercent when effect.targetId == "spear_thrower" && throwerUnlocked && effect.value < 0f:
+                        value += throwerThrowsPerSec * (throwerDamage / 11f) * Mathf.Max(1, spearThrower.pierce) * (-effect.value / 100f) * runSeconds;
+                        break;
+                    case UpgradeEffectType.TowerHeavyDamagePercent when effect.targetId == "spear_thrower" && throwerUnlocked:
+                        value += throwerRate * 0.25f * (effect.value / 100f) * runSeconds;
+                        break;
+                    case UpgradeEffectType.TowerPoisonDamagePerSecondFlat when effect.targetId == "spear_thrower" && throwerUnlocked:
+                    case UpgradeEffectType.TowerPoisonSecondsFlat when effect.targetId == "spear_thrower" && throwerUnlocked:
+                        value += throwerRate * 0.35f * effect.value * runSeconds;
+                        break;
+                    case UpgradeEffectType.PerTypeTowerLimitFlat when effect.targetId == "cave" && caveUnlocked:
+                        value += cavemen * 18f + 12f;
+                        break;
+                    case UpgradeEffectType.BarracksUnitCapacityFlat when effect.targetId == "cave" && caveUnlocked:
+                        value += caveCount * 16f * effect.value;
+                        break;
+                    case UpgradeEffectType.BarracksUnitDamagePercent when effect.targetId == "cave" && caveUnlocked:
+                        value += caveCount * cavemen * 0.18f * effect.value;
+                        break;
+                    case UpgradeEffectType.BarracksUnitHealthPercent when effect.targetId == "cave" && caveUnlocked:
+                        value += caveCount * cavemen * 0.22f * effect.value;
+                        break;
+                    case UpgradeEffectType.BarracksUnitBlockFlat when effect.targetId == "cave" && caveUnlocked:
+                        value += caveCount * cavemen * 3.5f * effect.value;
+                        break;
+                    case UpgradeEffectType.BarracksRespawnCooldownPercent when effect.targetId == "cave" && caveUnlocked:
+                        value += caveCount * cavemen * 0.25f * effect.value;
+                        break;
+                    case UpgradeEffectType.TowerUnitDamageReductionPercent when effect.targetId == "cave" && caveUnlocked:
+                        value += caveCount * cavemen * 0.3f * effect.value;
+                        break;
+                    case UpgradeEffectType.TowerUnitThornsPercent when effect.targetId == "cave" && caveUnlocked:
+                        value += caveCount * cavemen * 0.15f * effect.value;
+                        break;
+                    case UpgradeEffectType.TowerChiefAuraPercent when effect.targetId == "cave" && caveUnlocked:
+                        value += caveCount * cavemen * 0.15f * effect.value;
+                        break;
+                    case UpgradeEffectType.TowerChiefHealthPercent when effect.targetId == "cave" && caveUnlocked:
+                        value += caveCount * 0.12f * effect.value;
+                        break;
+                    case UpgradeEffectType.TowerTorchBurnDamagePerSecondFlat when effect.targetId == "cave" && caveUnlocked:
+                    case UpgradeEffectType.TowerTorchBurnSecondsFlat when effect.targetId == "cave" && caveUnlocked:
+                        value += caveCount * cavemen * 2.5f * effect.value;
+                        break;
+                    case UpgradeEffectType.TowerDamagePercent when effect.targetId == "mammoth" && mammothUnlocked:
+                        value += mammothCount * 1.4f * effect.value;
+                        break;
+                    case UpgradeEffectType.TowerHealthFlat when effect.targetId == "mammoth" && mammothUnlocked:
+                    case UpgradeEffectType.TowerBeastArmorFlat when effect.targetId == "mammoth" && mammothUnlocked:
+                        value += mammothCount * 1.6f * effect.value;
+                        break;
+                    case UpgradeEffectType.TowerFireRatePercent when effect.targetId == "mammoth" && mammothUnlocked:
+                        value += mammothCount * 1.5f * effect.value;
+                        break;
+                    case UpgradeEffectType.TowerBeastCrowdPercent when effect.targetId == "mammoth" && mammothUnlocked:
+                        value += mammothCount * 0.9f * effect.value;
+                        break;
+                    case UpgradeEffectType.TowerBeastRiderDamageFlat when effect.targetId == "mammoth" && mammothUnlocked:
+                        value += mammothCount * 14f * effect.value;
+                        break;
+                    case UpgradeEffectType.TowerBeastRagePercent when effect.targetId == "mammoth" && mammothUnlocked:
+                        value += mammothCount * 0.8f * effect.value;
+                        break;
+                    case UpgradeEffectType.TowerBeastRageThresholdPercent when effect.targetId == "mammoth" && mammothUnlocked:
+                        value += mammothCount * 0.5f * effect.value;
+                        break;
+                    case UpgradeEffectType.TowerBeastSlamTargetsFlat when effect.targetId == "mammoth" && mammothUnlocked:
+                        value += mammothCount * 2.5f * effect.value;
+                        break;
+                    case UpgradeEffectType.TowerBeastSlamRadiusFlat when effect.targetId == "mammoth" && mammothUnlocked:
+                        value += mammothCount * 12f * effect.value;
+                        break;
+                    case UpgradeEffectType.ActiveWeaponSplashRadiusFlat:
+                        value += spearRate * 0.25f * effect.value * runSeconds;
+                        break;
+                    case UpgradeEffectType.ActiveWeaponSplashDamagePercent:
+                        value += spearRate * 0.08f * effect.value * runSeconds;
+                        break;
+                    case UpgradeEffectType.ActiveWeaponSplashTargetsFlat:
+                        value += spearRate * 0.05f * effect.value * runSeconds;
+                        break;
+                    case UpgradeEffectType.ActiveWeaponExtraSpearsFlat:
+                        value += spearRate * Mathf.Max(0.07f, activeWeapon.SpearExtraSpearsChance) * effect.value * runSeconds;
+                        break;
+                    case UpgradeEffectType.ActiveWeaponExtraSpearsChancePercent:
+                        value += spearRate * Mathf.Max(1, activeWeapon.SpearExtraSpears) * (effect.value / 100f) * runSeconds;
+                        break;
+                    case UpgradeEffectType.ActiveWeaponCritChancePercent:
+                        value += spearRate * (activeWeapon.SpearCritMultiplier - 1f + activeWeapon.SpearCritPierce) * (effect.value / 100f) * runSeconds;
+                        break;
+                    case UpgradeEffectType.ActiveWeaponCritMultiplierFlat:
+                        value += spearRate * activeWeapon.SpearCritChance * effect.value * runSeconds;
                         break;
                 }
             }

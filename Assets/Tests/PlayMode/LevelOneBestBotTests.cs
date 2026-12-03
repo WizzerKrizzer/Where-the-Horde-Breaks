@@ -37,6 +37,7 @@ namespace TowerDefense.Tests
             GameSession.DevExtraTowerLimits = null;
             GameSession.DevBestBotSigils = 0;
             GameSession.DevBestBotSigilPlan = null;
+            GameSession.DevBestBotSeedOffset = 0;
             Time.timeScale = 1f;
             yield return SceneManager.LoadSceneAsync("Main", LoadSceneMode.Single);
         }
@@ -185,8 +186,9 @@ namespace TowerDefense.Tests
             // reaching level 2 gets level 1's 9 Challenge Sigils (2 + 3 + 4) spent on these
             // specials, e.g. "slingers_stun,slingers_ricochet". An empty value spends none.
             var campaignPlan = System.Environment.GetEnvironmentVariable("CAMPAIGN_SIGIL_PLAN");
-            GameSession.DevBestBotSigils = campaignPlan != null ? 9 : 0;
+            GameSession.DevBestBotSigils = campaignPlan != null ? (int.TryParse(System.Environment.GetEnvironmentVariable("CAMPAIGN_SIGILS"), out var parsedSigils) ? parsedSigils : 6) : 0;
             GameSession.DevBestBotSigilPlan = string.IsNullOrEmpty(campaignPlan) ? null : campaignPlan.Split(',');
+            GameSession.DevBestBotSeedOffset = int.TryParse(System.Environment.GetEnvironmentVariable("BOT_SEED"), out var parsedSeed) ? parsedSeed : 0;
             // FROM_SNAPSHOT=1 (user, 2026-11-24): skip the levels before, starting from the bot's own
             // saved profile after the level before (left by an earlier campaign run).
             if (System.Environment.GetEnvironmentVariable("FROM_SNAPSHOT") == "1" && session.DevBestBotRunModeName != "Snapshot")
@@ -257,6 +259,7 @@ namespace TowerDefense.Tests
                 if (runningNow && !wasRunning)
                 {
                     runStart = gameSeconds;
+                    BeastCharge.ResetStats();
                     if (captureRun > 0 && !recordedWin && (captureOne
                             ? session.Level.id == levelId && session.DevBestBotAttemptCount == captureRun
                             : session.DevBestBotAttemptCount >= captureRun))
@@ -287,6 +290,12 @@ namespace TowerDefense.Tests
                                (string.IsNullOrEmpty(session.LastChallengeResult) ? "" : $", challenge {session.LastChallengeResult}");
                     Debug.Log(line);
                     log.AppendLine(line);
+                    if (BeastCharge.StatCharges > 0)
+                    {
+                        Debug.Log($"MAMMOTH run {session.DevBestBotAttemptCount}: charges {BeastCharge.StatCharges}, metres {BeastCharge.StatMetres:F1}, " +
+                                  $"fight {BeastCharge.StatFightSeconds:F1} s, falls {BeastCharge.StatFalls}, scoops {BeastCharge.StatScoops}");
+                    }
+
                     lastAttempt = session.DevBestBotAttemptCount;
                     // TARGET_ATTEMPTS=n (user, 2026-11-24): stop after n runs of the tested level.
                     if (targetAttempts > 0 && session.Level.id == levelId && lastAttempt >= targetAttempts)

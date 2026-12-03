@@ -17,7 +17,7 @@ from specials import specials_for, cost, TOWER_UNLOCK
 
 RUNS = 8
 _DEFAULT_KNOBS = None
-SEEDS = (21, 22, 23)
+SEEDS = (21, 22, 23, 24, 25, 26)
 
 
 def strength(level, r, ke, seed, runs=RUNS):
@@ -85,12 +85,12 @@ def powers(groups_by_tower, starts):
 
 def main():
     starts = level1_starts()
-    groups = {t: specials_for(t) for t in (None, "cave", "spear")}
+    groups = {t: specials_for(t) for t in (None, "cave", "spear", "mammoth")}
     result = powers(groups, starts)
     result.sort(key=lambda x: -x[4])
     lines = ["| Victory Sigil | Special | Sigils | Kills on run 8 | Without | Power per sigil |", "|---|---|---|---|---|---|"]
     for tower, label, sig, s, per, base in result:
-        tw = {None: "none", "cave": "Cave", "spear": "Spear Throwers"}[tower]
+        tw = {None: "none", "cave": "Cave", "spear": "Spear Throwers", "mammoth": "Mammoth"}[tower]
         lines.append(f"| {tw} | {label} | {sig} | {s:.0f} | {base:.0f} | {per:+.0f} |")
     with open("level2_power.md", "w", encoding="utf-8") as f:
         f.write(chr(10).join(lines) + chr(10))

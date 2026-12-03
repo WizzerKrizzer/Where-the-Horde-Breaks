@@ -216,10 +216,10 @@ namespace TowerDefense.UI
         private void CreateChallengeCard(Transform parent)
         {
             const float rowHeight = 24f;
-            challengeCard = CreateCard("ChallengeCard", parent, new Vector2(-8f, 50f), new Vector2(ChallengeCardWidth, 24f + 3 * (rowHeight + 3f)), new Vector2(1f, 0f));
+            challengeCard = CreateCard("ChallengeCard", parent, new Vector2(-8f, 50f), new Vector2(ChallengeCardWidth, 24f + 4 * (rowHeight + 3f)), new Vector2(1f, 0f));
             input.RegisterBlockingUiRect((RectTransform)challengeCard.transform);
             PtLabel(challengeCard.transform, 10f, 5f, 200f, 12f, "CHALLENGES", 9, PtDim, TextAnchor.MiddleLeft, true);
-            for (var i = 0; i < 3; i++)
+            for (var i = 0; i < 4; i++)
             {
                 var index = i;
                 var button = CreateButton($"ChallengeButton{i}", challengeCard.transform, string.Empty, Vector2.zero, new Vector2(ChallengeCardWidth - 16f, rowHeight), 10);
@@ -257,7 +257,7 @@ namespace TowerDefense.UI
             challengeCard.SetActive(show);
             if (show)
             {
-                var rows = Mathf.Min(3, challenges.Length);
+                var rows = Mathf.Min(challengeButtons.Count, challenges.Length);
                 ((RectTransform)challengeCard.transform).sizeDelta = new Vector2(ChallengeCardWidth, 24f + rows * 27f);
                 for (var i = 0; i < challengeButtons.Count; i++)
                 {

@@ -36,8 +36,8 @@ namespace TowerDefense.Runtime
         public float PhysicalResistance => definition != null ? Mathf.Clamp(definition.alliedUnitDamageReduction, 0f, 0.9f) : 0f;
         // The cave's chief (a special): tougher, hits harder, and the cavemen near him hit harder.
         public bool IsChief { get; private set; }
-        // Twice as hard and 20% faster (user, 2026-11-28: a fine idea, but far too weak; was 50% harder).
-        private const float ChiefDamageMultiplier = 2f;
+        // Twice as hard -> 35% harder and 20% faster (calculator balance, 2026-12-02).
+        private const float ChiefDamageMultiplier = 1.35f;
         private const float ChiefAttackSpeed = 1.2f;
         private const float ChiefAuraRadius = 4f;
         private const float ChiefScale = 1.3f;

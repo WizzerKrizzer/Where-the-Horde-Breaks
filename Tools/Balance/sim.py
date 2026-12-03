@@ -11,7 +11,7 @@ Pure Python (no numpy). One run of level 2 takes about half a second.
 import bisect
 import math
 import random
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 RUNNER, BRUTE = 0, 1
 LAST = {}   # details of the last run, for reports
@@ -35,6 +35,24 @@ class Model:
     sling_skip_brute: float = 0.0   # chance a slinger passes a brute over for a goblin behind it
     body: float = 0.0            # metres added to the heavy spear's radius (the goblins' own bodies)
     crowd: float = 0.49           # how many goblins stand in one square metre of a thick crowd (heavy spear)
+    mam_crowd: float = 1.0        # how much the crowd slows the mammoth's charge (not fitted yet)
+    # The fighting mammoth's body is solid (2026-12-01, found against the game): the horde jams
+    # behind it and only this many goblins a second squeeze past; 1e9 lets them all through.
+    mam_pass: float = 1e9
+    mam_toss: float = 3.0         # metres a scoop throws a goblin back up the road
+    # Auto Throw throws the spear by itself at the pointer at every cooldown. The game's bot does not
+    # use it (2026-12-01: +1 kill), but a player does: this calculator counts every cooldown.
+    auto_eff: float = 1.0
+    # Share of the held goblins' blows that land on the fighting mammoth (2026-12-01: in the game a
+    # mammoth lives about 14.5 s in a fight; with every blow landing it lived 9 s and fell 3 times a run).
+    mam_hurt: float = 1.0
+    # The queue behind a fighting mammoth is at most this many goblins; the rest spill round its body
+    # (2026-12-01: an endless queue made a healthier mammoth worse, the flood when it fell).
+    mam_queue_max: float = 1e9
+    # The mammoth's blows (trample, scoops, fall, riders), times its damage: fitted to the game.
+    mam_power: float = 1.0
+    mam_press: float = 1.0        # the crowd pressed against the fighting mammoth, times the road's usual density
+    thrower_screen: float = 0.0   # share of Spear Throwers' spears aimed at a brute that hit a goblin before it
 
 
 @dataclass(frozen=True)
@@ -51,7 +69,8 @@ class EnemyType:
 
 
 GOBLIN = EnemyType(8, 14, 4.0, 1.0, 2.0, 1.0)
-GORGE_BRUTE = EnemyType(114, 151, 2.04, 3 / 1.8, 8.0, 1.8, 4.0, 6.0, True)
+# 20% less health and 20% slower (user, 2026-12-02).
+GORGE_BRUTE = EnemyType(114 * 0.8, 151 * 0.8, 2.04 * 0.8, 3 / 1.8, 8.0, 1.8, 4.0, 6.0, True)
 
 
 @dataclass
@@ -75,7 +94,8 @@ class Level:
 LEVEL1 = Level("Level 1", 200, 0, 20.0, 52.0, 6.0)
 # Level 2 (Stone Gorge): 91 m to the wall from the left entrance, 87 from the right; the 2 m gap
 # 47-53 m in; the wall 14 m before the road's end.
-LEVEL2 = Level("Level 2", 1000, 63, 31.0, 91.0, 10.0, (0.0, 4.0), gap_at=47.0, cave_at=47.0)
+# 800 goblins and 43 brutes (user, 2026-12-02; were 1000 and 63); the gap about 1.1 m (model.gap_flow 18, 2026-12-02).
+LEVEL2 = Level("Level 2", 815, 44, 31.0, 91.0, 10.0, (0.0, 4.0), gap_at=47.0, cave_at=47.0)
 
 
 # ---------------------------------------------------------------- what a build gives
@@ -132,6 +152,23 @@ class Stats:
     thorns: float = 0.0
     torch_dps: float = 0.0
     torch_seconds: float = 0.0
+    # mammoth (2026-11-28, from BeastCharge.cs)
+    mammoths: int = 0
+    mam_damage: float = 9.0        # tower damage, times its damage multiplier
+    mam_base: float = 9.0          # tower damage alone
+    mam_block: int = 24            # goblins (mass) a fighting mammoth holds
+    mam_hp: float = 200.0          # health plus armour (lost first; the same pool here)
+    mam_cooldown: float = 7.0      # seconds until the next mammoth after one falls
+    mam_crowd_res: float = 0.0     # share less the crowd slows the charge
+    mam_push_brutes: bool = False  # Brute Tosser: brutes are trampled and thrown, not a wall
+    mam_rage_bonus: float = 0.0    # Rage: faster and harder scoops
+    mam_rage_threshold: float = 0.3
+    riders: int = 0
+    rider_damage: float = 0.0
+    rider_targets: int = 4
+    slam_targets: int = 0          # Rearing Slam: goblins hit as a charge ends
+    slam_radius: float = 0.0
+    slam_mult: float = 0.0
     # active spear
     spear: float = 12.0
     spear_cooldown: float = 0.7
@@ -147,11 +184,145 @@ class Stats:
 
 
 # ---------------------------------------------------------------- one run
+MAM_BLOCK = 24                 # goblins (mass) a fighting mammoth holds (was 8; 2026-12-02)
+MAM_SPEED = 6.3
+MAM_CHARGE = 24.0
+MAM_RADIUS = 2.6
+MAM_FALL = (2.6, 0.6, 60)      # the fallen body covers this much road ahead, behind; goblins at most
+MAM_QUEUE = 0.35               # metres of road a queued goblin takes, divided by the crowd density
+
+
+def _mammoth_step(st, model, mam, t, dt, live, alive, pos, kinds, types, mheld, hit, rng):
+    """One step of the mammoth (BeastCharge.cs, simplified)."""
+    s = mam["state"]
+    if s == "dead":
+        mam["timer"] -= dt
+        if mam["timer"] <= 0:
+            mam["state"] = "wait"
+        return
+    if s == "wait":
+        # It runs once goblins are on the stretch in front (probes 1.5-8.5 m, 3 m around).
+        if any(alive[i] and mam_at_ok(pos[i], mam) for i in live):
+            LAST["mam_charges"] = LAST.get("mam_charges", 0) + 1
+            mam.update(state="charge", pos=MAM_AT[0], speed=MAM_SPEED, hp=st.mam_hp, tired=0.0,
+                       scoop=0.0, rider=0.0, roar=0.0, roared=False)
+        return
+    riders(st, mam, dt, live, alive, pos, hit)
+    if s == "charge":
+        # Trample: each goblin under it takes the tower's damage over one pass at full speed.
+        lo, hi = mam["pos"] - MAM_RADIUS, mam["pos"] + MAM_RADIUS
+        under = [i for i in live if alive[i] and lo <= pos[i] <= hi][:40]
+        per = st.mam_damage * MAM_SPEED / (2 * MAM_RADIUS) * dt
+        hit_mass = 0.0
+        brute = False
+        for i in under:
+            hit_mass += types[kinds[i]].mass
+            brute = brute or (kinds[i] == BRUTE and not st.mam_push_brutes)
+            hit(i, per)
+            if alive[i]:
+                # Thrown aside and back up the road, out of its way.
+                pos[i] = max(0.0, lo - rng.random())
+        # Every body it hits slows it (two shove steps of 0.05 s per step here).
+        mam["speed"] -= 2 * hit_mass * 0.015 * (1 - st.mam_crowd_res) * model.mam_crowd
+        remaining = mam["pos"] - (MAM_AT[0] - MAM_CHARGE)
+        cap = MAM_SPEED * (0.3 + 0.7 * min(1.0, remaining / 4))
+        speed = min(mam["speed"], cap)
+        if brute or speed <= 1.5 or remaining <= 0:
+            mam["state"] = "fight"
+            if st.slam_targets:
+                # Rearing Slam (2026-12-02): it rears up and slams down on the goblins ahead.
+                ahead = sorted((i for i in live if alive[i] and mam["pos"] - st.slam_radius <= pos[i] <= mam["pos"]),
+                               key=lambda i: -pos[i])
+                for i in ahead[:st.slam_targets]:
+                    hit(i, st.mam_damage * st.slam_mult)
+            LAST["mam_metres"] = LAST.get("mam_metres", 0.0) + (MAM_AT[0] - mam["pos"])
+            return
+        mam["pos"] -= speed * dt
+        return
+    # Fight.
+    LAST["mam_fight"] = LAST.get("mam_fight", 0.0) + dt
+    maximum = st.mam_hp
+    left = mam["hp"] - mam["tired"]
+    raging = left <= maximum * max(0.3, st.mam_rage_threshold)
+    if raging and not mam["roared"]:
+        mam["roared"] = True
+        mam["roar"] = 1.8
+    if mam["roar"] > 0:
+        mam["roar"] -= dt
+    else:
+        mam["tired"] += maximum * 0.03 * dt
+        for i in live:
+            if mheld[i] and alive[i]:
+                tp = types[kinds[i]]
+                mam["hp"] -= tp.blow * dt / tp.blow_interval * model.mam_hurt
+        tempo = 1 + (0.2 + st.mam_rage_bonus if raging else 0)
+        mam["scoop"] += dt * tempo
+        if mam["scoop"] >= 2.1:
+            mam["scoop"] -= 2.1
+            LAST["mam_scoops"] = LAST.get("mam_scoops", 0) + 1
+            rage = 1 + st.mam_rage_bonus if raging else 1
+            centre = mam["pos"] - 1.8
+            front = sorted((i for i in live if alive[i] and abs(pos[i] - centre) <= 1.7),
+                           key=lambda i: abs(pos[i] - centre))
+            n = min(30, int(model.crowd * model.mam_press * math.pi * 1.7 ** 2 + rng.random()))
+            for i in front[:n]:
+                if kinds[i] == BRUTE:
+                    hit(i, st.mam_damage * 0.6 * rage)
+                    continue
+                hit(i, st.mam_damage * 0.6 * rage)
+                if alive[i]:
+                    mheld[i] = False
+                    pos[i] = max(0.0, pos[i] - model.mam_toss * rage)      # tossed up the road
+    if mam["hp"] - mam["tired"] <= 0:
+        LAST["mam_falls"] = LAST.get("mam_falls", 0) + 1
+        # It falls on the goblins at its front: twice its damage to each under the body, once
+        # (BeastCharge.KeepHordeOffBody; 2026-12-01, it was missing here).
+        under = [i for i in live if alive[i] and mam["pos"] - MAM_FALL[0] <= pos[i] <= mam["pos"] + MAM_FALL[1]]
+        LAST["mam_crushed"] = LAST.get("mam_crushed", 0) + len(under[:MAM_FALL[2]])
+        for i in under[:MAM_FALL[2]]:
+            hit(i, st.mam_damage * 2)
+        mam["state"] = "dead"
+        mam["timer"] = st.mam_cooldown
+        for i in live:
+            mheld[i] = False
+
+
+MAM_AT = [0.0]
+
+
+def mam_at_ok(p, mam):
+    return MAM_AT[0] - 11.5 <= p <= MAM_AT[0]
+
+
+def riders(st, mam, dt, live, alive, pos, hit):
+    if not st.riders or not st.rider_damage:
+        return
+    mam["rider"] -= dt
+    if mam["rider"] > 0:
+        return
+    mam["rider"] += 0.7
+    centre = mam["pos"] - 2.5
+    near = sorted((i for i in live if alive[i] and abs(pos[i] - centre) <= 3), key=lambda i: abs(pos[i] - centre))
+    # Each stone lands among them and hits up to 4 goblins within 1.6 m (2026-12-01).
+    for r in range(st.riders):
+        if not near:
+            break
+        spot = centre + (r - (st.riders - 1) / 2) * 1.5
+        group = sorted((i for i in near if abs(pos[i] - spot) <= 1.6 and alive[i]), key=lambda i: abs(pos[i] - spot))
+        for i in group[:st.rider_targets]:
+            hit(i, st.rider_damage * st.mam_damage / st.mam_base)   # times the damage multiplier
+
+
 def run(level, st, model, seed, max_seconds=200.0, dt=0.1):
     """Returns (won, kill_mass, kills, seconds)."""
     rng = random.Random(seed)
+    if model.mam_power != 1.0:
+        st = replace(st, mam_damage=st.mam_damage * model.mam_power, mam_base=st.mam_base * model.mam_power)
     LAST.clear()
     LAST["brute_kills"] = 0
+    # Damage really done by each source (2026-12-01), to compare with the game's own split.
+    dealt = LAST["dealt"] = {}
+    cur = ["other"]
     total = level.runners + level.brutes
     rate = total / level.seconds
     # The wave: brutes scattered evenly through the stream (like BuildStoneGorgeWaveEntries).
@@ -206,13 +377,13 @@ def run(level, st, model, seed, max_seconds=200.0, dt=0.1):
         if kind == "sling":
             rate_k = 1 / st.sling_interval * model.tower_eff * (model.l2_tower_eff if level.name == "Level 2" else 1)
         else:
-            rate_k = 3 / st.thrower_interval * model.thrower_eff
+            rate_k = 1 / st.thrower_interval * model.thrower_eff
         sources.append([0.0, rate_k, kind, lo, hi, None])
         spot += 1
     if level.allow_spear and st.spear > 0 and st.auto_rate:
         sources.append([0.0, st.auto_rate, "spear", 0.0, 1e9, None])
     if level.allow_spear and st.spear > 0:
-        sources.append([0.0, st.spear_count / st.spear_cooldown * (1.0 if st.auto else model.spear_eff * (model.l2_spear_eff if level.name == "Level 2" else 1)), "spear", 0.0, 1e9, None])
+        sources.append([0.0, st.spear_count / st.spear_cooldown * (model.auto_eff if st.auto else model.spear_eff * (model.l2_spear_eff if level.name == "Level 2" else 1)), "spear", 0.0, 1e9, None])
 
     # Caves: cavemen hold goblins at cave_at.
     cave_at = level.cave_at if level.cave_at is not None else level.wall_at - 10
@@ -226,6 +397,15 @@ def run(level, st, model, seed, max_seconds=200.0, dt=0.1):
     for c in range(st.caves):
         cavemen.append(new_caveman(c, st.chief))
     cave_clock = 0.0
+
+    # The mammoth (2026-11-28): waits at mam_at, charges up the road into the goblins (trampling
+    # them, slowed by every body it hits), then fights where it stops: holds goblins that come to it,
+    # scoops the ones in front, tires and falls; the next one comes mam_cooldown later.
+    mam_at = cave_at
+    MAM_AT[0] = mam_at
+    mam = dict(state="wait" if st.mammoths else "none", pos=mam_at, speed=0.0, hp=0.0, tired=0.0,
+               timer=0.0, scoop=0.0, rider=0.0, roar=0.0, roared=False)
+    mheld = [False] * total
 
     spawned = 0
     kills = 0
@@ -246,6 +426,7 @@ def run(level, st, model, seed, max_seconds=200.0, dt=0.1):
             return
         if st.stun_vuln and stun[i] > t:
             dmg *= 1 + st.stun_vuln            # a stunned goblin takes more (2026-11-28)
+        dealt[cur[0]] = dealt.get(cur[0], 0.0) + min(dmg, hp[i])
         hp[i] -= dmg
         if hp[i] <= 0:
             kill(i)
@@ -260,18 +441,30 @@ def run(level, st, model, seed, max_seconds=200.0, dt=0.1):
             return True, mass, kills, t
 
         # Burns and poison.
+        cur[0] = "burn"
         for i in live:
             if burn_until[i] > t:
                 hit(i, burn_dps[i] * dt)
 
         # Movement, front first: the wall, the gap and the caves hold the crowd.
-        live.sort(key=lambda i: -pos[i])
+        live.sort(key=pos.__getitem__, reverse=True)   # front first; stable like the old key
         gap_budget = min(gap_budget + model.gap_flow * dt, model.gap_flow * dt + 1)
         hold_room = sum(c[2] for c in cavemen if c[0] > 0)
         holding = 0
+        mfight = mam["state"] == "fight"
+        mholding = 0
+        body_front = mam["pos"] - 1.4
+        jam_at = body_front - 0.3 if mfight else 1e9
+        mqueued = 0
+        mam["pass"] = min(mam.get("pass", 0.0) + model.mam_pass * dt, model.mam_pass * dt + 1) if mfight else 0.0
         for i in live:
             if not alive[i]:
                 continue
+            if mheld[i]:
+                if mfight and mholding < st.mam_block:
+                    mholding += 1
+                    continue
+                mheld[i] = False
             if held[i]:
                 if holding < hold_room:
                     holding += 1
@@ -281,6 +474,22 @@ def run(level, st, model, seed, max_seconds=200.0, dt=0.1):
                 continue
             p = pos[i]
             np_ = p + types[kinds[i]].speed * dt
+            # The fighting body: goblins stop at its front (1.4 m before its middle, where the
+            # tusks and the riders' stones reach them), the first ones fight it and the rest queue
+            # up the road behind them (2026-12-01: they used to stand in its middle, out of reach).
+            if mfight and np_ > jam_at and p < mam["pos"]:
+                if mholding < st.mam_block:
+                    mheld[i] = True           # fights it at its front
+                    mholding += 1
+                    np_ = body_front
+                elif mam["pass"] >= 1 or mqueued >= model.mam_queue_max:
+                    if mam["pass"] >= 1:
+                        mam["pass"] -= 1      # the head of the queue squeezes past the body
+                    np_ = max(np_, mam["pos"] + 1.5)
+                else:
+                    np_ = jam_at              # jammed in the queue
+                    mqueued += 1
+                    jam_at -= MAM_QUEUE / (model.crowd * model.mam_press)
             if st.caves and p < cave_at <= np_:
                 if holding < hold_room:
                     held[i] = True
@@ -306,6 +515,7 @@ def run(level, st, model, seed, max_seconds=200.0, dt=0.1):
                 broken_at = t
 
         # Caves: held goblins hit the cavemen in front; the cavemen hit back.
+        cur[0] = "cave"
         if st.caves:
             standing = [c for c in cavemen if c[0] > 0]
             hold = [i for i in live if alive[i] and held[i]]
@@ -346,6 +556,10 @@ def run(level, st, model, seed, max_seconds=200.0, dt=0.1):
                 else:
                     cave_timer[cave] = 0.0
 
+        cur[0] = "mammoth"
+        if st.mammoths:
+            _mammoth_step(st, model, mam, t, dt, live, alive, pos, kinds, types, mheld, hit, rng)
+
         # Shots. live is sorted front first.
         front = [i for i in live if alive[i]]
         positions = [-pos[i] for i in front]   # ascending, for bisect
@@ -353,6 +567,7 @@ def run(level, st, model, seed, max_seconds=200.0, dt=0.1):
         for src in sources:
             src[0] = min(src[0] + src[1] * dt, 1.0 + src[1] * dt)
             kind = src[2]
+            cur[0] = kind
             while src[0] >= 1:
                 lo, hi = src[3], src[4]
                 # The goblin furthest along within reach that no other source is on.
@@ -378,6 +593,14 @@ def run(level, st, model, seed, max_seconds=200.0, dt=0.1):
                     k += 1
                 if best_heavy is not None:
                     tgt = best_heavy
+                    # The spear flies on a line through the crowd and hits the first goblin on it:
+                    # mostly one in front of the brute it was aimed at (2026-12-01, against the game).
+                    if rng.random() < model.thrower_screen:
+                        j = front.index(tgt) - 1
+                        while j >= 0 and (not alive[front[j]] or front[j] in taken):
+                            j -= 1
+                        if j >= 0 and pos[front[j]] <= hi:
+                            tgt = front[j]
                 if tgt is None:
                     break
                 src[0] -= 1

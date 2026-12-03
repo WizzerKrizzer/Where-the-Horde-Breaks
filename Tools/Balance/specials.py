@@ -12,7 +12,7 @@ from itertools import combinations
 from multiprocessing import Pool
 from campaign import play, LEVEL1, LEVEL2, GENERAL, OWN, SHORT
 
-TOWER_UNLOCK = {"cave": "cave_unlock", "spear": "spear_unlock"}
+TOWER_UNLOCK = {"cave": "cave_unlock", "spear": "spear_unlock", "mammoth": "mammoth_unlock"}
 SIGILS = 6
 SEEDS = (10, 11)
 
@@ -25,11 +25,13 @@ def specials_for(tower):
 
 
 def cost(nodes):
-    from tree import KNOBS
-    prices = {**GENERAL, **OWN["cave"], **OWN["spear"], "spear_volley": KNOBS["volley_price"]}
+    from tree import KNOBS, NODES
+    prices = {**GENERAL, **OWN["cave"], **OWN["spear"], **OWN["mammoth"], "spear_volley": KNOBS["volley_price"]}
     crew = nodes.count("slingers_crew")
     p = KNOBS["crew_price"]
-    return sum(prices[n] for n in nodes if n != "slingers_crew") + sum(p + i for i in range(crew))
+    crew_costs = NODES["slingers_crew"].costs
+    crew_total = sum(crew_costs[:crew]) if p == crew_costs[0] else sum(p + 2 * i for i in range(crew))
+    return sum(prices[n] for n in nodes if n != "slingers_crew") + crew_total
 
 
 def case(args):

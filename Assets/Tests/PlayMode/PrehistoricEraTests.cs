@@ -85,7 +85,10 @@ namespace TowerDefense.Tests
             // +2 (2026-11-24): Wider Shake and More Spears, the heavy spear's and volley's own upgrades.
             // +5 (2026-11-27): More Caves, Stand Firm, Quick Tribe, Harder Shake and Rolling Quake.
             // +1 (2026-11-28): Ready Hands, the volley's chance.
-            Assert.That(nodes.Length, Is.EqualTo(75));
+            // +2 (2026-12-01): Steady Hands and Cracked Flint, second chance windows of Volley and Shrapnel.
+            // -1 (2026-12-01): More Riders removed, the mammoth keeps 2 riders.
+            // +2 (2026-12-02): Brute Tosser out, Rearing Slam and its two upgrades in.
+            Assert.That(nodes.Length, Is.EqualTo(78));
             // The heavy spear and the volley are specials, for Challenge Sigils (user, 2026-11-18).
             foreach (var id in new[] { "spear_heavy", "spear_volley" })
             {
@@ -115,7 +118,7 @@ namespace TowerDefense.Tests
             Assert.That(byId["slingers_crew"].costs[0].currency, Is.EqualTo(CurrencyType.ChallengeToken));
             Assert.That(byId["slingers_crew"].costs[0].amount, Is.EqualTo(1));
             Assert.That(byId["slingers_crew"].costGrowthMultiplier, Is.EqualTo(1f));
-            Assert.That(byId["slingers_crew"].rankCosts, Is.EqualTo(new[] { 3, 4, 5 }));
+            Assert.That(byId["slingers_crew"].rankCosts, Is.EqualTo(new[] { 3, 5, 7 }));
             Assert.That(byId["slingers_towers"].costGrowthMultiplier, Is.GreaterThan(1.5f));
 
             // With nothing bought no tower is unlocked.
@@ -126,11 +129,12 @@ namespace TowerDefense.Tests
             Assert.That(progression.GetEffectTotal(UpgradeEffectType.UnlockTower, "slingers"), Is.Zero);
             Assert.That(progression.GetEffectTotal(UpgradeEffectType.UnlockTower, "mammoth"), Is.Zero);
 
-            // The mammoth can learn to push the Orc Brutes (Handoff, 2026-11-10), after it is owned.
-            var tosser = byId["mammoth_push_brutes"];
-            Assert.That(tosser.prerequisiteNodeIds, Is.EqualTo(new[] { "mammoth_unlock" }));
-            Assert.That(System.Array.Exists(tosser.effects, e => e.type == UpgradeEffectType.TowerPushesHeavy && e.targetId == "mammoth"), Is.True);
-            Assert.That(progression.GetEffectTotal(UpgradeEffectType.TowerPushesHeavy, "mammoth"), Is.Zero);
+            // Every mammoth throws the Orc Brutes (user, 2026-12-02): Brute Tosser is gone, Rearing
+            // Slam took its place.
+            Assert.That(byId.ContainsKey("mammoth_push_brutes"), Is.False);
+            var slam = byId["mammoth_slam"];
+            Assert.That(slam.prerequisiteNodeIds, Is.EqualTo(new[] { "mammoth_unlock" }));
+            Assert.That(System.Array.Exists(slam.effects, e => e.type == UpgradeEffectType.TowerBeastSlamTargetsFlat && e.targetId == "mammoth"), Is.True);
 
             // Three Kill Essence stats each: damage, speed and range or roll.
             foreach (var id in new[] { "slingers_damage", "slingers_speed", "slingers_range", "rock_damage", "rock_cooldown",
@@ -145,7 +149,7 @@ namespace TowerDefense.Tests
             var specials = new[]
             {
                 "slingers_stun", "slingers_ricochet", "slingers_shrapnel", "spear_precise",
-                "spear_poison", "spear_pierce", "spear_big_game", "mammoth_rage", "mammoth_riders", "mammoth_armor",
+                "spear_poison", "spear_pierce", "spear_big_game", "mammoth_rage", "mammoth_riders", "mammoth_armor", "mammoth_slam",
                 "cave_shields", "cave_chief", "cave_torches"
             };
             var sigils = 0;
@@ -163,10 +167,11 @@ namespace TowerDefense.Tests
                     }
                 }
 
-                Assert.That(upgrades, Is.EqualTo(2), id);
+                // Slingers on its Back keeps only Riders' Stones: no More Riders, 2 at most (user, 2026-12-01).
+                Assert.That(upgrades, Is.EqualTo(id == "mammoth_riders" ? 1 : 2), id);
             }
 
-            Assert.That(sigils, Is.EqualTo(37)); // Pierce and Poison 3 each (2026-11-28; were 2)
+            Assert.That(sigils, Is.EqualTo(32)); // Mammoth: Rage 2, Riders 2, Armour 1, Slam 2; Big Game 1, Pierce 4, Shields 1 (2026-12-03)
         }
 
         [Test]
@@ -889,6 +894,8 @@ namespace TowerDefense.Tests
             mammoth.riderCount = 2;
             mammoth.riderDamage = 3f;
             mammoth.rageBonus = 0.3f;
+            mammoth.slamTargets = 20;
+            mammoth.slamRadius = 4f;
             // Raging from the first blow, so the test need not wait for it to be worn down.
             mammoth.rageThreshold = 1f;
             world.Towers.SetAvailableTowers(new[] { mammoth });
@@ -906,7 +913,8 @@ namespace TowerDefense.Tests
                 yield return null;
             }
 
-            Debug.Log($"Mammoth: {charge.RiderVolleys} rider volleys, raged {raged}.");
+            Debug.Log($"Mammoth: {charge.RiderVolleys} rider volleys, raged {raged}, {charge.Slams} slams.");
+            Assert.That(charge.Slams, Is.GreaterThanOrEqualTo(1), "The mammoth never slammed as its charge ended.");
             Assert.That(charge.RiderVolleys, Is.GreaterThanOrEqualTo(3), "The slingers on its back never threw.");
             Assert.That(raged, Is.True, "The mammoth never raged.");
         }

@@ -200,7 +200,11 @@ namespace TowerDefense.Data
         ActiveWeaponCritPierceFlat,
         // Stunning Stones (2026-11-28): the goblins stunned around the one hit take this share (%)
         // of the stone (a stunned goblin taking more was lost to the towers' damage reservation).
-        TowerStunShockPercent
+        TowerStunShockPercent,
+        // Rearing Slam (user, 2026-12-02): as the mammoth's charge ends it slams down on this many
+        // goblins within this many metres ahead.
+        TowerBeastSlamTargetsFlat,
+        TowerBeastSlamRadiusFlat
     }
 
     /// <summary>The six eras of the campaign. TowerDefinition.eraIndex stores the value.</summary>

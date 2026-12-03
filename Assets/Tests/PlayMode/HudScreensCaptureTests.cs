@@ -136,6 +136,43 @@ namespace TowerDefense.Tests
             shot.Dispose();
         }
 
+        // The DEV panel adds the amount typed in, and a negative amount takes away down to zero
+        // (user, 2026-12-01).
+        [UnityTest, Timeout(300000)]
+        public IEnumerator DevPanel_AddsTheTypedAmount()
+        {
+            PrehistoricTowerTests.RequireComputeShaders();
+            foreach (var file in Directory.GetFiles(Application.persistentDataPath, "*.json"))
+            {
+                existedBefore.Add(file);
+                savedFiles[file] = File.ReadAllBytes(file);
+            }
+
+            yield return SceneManager.LoadSceneAsync("Main", LoadSceneMode.Single);
+            yield return null;
+            var session = Object.FindFirstObjectByType<GameSession>();
+            var hud = Object.FindFirstObjectByType<RuntimeHud>();
+            session.StartNewPlaythrough();
+            Invoke(hud, "ToggleDevPanel");
+            yield return null;
+
+            var field = GameObject.Find("DevAmountField").GetComponent<UnityEngine.UI.InputField>();
+            var addSigils = GameObject.Find("AddChallengeToken").GetComponent<UnityEngine.UI.Button>();
+            var before = session.Profile.GetCurrency(CurrencyType.ChallengeToken);
+            field.text = "37";
+            addSigils.onClick.Invoke();
+            Assert.That(session.Profile.GetCurrency(CurrencyType.ChallengeToken), Is.EqualTo(before + 37));
+
+            field.text = "-100000";
+            addSigils.onClick.Invoke();
+            Assert.That(session.Profile.GetCurrency(CurrencyType.ChallengeToken), Is.EqualTo(0));
+
+            field.text = "5";
+            var shotFolder = Path.Combine(Application.dataPath, "..", "Logs", "Captures", "Hud", "dev_amount");
+            Directory.CreateDirectory(shotFolder);
+            yield return new HudShot(hud, shotFolder).Take("dev_panel");
+        }
+
         private static void Invoke(RuntimeHud hud, string method)
         {
             typeof(RuntimeHud).GetMethod(method, Private).Invoke(hud, null);

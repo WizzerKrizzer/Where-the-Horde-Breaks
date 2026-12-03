@@ -31,7 +31,17 @@ namespace TowerDefense.UI
             ["wall"] = "shield",
             ["wall|up"] = "health",
             ["slingers|crew"] = "slingers",
-            ["auto"] = "javelin"
+            ["auto"] = "javelin",
+            ["slam"] = "quake",
+            ["slam|up"] = "quake|time",
+            ["slam|wide"] = "quake|plus",
+            ["capacity|up"] = "capacity",
+            ["cave|plus"] = "cave",
+            ["cave|time"] = "cave",
+            ["heavyspear|plus"] = "heavyspear",
+            ["heavyspear|up"] = "heavyspear",
+            ["volley|plus"] = "javelin|plus",
+            ["volley|up"] = "javelin|plus"
         };
 
         public static bool TryGet(string key, out Texture2D texture)

@@ -6,12 +6,21 @@
  "range_gain": 2.0,
  "wall_attackers": 3,
  "spear_reach": 4.0,
- "gap_flow": 43.0,
+ "gap_flow": 18.0,
  "thrower_eff": 0.9659999999999999,
  "l2_tower_eff": 1.028,
  "l2_spear_eff": 0.9460000000000001,
  "l2_reach": 0.856,
  "sling_skip_brute": 0.03999999999999995,
  "body": 0.0,
- "crowd": 1.7219999999999998
+ "crowd": 1.7219999999999998,
+ "mam_pass": 8.0,
+ "mam_crowd": 0.13,
+ "mam_toss": 8.0,
+ "auto_eff": 1.0,
+ "thrower_screen": 0.5,
+ "mam_hurt": 0.55,
+ "mam_press": 1.6,
+ "mam_queue_max": 60.0,
+ "mam_power": 3.6
 }

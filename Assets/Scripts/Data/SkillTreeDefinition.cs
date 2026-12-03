@@ -21,6 +21,8 @@ namespace TowerDefense.Data
         [Min(1)] public int maxRanks = 1;
         [Min(1f)] public float costGrowthMultiplier = 1.2f;
         public string[] prerequisiteNodeIds;
+        [Tooltip("The prerequisites must have all their ranks, not just one (a second window of the same upgrade).")]
+        public bool needsPrerequisitesMaxed;
         public CurrencyAmount[] costs;
         [Tooltip("Optional set price of the first cost for each rank (0 keeps the growth formula's price).")]
         public int[] rankCosts;

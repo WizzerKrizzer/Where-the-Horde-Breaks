@@ -36,6 +36,43 @@ namespace TowerDefense.Tests
             Assert.True(progression.CanPurchase("tower_limit"));
         }
 
+        // A second window (user, 2026-12-01): it opens only when the first has all its ranks, and while
+        // it is bought the first keeps every rank.
+        [Test]
+        public void SecondWindow_NeedsTheFirstMaxed()
+        {
+            var tree = ScriptableObject.CreateInstance<SkillTreeDefinition>();
+            tree.nodes = new[]
+            {
+                new SkillNodeDefinition
+                {
+                    id = "first",
+                    maxRanks = 3,
+                    costGrowthMultiplier = 1f,
+                    costs = new[] { new CurrencyAmount(CurrencyType.KillEssence, 1) }
+                },
+                new SkillNodeDefinition
+                {
+                    id = "second",
+                    maxRanks = 2,
+                    prerequisiteNodeIds = new[] { "first" },
+                    needsPrerequisitesMaxed = true,
+                    costs = new[] { new CurrencyAmount(CurrencyType.KillEssence, 1) }
+                }
+            };
+
+            var profile = new PlayerProfile();
+            profile.AddCurrency(CurrencyType.KillEssence, 100);
+            var progression = new ProgressionService(tree, profile);
+
+            Assert.True(progression.TryPurchase("first"));
+            Assert.True(progression.TryPurchase("first"));
+            Assert.False(progression.CanPurchase("second"), "Opened before the first was full.");
+            Assert.True(progression.TryPurchase("first"));
+            Assert.True(progression.TryPurchase("second"));
+            Assert.False(progression.CanRefundLatestRank("first"), "The first lost a rank under the second.");
+        }
+
         // Heavier Stones went from 10 ranks to 8 (user, 2026-11-23): a save with more is sold back.
         [Test]
         public void RanksAboveANodesMaximum_AreRefunded()

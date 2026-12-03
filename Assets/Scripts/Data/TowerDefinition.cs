@@ -57,6 +57,10 @@ namespace TowerDefense.Data
         // Share (0-0.9) of the slowdown a crowd causes that the charge ignores.
         public float beastCrowdResistance;
         public int riderCount;
+        // Rearing Slam: goblins hit and metres ahead as a charge ends (0 = none).
+        public int slamTargets;
+        public float slamRadius;
+        public float slamDamageMultiplier = 1f;
         public float riderDamage;
         // Rage: stomps this much faster and harder (0.3 = 30%) below this share of its health.
         public float rageBonus;

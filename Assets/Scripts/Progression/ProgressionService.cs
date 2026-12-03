@@ -96,7 +96,7 @@ namespace TowerDefense.Progression
                 return false;
             }
 
-            if (node.prerequisiteNodeIds != null && node.prerequisiteNodeIds.Any(id => !IsPurchased(id)))
+            if (!PrerequisitesMet(node))
             {
                 return false;
             }
@@ -126,6 +126,28 @@ namespace TowerDefense.Progression
             return true;
         }
 
+        // A prerequisite is met when it is bought, or, for a node that needs them maxed, when it has
+        // all its ranks (user, 2026-12-01: the second chance window opens after the first is full).
+        public bool PrerequisitesMet(SkillNodeDefinition node)
+        {
+            if (node?.prerequisiteNodeIds == null)
+            {
+                return true;
+            }
+
+            foreach (var id in node.prerequisiteNodeIds)
+            {
+                var prerequisite = FindNode(id);
+                if (!IsPurchased(id) ||
+                    (node.needsPrerequisitesMaxed && prerequisite != null && GetPurchasedRank(id) < GetMaxRank(prerequisite)))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
         public bool CanRefundLatestRank(string nodeId)
         {
             if (ReadOnly)
@@ -136,6 +158,14 @@ namespace TowerDefense.Progression
             var node = FindNode(nodeId);
             var currentRank = GetPurchasedRank(nodeId);
             if (node == null || node.startsUnlocked || currentRank <= 0)
+            {
+                return false;
+            }
+
+            // A bought node that needs this one maxed keeps every rank of it.
+            if (tree.nodes != null && tree.nodes.Any(other =>
+                    other != null && other.needsPrerequisitesMaxed && other.prerequisiteNodeIds != null &&
+                    other.prerequisiteNodeIds.Contains(nodeId) && IsPurchased(other.id)))
             {
                 return false;
             }
