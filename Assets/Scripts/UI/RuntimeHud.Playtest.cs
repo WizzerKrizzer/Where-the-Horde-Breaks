@@ -78,9 +78,18 @@ namespace TowerDefense.UI
             playtestPanel.SetActive(visible);
             if (visible)
             {
-                playtestPanel.transform.SetAsLastSibling();
+                if (codexPanelVisible)
+                {
+                    codexPanelVisible = false;
+                    if (codexPanel != null)
+                    {
+                        codexPanel.SetActive(false);
+                    }
+                }
                 RebuildPlaytestPanel();
             }
+
+            UpdateModalBackdrop();
 
             if (playtestToggleButton != null)
             {

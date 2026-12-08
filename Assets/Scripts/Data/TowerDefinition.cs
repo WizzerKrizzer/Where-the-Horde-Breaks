@@ -47,13 +47,18 @@ namespace TowerDefense.Data
         public float pierceDamageKeep = 1f;
         // Damage times this against heavy enemies (Orc Brutes, the boss).
         public float heavyDamageMultiplier = 1f;
+        // Heavier Spears: shatters enemy armour for this many seconds on hit.
+        public float armorBreakSeconds;
         public float poisonDamagePerSecond;
         public float poisonSeconds;
         // Goblins around the one hit the poison cloud reaches (2026-11-28).
         public int poisonCloudTargets;
         // Mammoth specials. Armour and bought health add to beastHealth; the armour is lost first.
         public float beastArmor;
+        // Bonus damage share (e.g. 0.28 = +28%) that lasts only while the mammoth still has armour.
+        public float beastArmorDamageBonus;
         public float beastExtraHealth;
+        public float beastBaseDamage;
         // Share (0-0.9) of the slowdown a crowd causes that the charge ignores.
         public float beastCrowdResistance;
         public int riderCount;

@@ -149,7 +149,7 @@ namespace TowerDefense.Runtime
                 stand.transform.SetParent(ghost.transform, false);
                 var actor = stand.AddComponent<TowerActor>();
                 built = (definition.throwsSpears
-                    ? (TowerCrewVisual)SpearRockVisual.TryCreate(actor, Vector3.forward)
+                    ? (TowerCrewVisual)SpearRockVisual.TryCreate(actor, Vector3.forward, definition.crewSize > 0 ? definition.crewSize : 1)
                     : SlingerTowerVisual.TryCreate(actor, Vector3.forward, definition.crewSize > 0 ? definition.crewSize : 8))?.gameObject;
                 Destroy(stand);
             }

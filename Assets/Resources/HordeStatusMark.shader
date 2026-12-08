@@ -72,6 +72,9 @@ Shader "TowerDefense/HordeStatusMark"
                 float airSpeed;
                 float landingTimer;
                 float edgeWalk;
+                float stunImmunityTimer;
+                float currentArmor;
+                float armorBreakTimer;
             };
 
             // Must stay at or below HordeEnemyManager.StunSpeedMultiplier plus a margin; ordinary

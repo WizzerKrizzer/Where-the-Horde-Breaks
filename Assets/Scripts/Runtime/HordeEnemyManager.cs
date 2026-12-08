@@ -69,6 +69,8 @@ namespace TowerDefense.Runtime
         // Area damage whose real amount comes back from the GPU later (event 11), by report id, and
         // the next id (above any a tower uses for its own reports).
         [NonSerialized] private readonly Dictionary<int, Action<float>> damageReports = new();
+        [NonSerialized] private readonly Dictionary<uint, Action<float>> projectileDamageReports = new();
+        [NonSerialized] private readonly Queue<uint> projectileDamageOrder = new();
         [NonSerialized] private int nextDamageReportId = 1 << 24;
         // Living Shamans (agent indices) and the time to each one's next heal.
         [NonSerialized] private readonly List<int> healers = new();
@@ -465,6 +467,11 @@ namespace TowerDefense.Runtime
             spawnWindowRemaining = 0;
             nextSpawnWindowTime = 0f;
             spawnBatchPositions.Clear();
+            damageReports.Clear();
+            projectileDamageReports.Clear();
+            projectileDamageOrder.Clear();
+            areaReports.Clear();
+            blockedReports.Clear();
             health = null;
             reservedDamage = null;
             burnDamagePerSecond = null;
@@ -553,15 +560,10 @@ namespace TowerDefense.Runtime
             var spawnTicks = 0L;
             var simulationTicks = 0L;
             var fixedGpuStep = activeFixedSimulationStep;
-            const int maximumStepsPerFrame = 4;
-            // Retain any excess fixed-tick debt. Dropping it used to advance
-            // spawning on a different clock than collision resolution, so slow
-            // frames changed both density and contact quality.
-            // While frames are recorded at a fixed rate (Time.captureFramerate) the horde follows the
-            // game clock, so a clip plays at real speed however slowly the frames are written.
-            gpuSimulationAccumulator += Time.captureFramerate > 0
-                ? Mathf.Max(0f, Time.deltaTime)
-                : Mathf.Max(0f, Time.unscaledDeltaTime) * Mathf.Max(0f, Time.timeScale);
+            var maximumStepsPerFrame = Mathf.Max(4, Mathf.CeilToInt(4f * Mathf.Max(1f, Time.timeScale)));
+            // Retain any excess fixed-tick debt up to one frame budget so speed changes
+            // stay proportional and reducing speed does not replay a huge backlog.
+            gpuSimulationAccumulator += Mathf.Max(0f, Time.deltaTime);
             var pendingFixedSteps = Mathf.FloorToInt(
                 (gpuSimulationAccumulator + 0.000001f) / fixedGpuStep);
             if (pendingFixedSteps <= 0)
@@ -587,7 +589,7 @@ namespace TowerDefense.Runtime
                 simulationTicks += Stopwatch.GetTimestamp() - sectionStart;
                 gpuSimulationAccumulator -= simulationStep;
             }
-            gpuSimulationAccumulator = Mathf.Max(0f, gpuSimulationAccumulator);
+            gpuSimulationAccumulator = Mathf.Clamp(gpuSimulationAccumulator, 0f, fixedGpuStep * maximumStepsPerFrame);
 
             lastSpawnMs = TicksToMilliseconds(spawnTicks);
             lastSimMs = Mathf.Max(0f, TicksToMilliseconds(simulationTicks) - lastBucketMs);
@@ -707,7 +709,9 @@ namespace TowerDefense.Runtime
                 var personalSpeedFactor = hasAuthoredSpeedRange
                     ? 1f
                     : GetPersonalSpeedFactor(totalSpawned);
-                var individualSpeed = spawnSpeed * personalSpeedFactor;
+                var isHeavyRole = definition != null && definition.role == EnemyRole.Heavy;
+                var speedSpread = hasAuthoredSpeedRange ? 1f : (isHeavyRole ? UnityEngine.Random.Range(0.88f, 1.12f) : UnityEngine.Random.Range(0.94f, 1.06f));
+                var individualSpeed = spawnSpeed * personalSpeedFactor * speedSpread;
                 var spawnLane = -1;
                 Vector3 position;
                 if (wave.stationaryArena && wave.centerSeekingArena && wave.enforceSpawnClearance)
@@ -783,7 +787,7 @@ namespace TowerDefense.Runtime
                 // Keep members of one enemy family visually related. Broad scale
                 // variation made ordinary runners read as separate enemy classes.
                 visualScales[totalSpawned] = (definition != null ? definition.visualScale : 0.45f) *
-                    UnityEngine.Random.Range(0.96f, 1.04f);
+                    (isHeavyRole ? UnityEngine.Random.Range(0.91f, 1.09f) : UnityEngine.Random.Range(0.94f, 1.06f));
                 visualPulsePhases[totalSpawned] = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
                 visualPulseSpeeds[totalSpawned] = UnityEngine.Random.Range(1.7f, 3.8f);
                 slowMultipliers[totalSpawned] = 1f;
@@ -1284,9 +1288,9 @@ namespace TowerDefense.Runtime
             return true;
         }
 
-        public float DamageTarget(int targetIndex, float damage, Vector3? from = null)
+        public float DamageTarget(int targetIndex, float damage, Vector3? from = null, bool ignoreArmor = false)
         {
-            return ApplyDamage(targetIndex, damage, from);
+            return ApplyDamage(targetIndex, damage, from, ignoreArmor);
         }
 
         public bool QueueProjectile(
@@ -1305,8 +1309,24 @@ namespace TowerDefense.Runtime
             bool resetHitCount = true,
             float hitDamageKeep = 1f,
             float heavyDamageMultiplier = 1f,
-            bool poison = false)
+            bool poison = false,
+            float armorBreakSeconds = 0f,
+            Action<float> onDealt = null)
         {
+            if (onDealt != null && projectileId != 0u)
+            {
+                var isNew = !projectileDamageReports.ContainsKey(projectileId);
+                projectileDamageReports[projectileId] = onDealt;
+                if (isNew)
+                {
+                    projectileDamageOrder.Enqueue(projectileId);
+                    while (projectileDamageOrder.Count > 1024)
+                    {
+                        projectileDamageReports.Remove(projectileDamageOrder.Dequeue());
+                    }
+                }
+            }
+
             return gpuSimulation != null && gpuSimulation.QueueProjectile(
                 start,
                 end,
@@ -1323,7 +1343,8 @@ namespace TowerDefense.Runtime
                 resetHitCount,
                 hitDamageKeep,
                 heavyDamageMultiplier,
-                poison);
+                poison,
+                armorBreakSeconds);
         }
 
         public uint CreateProjectileId()
@@ -1337,7 +1358,7 @@ namespace TowerDefense.Runtime
         /// really done, only when some was (user, 2026-11-18: a spear in empty ground counted its
         /// full damage). Without it, it returns the most it could have done, as before.
         /// </summary>
-        public float DamageInRadius(Vector3 center, float radius, float damage, int maxTargets, out int hitCount, int skipIndex = -1, Action<float> onDealt = null)
+        public float DamageInRadius(Vector3 center, float radius, float damage, int maxTargets, out int hitCount, int skipIndex = -1, Action<float> onDealt = null, bool ignoreArmor = false)
         {
             hitCount = 0;
             if (damage <= 0f || radius <= 0f || activeCount <= 0)
@@ -1355,7 +1376,7 @@ namespace TowerDefense.Runtime
                 }
             }
 
-            if (gpuSimulation != null && gpuSimulation.QueueAreaEffect(center, radius, damage, 0f, maxTargets, 0f, 0f, 0, skipAgent: skipIndex, reportId: reportId))
+            if (gpuSimulation != null && gpuSimulation.QueueAreaEffect(center, radius, damage, 0f, maxTargets, 0f, 0f, 0, skipAgent: skipIndex, reportId: reportId, ignoreArmor: ignoreArmor))
             {
                 if (reportId != 0)
                 {
@@ -1458,9 +1479,12 @@ namespace TowerDefense.Runtime
 
         // A stun is a near-total slow for its duration (the GPU clamps slows at 5% speed).
         private const float StunSpeedMultiplier = 0.05f;
+        private const float HeavyTargetMass = 2.5f;
+        private const float SlamHeavySlowMultiplier = 0.40f;
+        private const float SlamHeavySlowDurationFactor = 1.5f;
 
-        /// <summary>Stuns every goblin within radius of center for seconds (the rock's quake).</summary>
-        public void StunInRadius(Vector3 center, float radius, float seconds)
+        /// <summary>Stuns every goblin within radius of center for seconds (the rock's quake, mammoth slam).</summary>
+        public void StunInRadius(Vector3 center, float radius, float seconds, bool heavySlowInsteadOfStun = false)
         {
             if (radius <= 0f || seconds <= 0f || activeCount <= 0)
             {
@@ -1468,7 +1492,8 @@ namespace TowerDefense.Runtime
             }
 
             if (gpuSimulation != null && gpuSimulation.QueueAreaEffect(
-                    center, radius, 0f, 0f, 0, 0f, 0f, 0, StunSpeedMultiplier, seconds, float.MaxValue))
+                    center, radius, 0f, 0f, 0, 0f, 0f, 0, StunSpeedMultiplier, seconds, float.MaxValue,
+                    heavySlowInsteadOfStun: heavySlowInsteadOfStun))
             {
                 return;
             }
@@ -1481,7 +1506,29 @@ namespace TowerDefense.Runtime
                 var offset = positions[i] - center;
                 if (alive[i] && offset.x * offset.x + offset.z * offset.z <= radiusSq)
                 {
-                    StunTarget(i, seconds);
+                    var mass = (definitions[i] != null ? definitions[i].mass : 1f) * activeEnemyMassMultiplier;
+                    if (heavySlowInsteadOfStun && mass >= HeavyTargetMass)
+                    {
+                        var heavyDuration = seconds * SlamHeavySlowDurationFactor;
+                        if (slowMultipliers[i] <= 0.06f && slowTimers[i] > 0f)
+                        {
+                            if (heavyDuration > slowTimers[i])
+                            {
+                                slowMultipliers[i] = SlamHeavySlowMultiplier;
+                                slowTimers[i] = heavyDuration;
+                            }
+                        }
+                        else
+                        {
+                            slowMultipliers[i] = Mathf.Min(slowMultipliers[i], SlamHeavySlowMultiplier);
+                            slowTimers[i] = Mathf.Max(slowTimers[i], heavyDuration);
+                        }
+                        gpuSimulation?.QueueStatus(i, SlamHeavySlowMultiplier, heavyDuration, 0f, 0f, 0);
+                    }
+                    else
+                    {
+                        StunTarget(i, seconds);
+                    }
                 }
             }
         }
@@ -1554,7 +1601,8 @@ namespace TowerDefense.Runtime
             float knockbackPropagationRadius = 0f,
             float launch = 0f,
             int reportId = 0,
-            float maxPushMass = 0f)
+            float maxPushMass = 0f,
+            bool ignoreArmor = false)
         {
             hitCount = 0;
             // A burn on its own counts too (the fire rock's trail).
@@ -1577,7 +1625,8 @@ namespace TowerDefense.Runtime
                     knockbackPropagationRadius: knockbackPropagationRadius,
                     launch: launch,
                     reportId: reportId,
-                    maxPushMass: maxPushMass))
+                    maxPushMass: maxPushMass,
+                    ignoreArmor: ignoreArmor))
             {
                 hitCount = maxTargets > 0 ? Mathf.Min(maxTargets, activeCount) : activeCount;
                 return damage * hitCount;
@@ -1762,20 +1811,27 @@ namespace TowerDefense.Runtime
             return bestIndex;
         }
 
-        private float ApplyDamage(int index, float damage, Vector3? from = null)
+        private float ApplyDamage(int index, float damage, Vector3? from = null, bool ignoreArmor = false)
         {
-            if (index < 0 || index >= totalSpawned || !alive[index] || health[index] <= 0f || damage <= 0f)
+            if (index < 0 || index >= totalSpawned || !alive[index] || (gpuSimulation == null && health[index] <= 0f) || damage <= 0f)
             {
                 return 0f;
             }
 
-            var appliedDamage = Mathf.Min(health[index], damage);
-            health[index] -= damage;
             if (gpuSimulation != null)
             {
-                gpuSimulation.QueueDamage(index, damage, from);
-                return appliedDamage;
+                var effective = ignoreArmor
+                    ? damage * (1f - Mathf.Clamp01(definitions[index] != null ? definitions[index].physicalResistance : 0f))
+                    : GetEffectivePhysicalDamage(index, damage);
+                var gpuAppliedDamage = Mathf.Min(health[index], effective);
+                health[index] = Mathf.Max(0.01f, health[index] - effective);
+                var gpuDamage = ignoreArmor && definitions[index] != null ? damage + Mathf.Max(0f, definitions[index].armor) : damage;
+                gpuSimulation.QueueDamage(index, gpuDamage, from);
+                return gpuAppliedDamage;
             }
+
+            var appliedDamage = Mathf.Min(health[index], damage);
+            health[index] -= damage;
 
             if (health[index] <= 0f)
             {
@@ -1793,8 +1849,15 @@ namespace TowerDefense.Runtime
 
         private bool CanTarget(int index)
         {
-            return index >= 0 && index < totalSpawned && alive[index] && definitions[index] != null &&
-                   health[index] - (reservedDamage != null ? reservedDamage[index] : 0f) > 0.001f;
+            if (index < 0 || index >= totalSpawned || !alive[index] || definitions[index] == null)
+            {
+                return false;
+            }
+
+            var reserved = reservedDamage != null ? reservedDamage[index] : 0f;
+            return gpuSimulation != null
+                ? reserved <= 0.001f || health[index] - reserved > 0.001f
+                : health[index] - reserved > 0.001f;
         }
 
         private float GetEffectivePhysicalDamage(int index, float damage)
@@ -1818,6 +1881,16 @@ namespace TowerDefense.Runtime
                 out var generation,
                 out var sourceIndex))
             {
+                if (eventType == 12u)
+                {
+                    if (projectileDamageReports.TryGetValue((uint)eventIndex, out var onDealt) && eventValue > 0f)
+                    {
+                        onDealt(eventValue);
+                    }
+
+                    continue;
+                }
+
                 if (eventType == 11u)
                 {
                     // The damage an area effect really did (DamageInRadius with a report).

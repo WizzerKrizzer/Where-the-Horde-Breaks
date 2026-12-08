@@ -86,7 +86,7 @@ namespace TowerDefense.Input
                 MousePanDelta = mousePanDelta,
                 Zoom = pointerOverUi ? 0f : UnityEngine.Input.mouseScrollDelta.y,
                 FireActive = leftClick,
-                FireHeld = UnityEngine.Input.GetMouseButton(0),
+                FireHeld = UnityEngine.Input.GetMouseButton(0) && !pointerOverUi,
                 FireReleased = UnityEngine.Input.GetMouseButtonUp(0),
                 PlaceTower = leftClick,
                 RemoveTower = !typing && UnityEngine.Input.GetKeyDown(KeyCode.Delete),

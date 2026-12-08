@@ -99,7 +99,7 @@ namespace TowerDefense.Runtime
             var toRoad = ToRoad(tower.transform.position, route);
             if (definition.throwsSpears)
             {
-                return SpearRockVisual.TryCreate(tower, toRoad);
+                return SpearRockVisual.TryCreate(tower, toRoad, definition.crewSize > 0 ? definition.crewSize : 1);
             }
 
             return definition.id == "slingers"
@@ -272,7 +272,15 @@ namespace TowerDefense.Runtime
         private const float RockWiden = 1.8f;
         private const float TurnDegreesPerSecond = 540f;
         // Three seats across the flat top: sideways, and towards the road (negative is back).
-        private static readonly (float side, float depth)[] Seats = { (-1.0f, -0.45f), (0.3f, -0.05f), (1.6f, -0.45f) };
+        // Five spots across the flat top; 1..4 hunters sit symmetrically from middle-out.
+        private static readonly (float side, float depth)[] Seats = { (-1.35f, -0.45f), (-0.40f, -0.05f), (0.20f, -0.05f), (0.85f, -0.05f), (1.75f, -0.45f) };
+        private static readonly int[][] SeatsForCrew =
+        {
+            new[] { 2 },
+            new[] { 1, 3 },
+            new[] { 0, 2, 4 },
+            new[] { 0, 1, 3, 4 },
+        };
 
         private sealed class Kind
         {
@@ -300,9 +308,11 @@ namespace TowerDefense.Runtime
         private Kind kind;
         private int last = -1;
 
-        public override float ReleaseLead => ReleaseFrame / CycleFps;
+        public override float ReleaseLead => ReleaseFrame / (CycleFps * Mathf.Max(0.05f, ThrowSpeed));
 
-        public static SpearRockVisual TryCreate(TowerActor tower, Vector3 toRoad)
+        public override float CycleSeconds => kind != null && kind.Cycle != null ? kind.Cycle.length : 0f;
+
+        public static SpearRockVisual TryCreate(TowerActor tower, Vector3 toRoad, int hunters = 4)
         {
             var kind = Load();
             if (kind == null)
@@ -312,12 +322,12 @@ namespace TowerDefense.Runtime
 
             var visual = MakeRoot<SpearRockVisual>(tower, "SpearRock");
             visual.kind = kind;
-            visual.Build(tower.transform.position, toRoad);
+            visual.Build(tower.transform.position, toRoad, Mathf.Clamp(hunters, 1, SeatsForCrew.Length));
             visual.FinishBuild();
             return visual;
         }
 
-        private void Build(Vector3 at, Vector3 toRoad)
+        private void Build(Vector3 at, Vector3 toRoad, int hunters)
         {
             var mesh = kind.RockMesh;
             var scale = RockWidth / Mathf.Max(0.01f, Mathf.Max(mesh.bounds.size.x, mesh.bounds.size.z));
@@ -378,8 +388,10 @@ namespace TowerDefense.Runtime
             spearOnRock.SetFloat("_ShadowPlane", Scaled(rockTop, at.y) + 0.02f);
             var across = Vector3.Cross(Vector3.up, toRoad);
             var facing = Mathf.Atan2(toRoad.x, toRoad.z) * Mathf.Rad2Deg;
-            foreach (var (side, depth) in Seats)
+            var seatOrder = SeatsForCrew[Mathf.Clamp(hunters, 1, SeatsForCrew.Length) - 1];
+            foreach (var seatIndex in seatOrder)
             {
+                var (side, depth) = Seats[seatIndex];
                 var seat = at + across * side + toRoad * depth;
                 seat.y = TopAt(seat);
                 var hunter = MakeThrower(kind.Prefab, seat, facing + kind.FacingOffset, kind.Fit, kind.MinY, bodyOnRock, null);
@@ -429,7 +441,7 @@ namespace TowerDefense.Runtime
                 hunter.Pivot.localRotation = Quaternion.Euler(0f, hunter.Yaw + kind.FacingOffset, 0f);
                 if (hunter.Throwing)
                 {
-                    hunter.Time += dt;
+                    hunter.Time += dt * Mathf.Max(0.05f, ThrowSpeed);
                     if (hunter.Time >= kind.Cycle.length)
                     {
                         hunter.Throwing = false;

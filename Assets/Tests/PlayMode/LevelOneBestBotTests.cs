@@ -26,7 +26,7 @@ namespace TowerDefense.Tests
     public sealed class LevelOneBestBotTests
     {
         private const string Output = "Logs/Reports/LevelOneBot";
-        private const int MaxAttempts = 40;
+        private const int MaxAttempts = 60;
         private const int FramesPerGameSecond = 20;
 
         [UnityTearDown]
@@ -38,6 +38,8 @@ namespace TowerDefense.Tests
             GameSession.DevBestBotSigils = 0;
             GameSession.DevBestBotSigilPlan = null;
             GameSession.DevBestBotSeedOffset = 0;
+            GameSession.DevSmartJitter = 0f;
+            GameSession.DevSmartJitterSeed = 0;
             Time.timeScale = 1f;
             yield return SceneManager.LoadSceneAsync("Main", LoadSceneMode.Single);
         }
@@ -49,6 +51,55 @@ namespace TowerDefense.Tests
         // it bought there. Its report goes to Logs/Reports/LevelTwoBot/report.txt.
         [UnityTest, Timeout(7200000), Explicit("Plays levels 1 and 2 with the bot; takes many minutes.")]
         public IEnumerator BestBot_BeatsLevelTwo() => Play("level_02", "Logs/Reports/LevelTwoBot");
+
+        // Fair 1-to-1 check: Smart bot on level 2 starting with the exact 46-rank player build
+        // (0 KE, 0 sigils, no pre-placed level 2 towers) to isolate placement and spear aiming.
+        [UnityTest, Timeout(3600000), Explicit("Runs Smart bot on level 2 from the exact 46-rank player start.")]
+        public IEnumerator SmartBot_LevelTwo_FromUserStart()
+        {
+            var snapshotPath = Path.Combine(Application.persistentDataPath, "balance_bot_smart_level_01.json");
+            var hadSnapshot = File.Exists(snapshotPath);
+            var previousSnapshot = hadSnapshot ? File.ReadAllText(snapshotPath) : null;
+            try
+            {
+                var profile = new PlayerProfile { levelIdsVersion = 2, selectedLevelId = "level_02" };
+                profile.unlockedLevelIds.Add("level_01");
+                profile.unlockedLevelIds.Add("level_02");
+                profile.clearedLevelIds.Add("level_01");
+                profile.completedChallengeIds.Add("level_01/small_outpost");
+                profile.completedChallengeIds.Add("level_01/no_spear");
+                profile.completedChallengeIds.Add("level_01/double_horde");
+                var ranks = new (string id, int count)[]
+                {
+                    ("slingers_unlock", 1), ("essence_gatherers", 4), ("wall_unlock", 1),
+                    ("slingers_towers", 5), ("slingers_damage", 8), ("rock_damage", 2),
+                    ("rock_cooldown", 8), ("slingers_speed", 8), ("wall_health", 2),
+                    ("slingers_range", 3), ("mammoth_unlock", 1), ("mammoth_slam", 1),
+                    ("mammoth_riders", 1), ("slingers_shrapnel", 1),
+                };
+                foreach (var (id, count) in ranks)
+                {
+                    for (var i = 0; i < count; i++)
+                    {
+                        profile.purchasedUpgradeIds.Add(id);
+                    }
+                }
+
+                new ProfileStore().SaveBalanceBotSnapshot(profile, "Smart", "level_01");
+                yield return Play("level_02", "Logs/Reports/LevelTwoUserStartBot", forcedProfile: "Smart", forceSnapshot: true);
+            }
+            finally
+            {
+                if (hadSnapshot)
+                {
+                    File.WriteAllText(snapshotPath, previousSnapshot);
+                }
+                else if (File.Exists(snapshotPath))
+                {
+                    File.Delete(snapshotPath);
+                }
+            }
+        }
 
         private static void PrepareMaxedSnapshot(GameSession session, string levelId, string mix)
         {
@@ -142,7 +193,7 @@ namespace TowerDefense.Tests
             }
         }
 
-        private static IEnumerator Play(string levelId, string output)
+        private static IEnumerator Play(string levelId, string output, string forcedProfile = null, bool forceSnapshot = false)
         {
             PrehistoricTowerTests.RequireComputeShaders();
             // BOT_ONLY_TOWERS=slingers (comma-separated ids): the bot unlocks no other tower
@@ -165,7 +216,7 @@ namespace TowerDefense.Tests
             typeof(PlayerInputRouter).GetProperty("Current").SetValue(router, default(GameInputState));
 
             // BOT_PROFILE picks the bot (Best by default; Smart plays as a sensible player would).
-            var profileName = System.Environment.GetEnvironmentVariable("BOT_PROFILE");
+            var profileName = forcedProfile ?? System.Environment.GetEnvironmentVariable("BOT_PROFILE");
             for (var guard = 0; !string.IsNullOrEmpty(profileName) && session.DevBestBotSelectedProfileName != profileName && guard < 10; guard++)
             {
                 session.SelectNextDevBestBotProfile();
@@ -191,7 +242,7 @@ namespace TowerDefense.Tests
             GameSession.DevBestBotSeedOffset = int.TryParse(System.Environment.GetEnvironmentVariable("BOT_SEED"), out var parsedSeed) ? parsedSeed : 0;
             // FROM_SNAPSHOT=1 (user, 2026-11-24): skip the levels before, starting from the bot's own
             // saved profile after the level before (left by an earlier campaign run).
-            if (System.Environment.GetEnvironmentVariable("FROM_SNAPSHOT") == "1" && session.DevBestBotRunModeName != "Snapshot")
+            if ((forceSnapshot || System.Environment.GetEnvironmentVariable("FROM_SNAPSHOT") == "1") && session.DevBestBotRunModeName != "Snapshot")
             {
                 session.ToggleDevBestBotRunMode();
             }

@@ -612,12 +612,12 @@ namespace TowerDefense.Runtime
             }
         }
 
-        /// <summary>Stuns every enemy within radius of center for seconds (the rock's quake).</summary>
-        public void StunInRadius(Vector3 center, float radius, float seconds)
+        /// <summary>Stuns every enemy within radius of center for seconds (the rock's quake, mammoth slam).</summary>
+        public void StunInRadius(Vector3 center, float radius, float seconds, bool heavySlowInsteadOfStun = false)
         {
             if (hordePrototype != null && hordePrototype.IsRunning)
             {
-                hordePrototype.StunInRadius(center, radius, seconds);
+                hordePrototype.StunInRadius(center, radius, seconds, heavySlowInsteadOfStun);
                 return;
             }
 
@@ -632,7 +632,14 @@ namespace TowerDefense.Runtime
             {
                 if (enemy.IsAlive && (enemy.transform.position - center).sqrMagnitude <= radiusSq)
                 {
-                    enemy.ApplySlow(0.95f, seconds);
+                    if (heavySlowInsteadOfStun && enemy.Definition != null && enemy.Definition.mass >= 2.5f)
+                    {
+                        enemy.ApplySlow(0.60f, seconds * 1.5f);
+                    }
+                    else
+                    {
+                        enemy.ApplySlow(0.95f, seconds);
+                    }
                 }
             }
         }
@@ -669,11 +676,11 @@ namespace TowerDefense.Runtime
         /// done is reported through it (for the GPU horde a few frames later) and only that should
         /// be counted; the return value is then 0 for the horde.
         /// </summary>
-        public float DamageInRadius(Vector3 center, float radius, float damage, int maxTargets, out int hitCount, int skipHordeIndex = -1, System.Action<float> onDealt = null)
+        public float DamageInRadius(Vector3 center, float radius, float damage, int maxTargets, out int hitCount, int skipHordeIndex = -1, System.Action<float> onDealt = null, bool ignoreArmor = false)
         {
             if (hordePrototype != null && hordePrototype.IsRunning)
             {
-                return hordePrototype.DamageInRadius(center, radius, damage, maxTargets, out hitCount, skipHordeIndex, onDealt);
+                return hordePrototype.DamageInRadius(center, radius, damage, maxTargets, out hitCount, skipHordeIndex, onDealt, ignoreArmor);
             }
 
             var radiusSq = radius * radius;
@@ -749,7 +756,8 @@ namespace TowerDefense.Runtime
             float knockbackPropagationRadius = 0f,
             float launch = 0f,
             int reportId = 0,
-            float maxPushMass = 0f)
+            float maxPushMass = 0f,
+            bool ignoreArmor = false)
         {
             return DamageAndKnockbackInRadiusInternal(
                 center,
@@ -766,7 +774,8 @@ namespace TowerDefense.Runtime
                 knockbackPropagationRadius,
                 launch,
                 reportId,
-                maxPushMass);
+                maxPushMass,
+                ignoreArmor);
         }
 
         // Nothing pushes an enemy that cannot be pushed (the boss); maxPushMass > 0 also spares the
@@ -876,7 +885,8 @@ namespace TowerDefense.Runtime
             float knockbackPropagationRadius,
             float launch = 0f,
             int reportId = 0,
-            float maxPushMass = 0f)
+            float maxPushMass = 0f,
+            bool ignoreArmor = false)
         {
             if (hordePrototype != null && hordePrototype.IsRunning)
             {
@@ -894,7 +904,8 @@ namespace TowerDefense.Runtime
                     knockbackPropagationRadius,
                     launch,
                     reportId,
-                    maxPushMass);
+                    maxPushMass,
+                    ignoreArmor);
             }
 
             if (reportId != 0)
@@ -1007,10 +1018,10 @@ namespace TowerDefense.Runtime
         }
 
         // `from`: where the blow came from, so a kill falls away from it.
-        public float DamageHordeTarget(int targetIndex, float damage, Vector3? from = null)
+        public float DamageHordeTarget(int targetIndex, float damage, Vector3? from = null, bool ignoreArmor = false)
         {
             return hordePrototype != null && hordePrototype.IsRunning
-                ? hordePrototype.DamageTarget(targetIndex, damage, from)
+                ? hordePrototype.DamageTarget(targetIndex, damage, from, ignoreArmor)
                 : 0f;
         }
 
@@ -1050,7 +1061,9 @@ namespace TowerDefense.Runtime
             bool resetHitCount = true,
             float hitDamageKeep = 1f,
             float heavyDamageMultiplier = 1f,
-            bool poison = false)
+            bool poison = false,
+            float armorBreakSeconds = 0f,
+            System.Action<float> onDealt = null)
         {
             return hordePrototype != null && hordePrototype.IsRunning && hordePrototype.QueueProjectile(
                 start,
@@ -1068,7 +1081,9 @@ namespace TowerDefense.Runtime
                 resetHitCount,
                 hitDamageKeep,
                 heavyDamageMultiplier,
-                poison);
+                poison,
+                armorBreakSeconds,
+                onDealt);
         }
 
         public uint CreateHordeProjectileId()

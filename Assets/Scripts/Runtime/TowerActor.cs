@@ -198,51 +198,76 @@ namespace TowerDefense.Runtime
                 return;
             }
 
-            // The time the shot is late by, at most a frame, is kept: the next one comes that much
-            // sooner, so a tower throws as often at 20 frames a second as at 144 (the level 2 bot
-            // lost at 20 a run it won at 30, 2026-11-23). Without a goblin nothing is kept.
-            var interval = definition.fireInterval / fireRateMultiplier;
-            var late = Mathf.Min(-cooldown, Time.deltaTime, interval);
-
-            // A crew that throws by hand starts a throw once there is a goblin to throw at; the shot
-            // leaves at the throw's release, at whichever goblin the tower picks then.
-            if (crewVisual != null)
+            var interval = Mathf.Max(0.01f, definition.fireInterval / fireRateMultiplier);
+            // Allow multiple shots in a single frame at high Time.timeScale (e.g. 20x) so towers
+            // match their 1x fire rate instead of capping at 1 shot per rendered frame.
+            const int maxShotsPerFrame = 12;
+            var shotsThisFrame = 0;
+            while (cooldown <= 0f && shotsThisFrame < maxShotsPerFrame)
             {
-                if (!TryPeekTarget(out var aim, out var aimIndex))
-                {
-                    cooldown = 0f;
-                    return;
-                }
+                var late = Mathf.Min(-cooldown, Time.deltaTime, interval);
 
-                // Faster fire makes the throws themselves quicker (user, 2026-11-18): the crew must
-                // keep up with the tower's interval, each thrower throwing once per crew's turn.
-                if (crewVisual.CycleSeconds > 0f && crewVisual.CrewCount > 0)
+                if (crewVisual != null)
                 {
-                    // 5% to spare: each is ready a moment before his turn, so the tower never waits.
-                    crewVisual.ThrowSpeed = Mathf.Max(1f, 1.05f * crewVisual.CycleSeconds / (crewVisual.CrewCount * Mathf.Max(0.01f, interval)));
-                }
+                    if (!TryPeekTarget(out var aim, out var aimIndex))
+                    {
+                        cooldown = 0f;
+                        return;
+                    }
 
-                var thrower = crewVisual.StartThrow(aim);
-                if (thrower < 0)
-                {
-                    // All throwers busy: the time waited is kept, a frame at most.
+                    // Faster fire makes the throws themselves quicker (user, 2026-11-18): the crew must
+                    // keep up with the tower's interval, each thrower throwing once per crew's turn.
+                    if (crewVisual.CycleSeconds > 0f && crewVisual.CrewCount > 0)
+                    {
+                        // 5% to spare: each is ready a moment before his turn, so the tower never waits.
+                        crewVisual.ThrowSpeed = Mathf.Max(1f, 1.05f * crewVisual.CycleSeconds / (crewVisual.CrewCount * interval));
+                    }
+
+                    var thrower = crewVisual.StartThrow(aim);
+                    if (thrower >= 0)
+                    {
+                        cooldown += interval;
+                        shotsThisFrame++;
+                        TestThrowStarts++;
+                        StartCoroutine(ReleaseThrow(thrower, crewVisual.ReleaseLead, aimIndex));
+                        continue;
+                    }
+
+                    // At high time scales (dt > interval), animation slots can saturate within one frame;
+                    // fall back to direct fire so high-speed gameplay keeps full DPS.
+                    if (shotsThisFrame > 0 || Time.deltaTime > interval)
+                    {
+                        if (FireOnce())
+                        {
+                            cooldown += interval;
+                            shotsThisFrame++;
+                            continue;
+                        }
+
+                        cooldown = 0f;
+                        return;
+                    }
+
+                    // All throwers busy at normal speed: keep the wait time up to one frame.
                     cooldown = -late;
                     return;
                 }
 
-                cooldown = interval - late;
-                TestThrowStarts++;
-                StartCoroutine(ReleaseThrow(thrower, crewVisual.ReleaseLead, aimIndex));
-                return;
+                if (FireOnce())
+                {
+                    cooldown += interval;
+                    shotsThisFrame++;
+                }
+                else
+                {
+                    cooldown = 0f;
+                    return;
+                }
             }
 
-            if (FireOnce())
+            if (cooldown < -interval)
             {
-                cooldown = interval - late;
-            }
-            else
-            {
-                cooldown = 0f;
+                cooldown = -interval;
             }
         }
 
@@ -809,7 +834,9 @@ namespace TowerDefense.Runtime
                         resetHitCount: firstSegment,
                         hitDamageKeep: definition.pierceDamageKeep,
                         heavyDamageMultiplier: definition.heavyDamageMultiplier,
-                        poison: poisoned);
+                        poison: poisoned,
+                        armorBreakSeconds: definition.armorBreakSeconds,
+                        onDealt: RecordDamage);
                     firstSegment = false;
                 };
             if (definition.throwsSpears)
@@ -828,7 +855,6 @@ namespace TowerDefense.Runtime
             {
                 StartCoroutine(PoisonCloudAfterFlight(predictedTarget, targetDuration));
             }
-            RecordDamage(damage);
         }
 
         // Poisoned Tips (user, 2026-11-28): where the spear strikes, a cloud poisons the goblins around.
@@ -926,13 +952,16 @@ namespace TowerDefense.Runtime
             }
 
             respawnTimer -= Time.deltaTime;
-            if (respawnTimer > 0f)
+            var respawnInterval = Mathf.Max(0.5f, definition.barracksRespawnSeconds);
+            while (respawnTimer <= 0f && GetUsedBarracksSlots() < definition.barracksCapacity)
             {
-                return;
+                SpawnAlliedUnit(alliedUnits.Count);
+                respawnTimer += respawnInterval;
             }
-
-            SpawnAlliedUnit(alliedUnits.Count);
-            respawnTimer = Mathf.Max(0.5f, definition.barracksRespawnSeconds);
+            if (GetUsedBarracksSlots() >= definition.barracksCapacity && respawnTimer < 0f)
+            {
+                respawnTimer = 0f;
+            }
         }
 
         private int GetUsedBarracksSlots()

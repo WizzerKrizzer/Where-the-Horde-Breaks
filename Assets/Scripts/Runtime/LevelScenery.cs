@@ -226,9 +226,9 @@ namespace TowerDefense.Runtime
             // Rock walls on both sides of the gap, so it reads as a narrow passage.
             for (var x = 2.6f; x <= 7.4f; x += 1.6f)
             {
-                // Closer in for the 1 m gap (2026-12-02; were 1.9 m out for the 2 m gap).
-                root.Rock(new Vector3(x, 0f, -12f + 1.4f + Jitter(random, 0.1f)), 1.3f, random, true);
-                root.Rock(new Vector3(x, 0f, -12f - 1.4f + Jitter(random, 0.1f)), 1.3f, random, true);
+                // Spaced out for the 2 m gap (was 1.4 m out for the 1 m gap).
+                root.Rock(new Vector3(x, 0f, -12f + 1.9f + Jitter(random, 0.1f)), 1.3f, random, true);
+                root.Rock(new Vector3(x, 0f, -12f - 1.9f + Jitter(random, 0.1f)), 1.3f, random, true);
             }
 
             // A few boulders and stones on open ground.

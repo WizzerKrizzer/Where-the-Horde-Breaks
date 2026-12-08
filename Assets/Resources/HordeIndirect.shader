@@ -75,6 +75,9 @@ Shader "TowerDefense/HordeIndirect"
                 float airSpeed;
                 float landingTimer;
                 float edgeWalk;
+                float stunImmunityTimer;
+                float currentArmor;
+                float armorBreakTimer;
             };
 
             StructuredBuffer<AgentState> _AgentStates;

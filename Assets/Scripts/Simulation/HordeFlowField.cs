@@ -864,7 +864,7 @@ namespace TowerDefense.Simulation
                     fromExit.y = 0f;
                     var longitudinal = Vector3.Dot(fromExit, source.Forward);
                     var lateral = fromExit - source.Forward * longitudinal;
-                    if (Mathf.Abs(longitudinal) > cellSize * 0.7f ||
+                    if (longitudinal < -cellSize * 0.7f || longitudinal > source.HalfWidth + cellSize ||
                         lateral.sqrMagnitude > source.HalfWidth * source.HalfWidth)
                     {
                         continue;

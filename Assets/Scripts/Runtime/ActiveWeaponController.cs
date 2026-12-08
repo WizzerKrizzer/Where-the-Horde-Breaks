@@ -10,6 +10,7 @@ namespace TowerDefense.Runtime
         private TowerManager towers;
         private TopDownCameraController cameraController;
         private float cooldown;
+        private float spearVolleyMeter;
         private bool canFire;
         private bool autoFireUnlocked;
 
@@ -124,13 +125,15 @@ namespace TowerDefense.Runtime
             TotalDamageDealt = 0f;
             AutoFireEnabled = false;
             cooldown = 0f;
+            spearVolleyMeter = 0f;
         }
 
         private void Update()
         {
-            cooldown = Mathf.Max(0f, cooldown - Time.deltaTime);
+            cooldown -= Time.deltaTime;
             if (!CanFire || input == null || enemies == null)
             {
+                cooldown = Mathf.Max(0f, cooldown);
                 return;
             }
 
@@ -142,6 +145,7 @@ namespace TowerDefense.Runtime
 
             if (Rock && !Spear)
             {
+                cooldown = Mathf.Max(0f, cooldown);
                 UpdateRockAim();
                 return;
             }
@@ -149,6 +153,7 @@ namespace TowerDefense.Runtime
             // A click on a tower selects it; it throws no spear.
             if (towers != null && (towers.GetTowerAt(input.Current.PointerWorld) != null || towers.GetNearestTower(input.Current.PointerWorld) != null))
             {
+                cooldown = Mathf.Max(0f, cooldown);
                 return;
             }
 
@@ -157,24 +162,43 @@ namespace TowerDefense.Runtime
                 AutoFireEnabled = !AutoFireEnabled;
             }
 
-            var shouldFire = AutoFireUnlocked ? AutoFireEnabled : input.Current.FireActive;
-            if (!shouldFire || cooldown > 0f)
+            var shouldFire = AutoFireUnlocked ? AutoFireEnabled : (input.Current.FireActive || input.Current.FireHeld);
+            if (!shouldFire)
+            {
+                cooldown = Mathf.Max(0f, cooldown);
+                return;
+            }
+
+            if (cooldown > 0f)
             {
                 return;
             }
 
-            if (Spear)
+            var interval = Mathf.Max(0.05f, CooldownSeconds);
+            const int maxShotsPerFrame = 8;
+            var shots = 0;
+            while (cooldown <= 0f && shots < maxShotsPerFrame)
             {
-                ThrowSpear(input.Current.PointerWorld);
-                cooldown = CooldownSeconds;
-                return;
+                if (Spear)
+                {
+                    ThrowSpear(input.Current.PointerWorld);
+                }
+                else
+                {
+                    var appliedDamage = ApplyWeaponEffect(input.Current.PointerWorld, out var hitCount);
+                    TotalDamageEvents += hitCount;
+                    TotalDamageDealt += appliedDamage;
+                    SpawnImpactMarker(input.Current.PointerWorld);
+                }
+
+                cooldown += interval;
+                shots++;
             }
 
-            var appliedDamage = ApplyWeaponEffect(input.Current.PointerWorld, out var hitCount);
-            TotalDamageEvents += hitCount;
-            TotalDamageDealt += appliedDamage;
-            cooldown = CooldownSeconds;
-            SpawnImpactMarker(input.Current.PointerWorld);
+            if (cooldown < -interval)
+            {
+                cooldown = -interval;
+            }
         }
 
         private void ThrowSpear(Vector3 point)
@@ -199,7 +223,16 @@ namespace TowerDefense.Runtime
             ThrownSpear.Throw(enemies, point, settings, Count);
             // The volley: the other spears go to points around the click, each at the goblin
             // nearest its point, a moment apart.
-            var extraSpears = Random.value < SpearExtraSpearsChance ? SpearExtraSpears : 0;
+            var extraSpears = 0;
+            if (SpearExtraSpears > 0 && SpearExtraSpearsChance > 0f)
+            {
+                spearVolleyMeter += SpearExtraSpearsChance;
+                if (spearVolleyMeter >= 1f - 0.0001f)
+                {
+                    spearVolleyMeter -= 1f;
+                    extraSpears = SpearExtraSpears;
+                }
+            }
             for (var i = 0; i < extraSpears; i++)
             {
                 var angle = (i * 360f / Mathf.Max(1, SpearExtraSpears) + 30f) * Mathf.Deg2Rad;
@@ -216,30 +249,41 @@ namespace TowerDefense.Runtime
                 return;
             }
 
-            if (!enemies.TryGetLeadEnemyAimPoint(Radius, out var aimPoint))
+            var interval = Mathf.Max(0.05f, CooldownSeconds / Mathf.Clamp(DevAutoEfficiency, 0.1f, 1f));
+            const int maxShotsPerFrame = 8;
+            var shots = 0;
+            while (cooldown <= 0f && shots < maxShotsPerFrame)
             {
-                return;
+                if (!enemies.TryGetLeadEnemyAimPoint(Radius, out var aimPoint))
+                {
+                    cooldown = 0f;
+                    return;
+                }
+
+                if (Spear)
+                {
+                    ThrowSpear(aimPoint);
+                }
+                else if (Rock)
+                {
+                    ThrowRock(aimPoint, Vector3.zero);
+                }
+                else
+                {
+                    var appliedDamage = ApplyWeaponEffect(aimPoint, out var hitCount);
+                    TotalDamageEvents += hitCount;
+                    TotalDamageDealt += appliedDamage;
+                    SpawnImpactMarker(aimPoint);
+                }
+
+                cooldown += interval;
+                shots++;
             }
 
-            if (Spear)
+            if (cooldown < -interval)
             {
-                ThrowSpear(aimPoint);
-                cooldown = CooldownSeconds / Mathf.Clamp(DevAutoEfficiency, 0.1f, 1f);
-                return;
+                cooldown = -interval;
             }
-
-            if (Rock)
-            {
-                ThrowRock(aimPoint, Vector3.zero);
-                cooldown = CooldownSeconds / Mathf.Clamp(DevAutoEfficiency, 0.1f, 1f);
-                return;
-            }
-
-            var appliedDamage = ApplyWeaponEffect(aimPoint, out var hitCount);
-            TotalDamageEvents += hitCount;
-            TotalDamageDealt += appliedDamage;
-            cooldown = CooldownSeconds / Mathf.Clamp(DevAutoEfficiency, 0.1f, 1f);
-            SpawnImpactMarker(aimPoint);
         }
 
         // Aiming the rock (user, 2026-11-08): click where it should fall, then move the pointer the

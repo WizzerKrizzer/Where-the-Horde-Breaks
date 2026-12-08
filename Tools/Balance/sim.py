@@ -9,9 +9,26 @@ is along the road, ...) are fitted to bot runs; see calibrate.py.
 Pure Python (no numpy). One run of level 2 takes about half a second.
 """
 import bisect
+import json
 import math
 import random
 from dataclasses import dataclass, field, replace
+from pathlib import Path
+
+def load_balance_tuning():
+    path = Path(__file__).resolve().parents[2] / "Assets" / "Resources" / "BalanceTuning.json"
+    if path.exists():
+        return json.loads(path.read_text(encoding="utf-8"))
+    return {
+        "stunImmunitySeconds": 2.0,
+        "level2": {"runners": 450, "brutes": 52, "seconds": 31.0, "phase1BruteShare": 0.7, "phase1RunnerShare": 0.3,
+                   "bruteHpMin": 118.0, "bruteHpMax": 150.0, "bruteArmor": 4.5, "bruteSlowResistance": 0.75,
+                   "bruteRewardMass": 4.0, "bruteWallDamage": 5.0},
+        "towers": {"spearBasePierce": 1, "ricochetBaseDamagePercent": 25.0, "ricochetStepDamagePercent": 5.0},
+    }
+
+TUNING = load_balance_tuning()
+STUN_IMMUNITY_SECONDS = float(TUNING.get("stunImmunitySeconds", 2.0))
 
 RUNNER, BRUTE = 0, 1
 LAST = {}   # details of the last run, for reports
@@ -66,11 +83,25 @@ class EnemyType:
     blow_splash: float = 0.0     # damage to up to two more cavemen
     mass: float = 1.0            # Kill Essence: 10 mass = 1
     heavy: bool = False
+    armor: float = 0.0           # flat armor subtracted from physical hits (HordeSimulation.compute)
+    slow_resistance: float = 0.0 # share (0-1) of stun/slow duration resisted
 
 
 GOBLIN = EnemyType(8, 14, 4.0, 1.0, 2.0, 1.0)
-# 20% less health and 20% slower (user, 2026-12-02).
-GORGE_BRUTE = EnemyType(114 * 0.8, 151 * 0.8, 2.04 * 0.8, 3 / 1.8, 8.0, 1.8, 4.0, 6.0, True)
+_L2 = TUNING["level2"]
+GORGE_BRUTE = EnemyType(
+    float(_L2["bruteHpMin"]),
+    float(_L2["bruteHpMax"]),
+    2.04 * 0.8,
+    float(_L2["bruteWallDamage"]) / 1.8,
+    8.0,
+    1.8,
+    4.0,
+    float(_L2["bruteRewardMass"]),
+    True,
+    float(_L2["bruteArmor"]),
+    float(_L2["bruteSlowResistance"]),
+)
 
 
 @dataclass
@@ -89,13 +120,25 @@ class Level:
     max_towers: int = 99
     brute_type: EnemyType = GORGE_BRUTE
     runner_type: EnemyType = GOBLIN
+    phase1_brute_share: float = 0.0
+    phase1_runner_share: float = 0.0
 
 
 LEVEL1 = Level("Level 1", 200, 0, 20.0, 52.0, 6.0)
-# Level 2 (Stone Gorge): 91 m to the wall from the left entrance, 87 from the right; the 2 m gap
-# 47-53 m in; the wall 14 m before the road's end.
-# 800 goblins and 43 brutes (user, 2026-12-02; were 1000 and 63); the gap about 1.1 m (model.gap_flow 18, 2026-12-02).
-LEVEL2 = Level("Level 2", 815, 44, 31.0, 91.0, 10.0, (0.0, 4.0), gap_at=47.0, cave_at=47.0)
+# Level 2 (Stone Gorge): reads shared BalanceTuning.json (two-phase wave: 70% brutes + 30% runners first).
+LEVEL2 = Level(
+    "Level 2",
+    int(_L2["runners"]),
+    int(_L2["brutes"]),
+    float(_L2["seconds"]),
+    91.0,
+    10.0,
+    (0.0, 4.0),
+    gap_at=47.0,
+    cave_at=47.0,
+    phase1_brute_share=float(_L2.get("phase1BruteShare", 0.7)),
+    phase1_runner_share=float(_L2.get("phase1RunnerShare", 0.3)),
+)
 
 
 # ---------------------------------------------------------------- what a build gives
@@ -190,9 +233,15 @@ MAM_CHARGE = 24.0
 MAM_RADIUS = 2.6
 MAM_FALL = (2.6, 0.6, 60)      # the fallen body covers this much road ahead, behind; goblins at most
 MAM_QUEUE = 0.35               # metres of road a queued goblin takes, divided by the crowd density
+SLAM_STUN_SECONDS = 1.75
+SLAM_HEAVY_SLOW_MULT = 0.40
+SLAM_HEAVY_SLOW_SECONDS = SLAM_STUN_SECONDS * 1.5
+SLAM_KNOCKBACK_GOBLIN = 3.5
+SLAM_KNOCKBACK_BRUTE = 1.5
 
 
-def _mammoth_step(st, model, mam, t, dt, live, alive, pos, kinds, types, mheld, hit, rng):
+def _mammoth_step(st, model, mam, t, dt, live, alive, pos, kinds, types, mheld, hit, rng,
+                  apply_stun=None, apply_heavy_slow=None):
     """One step of the mammoth (BeastCharge.cs, simplified)."""
     s = mam["state"]
     if s == "dead":
@@ -218,7 +267,7 @@ def _mammoth_step(st, model, mam, t, dt, live, alive, pos, kinds, types, mheld, 
         for i in under:
             hit_mass += types[kinds[i]].mass
             brute = brute or (kinds[i] == BRUTE and not st.mam_push_brutes)
-            hit(i, per)
+            hit(i, per, ignore_armor=True)
             if alive[i]:
                 # Thrown aside and back up the road, out of its way.
                 pos[i] = max(0.0, lo - rng.random())
@@ -230,11 +279,24 @@ def _mammoth_step(st, model, mam, t, dt, live, alive, pos, kinds, types, mheld, 
         if brute or speed <= 1.5 or remaining <= 0:
             mam["state"] = "fight"
             if st.slam_targets:
-                # Rearing Slam (2026-12-02): it rears up and slams down on the goblins ahead.
+                # Rearing Slam: deals heavy damage ahead, knocks survivors back along the road,
+                # stuns normal enemies for 1.75 s, and heavily slows Orc Brutes (60% slow for 2.625 s).
+                slam_lo = mam["pos"] - (st.slam_radius + 1.5)
+                slam_hi = mam["pos"] + 0.5
                 ahead = sorted((i for i in live if alive[i] and mam["pos"] - st.slam_radius <= pos[i] <= mam["pos"]),
                                key=lambda i: -pos[i])
                 for i in ahead[:st.slam_targets]:
-                    hit(i, st.mam_damage * st.slam_mult)
+                    hit(i, st.mam_damage * st.slam_mult, ignore_armor=True)
+                for i in live:
+                    if alive[i] and slam_lo <= pos[i] <= slam_hi:
+                        if kinds[i] == BRUTE:
+                            pos[i] = max(0.0, pos[i] - SLAM_KNOCKBACK_BRUTE)
+                            if apply_heavy_slow is not None:
+                                apply_heavy_slow(i, SLAM_HEAVY_SLOW_MULT, SLAM_HEAVY_SLOW_SECONDS)
+                        else:
+                            pos[i] = max(0.0, pos[i] - SLAM_KNOCKBACK_GOBLIN)
+                            if apply_stun is not None:
+                                apply_stun(i, SLAM_STUN_SECONDS)
             LAST["mam_metres"] = LAST.get("mam_metres", 0.0) + (MAM_AT[0] - mam["pos"])
             return
         mam["pos"] -= speed * dt
@@ -267,9 +329,9 @@ def _mammoth_step(st, model, mam, t, dt, live, alive, pos, kinds, types, mheld, 
             n = min(30, int(model.crowd * model.mam_press * math.pi * 1.7 ** 2 + rng.random()))
             for i in front[:n]:
                 if kinds[i] == BRUTE:
-                    hit(i, st.mam_damage * 0.6 * rage)
+                    hit(i, st.mam_damage * 0.6 * rage, ignore_armor=True)
                     continue
-                hit(i, st.mam_damage * 0.6 * rage)
+                hit(i, st.mam_damage * 0.6 * rage, ignore_armor=True)
                 if alive[i]:
                     mheld[i] = False
                     pos[i] = max(0.0, pos[i] - model.mam_toss * rage)      # tossed up the road
@@ -280,7 +342,7 @@ def _mammoth_step(st, model, mam, t, dt, live, alive, pos, kinds, types, mheld, 
         under = [i for i in live if alive[i] and mam["pos"] - MAM_FALL[0] <= pos[i] <= mam["pos"] + MAM_FALL[1]]
         LAST["mam_crushed"] = LAST.get("mam_crushed", 0) + len(under[:MAM_FALL[2]])
         for i in under[:MAM_FALL[2]]:
-            hit(i, st.mam_damage * 2)
+            hit(i, st.mam_damage * 2, ignore_armor=True)
         mam["state"] = "dead"
         mam["timer"] = st.mam_cooldown
         for i in live:
@@ -310,7 +372,7 @@ def riders(st, mam, dt, live, alive, pos, hit):
         spot = centre + (r - (st.riders - 1) / 2) * 1.5
         group = sorted((i for i in near if abs(pos[i] - spot) <= 1.6 and alive[i]), key=lambda i: abs(pos[i] - spot))
         for i in group[:st.rider_targets]:
-            hit(i, st.rider_damage * st.mam_damage / st.mam_base)   # times the damage multiplier
+            hit(i, st.rider_damage * st.mam_damage / st.mam_base, ignore_armor=True)   # times the damage multiplier
 
 
 def run(level, st, model, seed, max_seconds=200.0, dt=0.1):
@@ -325,16 +387,25 @@ def run(level, st, model, seed, max_seconds=200.0, dt=0.1):
     cur = ["other"]
     total = level.runners + level.brutes
     rate = total / level.seconds
-    # The wave: brutes scattered evenly through the stream (like BuildStoneGorgeWaveEntries).
-    kinds = [RUNNER] * total
-    if level.brutes:
-        spacing = total / level.brutes
-        r2 = random.Random(2602)
-        for i in range(level.brutes):
-            place = min(total - 1, max(0, round((i + 0.5 + (r2.random() * 1.8 - 0.9)) * spacing)))
-            while kinds[place] == BRUTE:
-                place = (place + 1) % total
-            kinds[place] = BRUTE
+    # The wave: supports two-phase distribution (matching BuildStoneGorgeWaveEntries).
+    def _scatter_phase(n_run, n_br, rng_w):
+        tot = n_run + n_br
+        arr = [RUNNER] * tot
+        if n_br > 0 and tot > 0:
+            sp = tot / n_br
+            for i in range(n_br):
+                pl = min(tot - 1, max(0, round((i + 0.5 + (rng_w.random() * 1.8 - 0.9)) * sp)))
+                while arr[pl] == BRUTE:
+                    pl = (pl + 1) % tot
+                arr[pl] = BRUTE
+        return arr
+    r2 = random.Random(2602)
+    if level.brutes and level.phase1_brute_share > 0:
+        b1 = round(level.brutes * level.phase1_brute_share)
+        r1 = round(level.runners * level.phase1_runner_share)
+        kinds = _scatter_phase(r1, b1, r2) + _scatter_phase(level.runners - r1, level.brutes - b1, r2)
+    else:
+        kinds = _scatter_phase(level.runners, level.brutes, r2)
     types = (level.runner_type, level.brute_type)
     spawn, hp, pos, alive, stun, burn_dps, burn_until, held = [], [], [], [], [], [], [], []
     t = 0.0
@@ -346,6 +417,9 @@ def run(level, st, model, seed, max_seconds=200.0, dt=0.1):
         t += min(rng.expovariate(rate), 3 / rate)
     alive = [True] * total
     stun = [0.0] * total
+    stun_immune_until = [0.0] * total
+    slow_until = [0.0] * total
+    slow_mult = [1.0] * total
     burn_dps = [0.0] * total
     burn_until = [0.0] * total
     held = [False] * total
@@ -406,6 +480,8 @@ def run(level, st, model, seed, max_seconds=200.0, dt=0.1):
     mam = dict(state="wait" if st.mammoths else "none", pos=mam_at, speed=0.0, hp=0.0, tired=0.0,
                timer=0.0, scoop=0.0, rider=0.0, roar=0.0, roared=False)
     mheld = [False] * total
+    cur_armor = [types[k].armor for k in kinds]
+    armor_break_until = [0.0] * total
 
     spawned = 0
     kills = 0
@@ -421,11 +497,47 @@ def run(level, st, model, seed, max_seconds=200.0, dt=0.1):
         mass += types[kinds[i]].mass
         LAST["brute_kills"] += kinds[i] == BRUTE
 
-    def hit(i, dmg):
+    def apply_stun(i, seconds):
+        if not alive[i] or seconds <= 0.0 or stun_immune_until[i] > t:
+            return
+        eff = seconds * (1.0 - min(1.0, max(0.0, types[kinds[i]].slow_resistance)))
+        if eff <= 0.001:
+            return
+        stun[i] = max(stun[i], t + eff)
+        stun_immune_until[i] = t + eff + STUN_IMMUNITY_SECONDS
+
+    def apply_heavy_slow(i, mult, seconds):
+        if not alive[i] or seconds <= 0.0:
+            return
+        if slow_until[i] <= t:
+            slow_mult[i] = mult
+        else:
+            slow_mult[i] = min(slow_mult[i], mult)
+        slow_until[i] = max(slow_until[i], t + seconds)
+
+    def hit(i, dmg, ignore_armor=False):
         if not alive[i]:
             return
         if st.stun_vuln and stun[i] > t:
             dmg *= 1 + st.stun_vuln            # a stunned goblin takes more (2026-11-28)
+        if not ignore_armor:
+            base_armor = types[kinds[i]].armor
+            if base_armor > 0.0:
+                if armor_break_until[i] > t:
+                    pass
+                else:
+                    if armor_break_until[i] > 0.0:
+                        cur_armor[i] = base_armor
+                        armor_break_until[i] = 0.0
+                    if dmg > base_armor:
+                        dmg = dmg - base_armor
+                    elif dmg < cur_armor[i]:
+                        cur_armor[i] -= dmg
+                        return
+                    else:
+                        dmg = dmg - cur_armor[i]
+                        cur_armor[i] = 0.0
+                        armor_break_until[i] = t + 1.0
         dealt[cur[0]] = dealt.get(cur[0], 0.0) + min(dmg, hp[i])
         hp[i] -= dmg
         if hp[i] <= 0:
@@ -444,7 +556,7 @@ def run(level, st, model, seed, max_seconds=200.0, dt=0.1):
         cur[0] = "burn"
         for i in live:
             if burn_until[i] > t:
-                hit(i, burn_dps[i] * dt)
+                hit(i, burn_dps[i] * dt, ignore_armor=True)
 
         # Movement, front first: the wall, the gap and the caves hold the crowd.
         live.sort(key=pos.__getitem__, reverse=True)   # front first; stable like the old key
@@ -473,7 +585,12 @@ def run(level, st, model, seed, max_seconds=200.0, dt=0.1):
             if stun[i] > t:
                 continue
             p = pos[i]
-            np_ = p + types[kinds[i]].speed * dt
+            spd = types[kinds[i]].speed
+            if slow_until[i] > t:
+                spd *= slow_mult[i]
+            else:
+                slow_mult[i] = 1.0
+            np_ = p + spd * dt
             # The fighting body: goblins stop at its front (1.4 m before its middle, where the
             # tusks and the riders' stones reach them), the first ones fight it and the rest queue
             # up the road behind them (2026-12-01: they used to stand in its middle, out of reach).
@@ -534,7 +651,7 @@ def run(level, st, model, seed, max_seconds=200.0, dt=0.1):
                 for c in standing:
                     targets = [i for i in hold if alive[i]][: (st.chief_targets if c[4] else 1)]
                     for i in targets:
-                        hit(i, c[3] * (st.chief_speed if c[4] else aura) * dt / 1.1)
+                        hit(i, c[3] * (st.chief_speed if c[4] else aura) * dt / 1.1, ignore_armor=True)
                         if st.torch_dps and not st.torch_targets:
                             burn_dps[i] = st.torch_dps
                             burn_until[i] = t + st.torch_seconds
@@ -558,7 +675,8 @@ def run(level, st, model, seed, max_seconds=200.0, dt=0.1):
 
         cur[0] = "mammoth"
         if st.mammoths:
-            _mammoth_step(st, model, mam, t, dt, live, alive, pos, kinds, types, mheld, hit, rng)
+            _mammoth_step(st, model, mam, t, dt, live, alive, pos, kinds, types, mheld, hit, rng,
+                          apply_stun=apply_stun, apply_heavy_slow=apply_heavy_slow)
 
         # Shots. live is sorted front first.
         front = [i for i in live if alive[i]]
@@ -609,12 +727,12 @@ def run(level, st, model, seed, max_seconds=200.0, dt=0.1):
                 if kind == "sling":
                     hit(tgt, st.stone)
                     if st.stun_chance and rng.random() < st.stun_chance:
-                        stun[tgt] = t + st.stun_seconds
+                        apply_stun(tgt, st.stun_seconds)
                         for b in range(st.stun_group):
                             nxt = _neighbour(front, kidx + 1 + b, alive)
                             if nxt is None:
                                 break
-                            stun[nxt] = max(stun[nxt], t + st.stun_seconds)
+                            apply_stun(nxt, st.stun_seconds)
                             if st.stun_splash:
                                 hit(nxt, st.stone * st.stun_splash)
                     if st.ricochet and rng.random() < st.ricochet_chance:

@@ -84,6 +84,10 @@ struct AgentState
     float landingTimer;
     // Metres walked pressed to a road edge, for the walk back to the middle (IntegrateXpbdBody).
     float edgeWalk;
+    // Prevents infinite stun-lock: while > 0, stun commands are ignored.
+    float stunImmunityTimer;
+    float currentArmor;
+    float armorBreakTimer;
 };
 
 struct XpbdPair
@@ -229,6 +233,8 @@ struct AreaEffectCommand
     float falloffStart;
     float falloffEnd;
     // Bit 0: the burn it sets is poison (drawn green), the poison cloud of Poisoned Tips.
+    // Bit 1: ignore armor.
+    // Bit 2: heavy enemies (Orc Brutes, bosses) receive a heavy slow instead of stun (Mammoth Slam).
     uint markFlags;
 };
 
@@ -272,6 +278,8 @@ struct ProjectileCommand
     float2 padding;
     // Bit 0: the burn it sets is poison (drawn green, not as fire).
     uint markFlags;
+    // Heavier Spears: shatters enemy armour for this many seconds on hit.
+    float armorBreakSeconds;
 };
 
 // Bodies thrown by a blast fly in an arc. In the air they pass over the crowd without
@@ -369,6 +377,12 @@ uint _StunCountBase;
 uint _StunCountSlot;
 // A stun is the GPU's near-total slow (HordeEnemyManager.StunSpeedMultiplier, 5%).
 #define STUN_SLOW_LIMIT 0.06
+#define STUN_IMMUNITY_SECONDS 2.0
+// Orc Brutes (mass 3) and the boss count as heavy; Goblin Runners and Shamans do not.
+#define HEAVY_TARGET_MASS 2.5
+// Heavy enemies struck by Mammoth Rearing Slam resist full stun, but get heavily slowed instead (60% slow).
+#define SLAM_HEAVY_SLOW_MULTIPLIER 0.40
+#define SLAM_HEAVY_SLOW_DURATION_FACTOR 1.5
 // After the counters, per counter slot, the first MAX_STUN_STARS stunned bodies of that step:
 // the star layer draws only these (performance: not one ring per horde slot).
 #define MAX_STUN_STARS 64u
@@ -1105,8 +1119,9 @@ void ApplyDynamicTargetCommands(uint3 id : SV_DispatchThreadID)
         state.segmentHalfLength = command.segmentHalfLength;
         state.halfDepth = command.halfDepth;
         state.blockCapacity = command.blockCapacity;
-        // Armor can change while it stands (a roaring mammoth takes no damage).
+        // Armor and physical resistance can change while it stands (roaring or losing armour).
         state.armor = command.armor;
+        state.physicalResistance = command.physicalResistance;
     }
     else if (state.generation == command.generation && command.operation == 3u)
     {
@@ -1293,6 +1308,29 @@ void FinalizeActiveDispatch(uint3 id : SV_DispatchThreadID)
     }
 }
 
+float ApplyPhysicalDamage(inout AgentState state, float rawDamage, bool ignoreArmor)
+{
+    if (rawDamage <= 0.0) return 0.0;
+    float resist = 1.0 - saturate(state.physicalResistance);
+    if (ignoreArmor || state.armor <= 0.0 || state.armorBreakTimer > 0.0)
+    {
+        return rawDamage * resist;
+    }
+    if (rawDamage > state.armor)
+    {
+        return (rawDamage - state.armor) * resist;
+    }
+    if (rawDamage < state.currentArmor)
+    {
+        state.currentArmor -= rawDamage;
+        return 0.0;
+    }
+    float overflow = rawDamage - state.currentArmor;
+    state.currentArmor = 0.0;
+    state.armorBreakTimer = 1.0;
+    return overflow * resist;
+}
+
 [numthreads(64, 1, 1)]
 void ApplyDamageCommands(uint3 id : SV_DispatchThreadID)
 {
@@ -1314,7 +1352,7 @@ void ApplyDamageCommands(uint3 id : SV_DispatchThreadID)
         return;
     }
 
-    float appliedDamage = max(0.0, command.damage - state.armor) * (1.0 - saturate(state.physicalResistance));
+    float appliedDamage = ApplyPhysicalDamage(state, command.damage, false);
     state.health -= appliedDamage;
     if (state.health <= 0.0)
     {
@@ -1354,8 +1392,20 @@ void ApplyStatusCommands(uint3 id : SV_DispatchThreadID)
 
     if (command.slowDuration > 0.0)
     {
-        state.slowMultiplier = min(state.slowMultiplier, command.slowMultiplier);
-        state.slowTimer = max(state.slowTimer, command.slowDuration * (1.0 - saturate(state.slowResistance)));
+        bool isStun = command.slowMultiplier <= STUN_SLOW_LIMIT;
+        if (!isStun || state.stunImmunityTimer <= 0.0)
+        {
+            float duration = command.slowDuration * (1.0 - saturate(state.slowResistance));
+            if (duration > 0.001)
+            {
+                state.slowMultiplier = min(state.slowMultiplier, command.slowMultiplier);
+                state.slowTimer = max(state.slowTimer, duration);
+                if (isStun)
+                {
+                    state.stunImmunityTimer = duration + STUN_IMMUNITY_SECONDS;
+                }
+            }
+        }
     }
 
     if (command.burnDamagePerSecond > 0.0 && command.burnDuration > 0.0 && command.burnApplications > 0u)
@@ -1490,7 +1540,7 @@ void ApplyAreaEffect(uint3 id : SV_DispatchThreadID)
 
                     if (!unlimitedCommand && command.damage > 0.0)
                     {
-                        float appliedDamage = max(0.0, command.damage - state.armor) * (1.0 - saturate(state.physicalResistance));
+                        float appliedDamage = ApplyPhysicalDamage(state, command.damage, (command.markFlags & 2u) != 0u);
                         state.health -= appliedDamage;
                         dealtDamage += appliedDamage;
                         if (state.health <= 0.0)
@@ -1522,9 +1572,47 @@ void ApplyAreaEffect(uint3 id : SV_DispatchThreadID)
 
                     if (state.status == 1 && applySlow)
                     {
-                        state.slowMultiplier = min(state.slowMultiplier, command.slowMultiplier);
-                        state.slowTimer = max(state.slowTimer, command.slowDuration * (1.0 - saturate(state.slowResistance)));
-                        usedSlowCapacity += max(0.1, state.mass);
+                        bool heavySlowInsteadOfStun = (command.markFlags & 4u) != 0u && state.mass >= HEAVY_TARGET_MASS;
+                        if (heavySlowInsteadOfStun)
+                        {
+                            float heavyDuration = command.slowDuration * SLAM_HEAVY_SLOW_DURATION_FACTOR;
+                            if (heavyDuration > 0.001)
+                            {
+                                if (state.slowMultiplier <= STUN_SLOW_LIMIT && state.slowTimer > 0.0)
+                                {
+                                    // Avoid extending a brief active stun into a long stun.
+                                    if (heavyDuration > state.slowTimer)
+                                    {
+                                        state.slowMultiplier = SLAM_HEAVY_SLOW_MULTIPLIER;
+                                        state.slowTimer = heavyDuration;
+                                    }
+                                }
+                                else
+                                {
+                                    state.slowMultiplier = min(state.slowMultiplier, SLAM_HEAVY_SLOW_MULTIPLIER);
+                                    state.slowTimer = max(state.slowTimer, heavyDuration);
+                                }
+                                usedSlowCapacity += max(0.1, state.mass);
+                            }
+                        }
+                        else
+                        {
+                            bool isStun = command.slowMultiplier <= STUN_SLOW_LIMIT;
+                            if (!isStun || state.stunImmunityTimer <= 0.0)
+                            {
+                                float duration = command.slowDuration * (1.0 - saturate(state.slowResistance));
+                                if (duration > 0.001)
+                                {
+                                    state.slowMultiplier = min(state.slowMultiplier, command.slowMultiplier);
+                                    state.slowTimer = max(state.slowTimer, duration);
+                                    if (isStun)
+                                    {
+                                        state.stunImmunityTimer = duration + STUN_IMMUNITY_SECONDS;
+                                    }
+                                    usedSlowCapacity += max(0.1, state.mass);
+                                }
+                            }
+                        }
                     }
 
                     _StatesRead[agentIndex] = state;
@@ -1711,8 +1799,7 @@ void ApplyUnlimitedAreaEffects(uint3 id : SV_DispatchThreadID)
 
         if (command.damage * bombFall > 0.0)
         {
-            float appliedDamage = max(0.0, command.damage * bombFall - state.armor) *
-                (1.0 - saturate(state.physicalResistance));
+            float appliedDamage = ApplyPhysicalDamage(state, command.damage * bombFall, false);
             state.health -= appliedDamage;
             if (state.health <= 0.0)
             {
@@ -1766,9 +1853,6 @@ float DistancePointToSegmentSq(float2 samplePosition, float2 a, float2 b)
     float2 nearest = a + segment * t;
     return dot(samplePosition - nearest, samplePosition - nearest);
 }
-
-// Orc Brutes (mass 3) and the boss count as heavy; Goblin Runners and Shamans do not.
-#define HEAVY_TARGET_MASS 2.5
 
 [numthreads(1, 1, 1)]
 void ApplyProjectile(uint3 id : SV_DispatchThreadID)
@@ -1835,8 +1919,17 @@ void ApplyProjectile(uint3 id : SV_DispatchThreadID)
                     float hitKeep = command.padding.x > 0.0 ? command.padding.x : 1.0;
                     float heavyBonus = command.padding.y > 0.0 && state.mass >= HEAVY_TARGET_MASS ? command.padding.y : 1.0;
                     float hitDamage = command.damage * pow(hitKeep, (float)hitCount) * heavyBonus;
-                    float appliedDamage = max(0.0, hitDamage - state.armor) * (1.0 - saturate(state.physicalResistance));
+                    if (command.armorBreakSeconds > 0.0 && state.armor > 0.0)
+                    {
+                        state.currentArmor = 0.0;
+                        state.armorBreakTimer = max(state.armorBreakTimer, command.armorBreakSeconds);
+                    }
+                    float appliedDamage = ApplyPhysicalDamage(state, hitDamage, false);
                     state.health = max(0.0, state.health - appliedDamage);
+                    if (appliedDamage > 0.0)
+                    {
+                        EmitEvent(command.projectileId, 12u, appliedDamage);
+                    }
                     if (command.knockback > 0.0 && CanBePushed(state, 0.0))
                     {
                         // A shot along a line (a spear) pushes along its flight; a splash pushes
@@ -1973,6 +2066,19 @@ void Simulate(uint3 id : SV_DispatchThreadID)
         if ((uint)stunOrder < MAX_STUN_STARS)
         {
             _Aux[_StunCountBase + 3u + _StunCountSlot * MAX_STUN_STARS + (uint)stunOrder] = (int)index;
+        }
+    }
+
+    if (state.stunImmunityTimer > 0.0)
+    {
+        state.stunImmunityTimer = max(0.0, state.stunImmunityTimer - simulationDelta);
+    }
+    if (state.armorBreakTimer > 0.0)
+    {
+        state.armorBreakTimer = max(0.0, state.armorBreakTimer - simulationDelta);
+        if (state.armorBreakTimer <= 0.0)
+        {
+            state.currentArmor = state.armor;
         }
     }
 
@@ -2523,20 +2629,33 @@ void IntegrateXpbdBody(uint index, AgentState state, float4 control, float simul
     {
         float edgeDistance = SampleBoundaryDistance(state.position);
         float onEdge = XpbdSolveDistance(XpbdBodyRadius(state)) + 0.15;
-        if (edgeDistance >= _EdgeCentreDistance)
+        float laneHash = frac(sin((float)(index + 1u) * 19.317 + 7.13) * 43758.5453);
+        float laneBias = (laneHash * 2.0 - 1.0) * 0.65;
+        float2 awayFromEdge = SampleBoundaryNormal(state.position);
+        float2 sideways = float2(-flow.y, flow.x);
+        float side = dot(awayFromEdge, sideways);
+        bool hasSide = abs(side) > 0.2;
+        // side < 0 means the nearest wall is on +sideways, matching positive laneBias.
+        bool onPreferredSide = hasSide && (side * laneBias) < 0.0;
+        float targetEdge = onPreferredSide
+            ? max(onEdge + 0.2, _EdgeCentreDistance * (1.0 - abs(laneBias) * 0.45))
+            : _EdgeCentreDistance;
+
+        if (edgeDistance >= targetEdge)
         {
             state.edgeWalk = 0.0;
+            if (hasSide && edgeDistance > onEdge + 0.25 && abs(laneBias) > 0.08)
+            {
+                desiredVelocity += sideways * (laneBias * 0.35);
+            }
         }
         else
         {
             if (edgeDistance <= onEdge || state.edgeWalk >= _EdgeWalkBeforeCentre)
                 state.edgeWalk += state.locomotionSpeed * simulationDelta;
-            float2 awayFromEdge = SampleBoundaryNormal(state.position);
-            float2 sideways = float2(-flow.y, flow.x);
-            float side = dot(awayFromEdge, sideways);
             float ramp = saturate((state.edgeWalk - _EdgeWalkBeforeCentre) / 2.0);
-            float easeIn = saturate((_EdgeCentreDistance - edgeDistance) / 0.3);
-            if (abs(side) > 0.2)
+            float easeIn = saturate((targetEdge - edgeDistance) / 0.3);
+            if (hasSide)
                 desiredVelocity += sideways * (sign(side) * 0.6 * ramp * easeIn);
         }
     }

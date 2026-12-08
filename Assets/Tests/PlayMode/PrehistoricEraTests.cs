@@ -88,7 +88,7 @@ namespace TowerDefense.Tests
             // +2 (2026-12-01): Steady Hands and Cracked Flint, second chance windows of Volley and Shrapnel.
             // -1 (2026-12-01): More Riders removed, the mammoth keeps 2 riders.
             // +2 (2026-12-02): Brute Tosser out, Rearing Slam and its two upgrades in.
-            Assert.That(nodes.Length, Is.EqualTo(78));
+            Assert.That(nodes.Length, Is.EqualTo(79));
             // The heavy spear and the volley are specials, for Challenge Sigils (user, 2026-11-18).
             foreach (var id in new[] { "spear_heavy", "spear_volley" })
             {
@@ -118,7 +118,16 @@ namespace TowerDefense.Tests
             Assert.That(byId["slingers_crew"].costs[0].currency, Is.EqualTo(CurrencyType.ChallengeToken));
             Assert.That(byId["slingers_crew"].costs[0].amount, Is.EqualTo(1));
             Assert.That(byId["slingers_crew"].costGrowthMultiplier, Is.EqualTo(1f));
-            Assert.That(byId["slingers_crew"].rankCosts, Is.EqualTo(new[] { 3, 5, 7 }));
+            Assert.That(byId["slingers_crew"].rankCosts, Is.EqualTo(new[] { 1, 2, 3 }));
+            Assert.That(byId["slingers_crew"].costs[1].currency, Is.EqualTo(CurrencyType.KillEssence));
+            Assert.That(byId["slingers_crew"].rankExtraCosts, Is.EqualTo(new[] { 100, 200, 300 }));
+            Assert.That(byId["slingers_crew"].effects[0].value, Is.EqualTo(2f));
+            Assert.That(byId["spear_crew"].maxRanks, Is.EqualTo(3));
+            Assert.That(byId["spear_crew"].costs[0].currency, Is.EqualTo(CurrencyType.ChallengeToken));
+            Assert.That(byId["spear_crew"].rankCosts, Is.EqualTo(new[] { 1, 2, 3 }));
+            Assert.That(byId["spear_crew"].costs[1].currency, Is.EqualTo(CurrencyType.KillEssence));
+            Assert.That(byId["spear_crew"].rankExtraCosts, Is.EqualTo(new[] { 100, 200, 300 }));
+            Assert.That(byId["spear_crew"].effects[0].value, Is.EqualTo(1f));
             Assert.That(byId["slingers_towers"].costGrowthMultiplier, Is.GreaterThan(1.5f));
 
             // With nothing bought no tower is unlocked.
@@ -799,6 +808,7 @@ namespace TowerDefense.Tests
             var world = CreateWorld(cleanup);
             var spear = Object.Instantiate(world.Spear);
             cleanup.Add(spear);
+            spear.crewSize = 3;
             spear.heavyDamageMultiplier = 1.5f;
             spear.poisonDamagePerSecond = 1f;
             spear.poisonSeconds = 5f;

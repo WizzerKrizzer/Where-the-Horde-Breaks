@@ -1,0 +1,890 @@
+{
+  "nodes": [
+    {
+      "id": "slingers_unlock",
+      "ranks": 1,
+      "cost": 1,
+      "growth": 1.2,
+      "currency": "KE",
+      "costs": [],
+      "needs": "",
+      "needs_max": false
+    },
+    {
+      "id": "slingers_towers",
+      "ranks": 5,
+      "cost": 0,
+      "growth": 1.2,
+      "currency": "KE",
+      "costs": [
+        3,
+        7,
+        15,
+        24,
+        46
+      ],
+      "needs": "slingers_unlock",
+      "needs_max": false
+    },
+    {
+      "id": "slingers_crew",
+      "ranks": 3,
+      "cost": 0,
+      "growth": 1.0,
+      "currency": "CS",
+      "costs": [
+        1,
+        2,
+        3
+      ],
+      "needs": "slingers_unlock",
+      "needs_max": false,
+      "extra_currency": "KE",
+      "extra_costs": [
+        100,
+        200,
+        300
+      ]
+    },
+    {
+      "id": "wall_unlock",
+      "ranks": 1,
+      "cost": 1,
+      "growth": 1.2,
+      "currency": "KE",
+      "costs": [],
+      "needs": "",
+      "needs_max": false
+    },
+    {
+      "id": "wall_health",
+      "ranks": 10,
+      "cost": 2,
+      "growth": 1.3,
+      "currency": "KE",
+      "costs": [],
+      "needs": "wall_unlock",
+      "needs_max": false
+    },
+    {
+      "id": "wall_health_more",
+      "ranks": 10,
+      "cost": 28,
+      "growth": 1.3,
+      "currency": "KE",
+      "costs": [
+        28,
+        36,
+        47,
+        61,
+        79,
+        103,
+        133,
+        173,
+        225,
+        293
+      ],
+      "needs": "wall_health",
+      "needs_max": true
+    },
+    {
+      "id": "essence_gatherers",
+      "ranks": 5,
+      "cost": 0,
+      "growth": 1.2,
+      "currency": "KE",
+      "costs": [
+        2,
+        4,
+        8,
+        10,
+        26
+      ],
+      "needs": "",
+      "needs_max": false
+    },
+    {
+      "id": "slingers_damage",
+      "ranks": 8,
+      "cost": 2,
+      "growth": 1.2,
+      "currency": "KE",
+      "costs": [],
+      "needs": "slingers_unlock",
+      "needs_max": false
+    },
+    {
+      "id": "slingers_speed",
+      "ranks": 8,
+      "cost": 3,
+      "growth": 1.2,
+      "currency": "KE",
+      "costs": [],
+      "needs": "slingers_unlock",
+      "needs_max": false
+    },
+    {
+      "id": "slingers_range",
+      "ranks": 6,
+      "cost": 4,
+      "growth": 1.25,
+      "currency": "KE",
+      "costs": [],
+      "needs": "slingers_unlock",
+      "needs_max": false
+    },
+    {
+      "id": "slingers_stun",
+      "ranks": 1,
+      "cost": 2,
+      "growth": 1.2,
+      "currency": "CS",
+      "costs": [],
+      "needs": "slingers_unlock",
+      "needs_max": false
+    },
+    {
+      "id": "slingers_stun_chance",
+      "ranks": 5,
+      "cost": 6,
+      "growth": 1.25,
+      "currency": "KE",
+      "costs": [],
+      "needs": "slingers_stun",
+      "needs_max": false
+    },
+    {
+      "id": "slingers_stun_time",
+      "ranks": 5,
+      "cost": 6,
+      "growth": 1.25,
+      "currency": "KE",
+      "costs": [],
+      "needs": "slingers_stun",
+      "needs_max": false
+    },
+    {
+      "id": "slingers_ricochet",
+      "ranks": 1,
+      "cost": 2,
+      "growth": 1.2,
+      "currency": "CS",
+      "costs": [],
+      "needs": "slingers_unlock",
+      "needs_max": false
+    },
+    {
+      "id": "slingers_ricochet_bounces",
+      "ranks": 1,
+      "cost": 28,
+      "growth": 1.5,
+      "currency": "KE",
+      "costs": [],
+      "needs": "slingers_ricochet",
+      "needs_max": false
+    },
+    {
+      "id": "slingers_ricochet_damage",
+      "ranks": 5,
+      "cost": 14,
+      "growth": 1.35,
+      "currency": "KE",
+      "costs": [],
+      "needs": "slingers_ricochet",
+      "needs_max": false
+    },
+    {
+      "id": "slingers_shrapnel",
+      "ranks": 1,
+      "cost": 2,
+      "growth": 1.2,
+      "currency": "CS",
+      "costs": [],
+      "needs": "slingers_unlock",
+      "needs_max": false
+    },
+    {
+      "id": "slingers_shrapnel_count",
+      "ranks": 4,
+      "cost": 0,
+      "growth": 1.2,
+      "currency": "KE",
+      "costs": [
+        8,
+        27,
+        92,
+        314
+      ],
+      "needs": "slingers_shrapnel",
+      "needs_max": false
+    },
+    {
+      "id": "slingers_shrapnel_damage",
+      "ranks": 5,
+      "cost": 6,
+      "growth": 1.25,
+      "currency": "KE",
+      "costs": [],
+      "needs": "slingers_shrapnel",
+      "needs_max": false
+    },
+    {
+      "id": "slingers_shrapnel_chance_more",
+      "ranks": 5,
+      "cost": 18,
+      "growth": 1.25,
+      "currency": "KE",
+      "costs": [],
+      "needs": "slingers_shrapnel_damage",
+      "needs_max": true
+    },
+    {
+      "id": "spear_unlock",
+      "ranks": 1,
+      "cost": 1,
+      "growth": 1.2,
+      "currency": "VS",
+      "costs": [],
+      "needs": "",
+      "needs_max": false
+    },
+    {
+      "id": "spear_crew",
+      "ranks": 3,
+      "cost": 0,
+      "growth": 1.0,
+      "currency": "CS",
+      "costs": [
+        1,
+        2,
+        3
+      ],
+      "extra_currency": "KE",
+      "extra_costs": [
+        100,
+        200,
+        300
+      ],
+      "needs": "spear_unlock",
+      "needs_max": false
+    },
+    {
+      "id": "spear_more",
+      "ranks": 2,
+      "cost": 0,
+      "growth": 1.0,
+      "currency": "KE",
+      "costs": [
+        168,
+        412
+      ],
+      "needs": "spear_unlock",
+      "needs_max": false
+    },
+    {
+      "id": "spear_damage",
+      "ranks": 10,
+      "cost": 6,
+      "growth": 1.2,
+      "currency": "KE",
+      "costs": [],
+      "needs": "spear_unlock",
+      "needs_max": false
+    },
+    {
+      "id": "spear_speed",
+      "ranks": 8,
+      "cost": 6,
+      "growth": 1.2,
+      "currency": "KE",
+      "costs": [],
+      "needs": "spear_unlock",
+      "needs_max": false
+    },
+    {
+      "id": "spear_range",
+      "ranks": 5,
+      "cost": 8,
+      "growth": 1.3,
+      "currency": "KE",
+      "costs": [],
+      "needs": "spear_unlock",
+      "needs_max": false
+    },
+    {
+      "id": "spear_poison",
+      "ranks": 1,
+      "cost": 3,
+      "growth": 1.2,
+      "currency": "CS",
+      "costs": [],
+      "needs": "spear_unlock",
+      "needs_max": false
+    },
+    {
+      "id": "spear_poison_damage",
+      "ranks": 5,
+      "cost": 6,
+      "growth": 1.25,
+      "currency": "KE",
+      "costs": [],
+      "needs": "spear_poison",
+      "needs_max": false
+    },
+    {
+      "id": "spear_poison_time",
+      "ranks": 5,
+      "cost": 6,
+      "growth": 1.25,
+      "currency": "KE",
+      "costs": [],
+      "needs": "spear_poison",
+      "needs_max": false
+    },
+    {
+      "id": "spear_pierce",
+      "ranks": 1,
+      "cost": 2,
+      "growth": 1.2,
+      "currency": "CS",
+      "costs": [],
+      "needs": "spear_unlock",
+      "needs_max": false
+    },
+    {
+      "id": "spear_pierce_count",
+      "ranks": 5,
+      "cost": 6,
+      "growth": 2.1,
+      "currency": "KE",
+      "costs": [],
+      "needs": "spear_pierce",
+      "needs_max": false
+    },
+    {
+      "id": "spear_pierce_keep",
+      "ranks": 5,
+      "cost": 12,
+      "growth": 1.6,
+      "currency": "KE",
+      "costs": [],
+      "needs": "spear_pierce",
+      "needs_max": false
+    },
+    {
+      "id": "spear_big_game",
+      "ranks": 1,
+      "cost": 2,
+      "growth": 1.2,
+      "currency": "CS",
+      "costs": [],
+      "needs": "spear_unlock",
+      "needs_max": false
+    },
+    {
+      "id": "spear_big_game_damage",
+      "ranks": 5,
+      "cost": 6,
+      "growth": 1.25,
+      "currency": "KE",
+      "costs": [],
+      "needs": "spear_big_game",
+      "needs_max": false
+    },
+    {
+      "id": "spear_big_game_weight",
+      "ranks": 5,
+      "cost": 6,
+      "growth": 1.25,
+      "currency": "KE",
+      "costs": [],
+      "needs": "spear_big_game",
+      "needs_max": false
+    },
+    {
+      "id": "cave_unlock",
+      "ranks": 1,
+      "cost": 1,
+      "growth": 1.2,
+      "currency": "VS",
+      "costs": [],
+      "needs": "",
+      "needs_max": false
+    },
+    {
+      "id": "cave_damage",
+      "ranks": 10,
+      "cost": 5,
+      "growth": 1.25,
+      "currency": "KE",
+      "costs": [
+        5,
+        7,
+        9,
+        11,
+        14,
+        17,
+        21,
+        26,
+        32,
+        41
+      ],
+      "needs": "cave_unlock",
+      "needs_max": false
+    },
+    {
+      "id": "cave_health",
+      "ranks": 10,
+      "cost": 5,
+      "growth": 1.25,
+      "currency": "KE",
+      "costs": [
+        5,
+        7,
+        9,
+        11,
+        14,
+        17,
+        21,
+        26,
+        32,
+        41
+      ],
+      "needs": "cave_unlock",
+      "needs_max": false
+    },
+    {
+      "id": "cave_capacity",
+      "ranks": 4,
+      "cost": 16,
+      "growth": 2.0,
+      "currency": "KE",
+      "costs": [],
+      "needs": "cave_unlock",
+      "needs_max": false
+    },
+    {
+      "id": "cave_more",
+      "ranks": 2,
+      "cost": 0,
+      "growth": 1.2,
+      "currency": "KE",
+      "costs": [
+        168,
+        412
+      ],
+      "needs": "cave_unlock",
+      "needs_max": false
+    },
+    {
+      "id": "cave_hold",
+      "ranks": 5,
+      "cost": 6,
+      "growth": 1.5,
+      "currency": "KE",
+      "costs": [],
+      "needs": "cave_unlock",
+      "needs_max": false
+    },
+    {
+      "id": "cave_respawn",
+      "ranks": 5,
+      "cost": 6,
+      "growth": 1.5,
+      "currency": "KE",
+      "costs": [],
+      "needs": "cave_health",
+      "needs_max": false
+    },
+    {
+      "id": "cave_shields",
+      "ranks": 1,
+      "cost": 1,
+      "growth": 1.2,
+      "currency": "CS",
+      "costs": [],
+      "needs": "cave_unlock",
+      "needs_max": false
+    },
+    {
+      "id": "cave_shields_strong",
+      "ranks": 5,
+      "cost": 8,
+      "growth": 1.4,
+      "currency": "KE",
+      "costs": [],
+      "needs": "cave_shields",
+      "needs_max": false
+    },
+    {
+      "id": "cave_shields_hide",
+      "ranks": 5,
+      "cost": 8,
+      "growth": 1.4,
+      "currency": "KE",
+      "costs": [],
+      "needs": "cave_shields",
+      "needs_max": false
+    },
+    {
+      "id": "cave_chief",
+      "ranks": 1,
+      "cost": 3,
+      "growth": 1.2,
+      "currency": "CS",
+      "costs": [],
+      "needs": "cave_unlock",
+      "needs_max": false
+    },
+    {
+      "id": "cave_chief_aura",
+      "ranks": 5,
+      "cost": 6,
+      "growth": 1.6,
+      "currency": "KE",
+      "costs": [],
+      "needs": "cave_chief",
+      "needs_max": false
+    },
+    {
+      "id": "cave_chief_health",
+      "ranks": 10,
+      "cost": 12,
+      "growth": 1.5,
+      "currency": "KE",
+      "costs": [],
+      "needs": "cave_chief",
+      "needs_max": false
+    },
+    {
+      "id": "cave_torches",
+      "ranks": 1,
+      "cost": 3,
+      "growth": 1.2,
+      "currency": "CS",
+      "costs": [],
+      "needs": "cave_unlock",
+      "needs_max": false
+    },
+    {
+      "id": "cave_torches_hot",
+      "ranks": 10,
+      "cost": 12,
+      "growth": 1.4,
+      "currency": "KE",
+      "costs": [],
+      "needs": "cave_torches",
+      "needs_max": false
+    },
+    {
+      "id": "cave_torches_long",
+      "ranks": 5,
+      "cost": 10,
+      "growth": 1.8,
+      "currency": "KE",
+      "costs": [],
+      "needs": "cave_torches",
+      "needs_max": false
+    },
+    {
+      "id": "rock_damage",
+      "ranks": 10,
+      "cost": 2,
+      "growth": 1.2,
+      "currency": "KE",
+      "costs": [],
+      "needs": "",
+      "needs_max": false
+    },
+    {
+      "id": "spear_auto",
+      "ranks": 1,
+      "cost": 1,
+      "growth": 1.2,
+      "currency": "CS",
+      "costs": [],
+      "needs": "rock_damage",
+      "needs_max": false
+    },
+    {
+      "id": "rock_cooldown",
+      "ranks": 8,
+      "cost": 3,
+      "growth": 1.2,
+      "currency": "KE",
+      "costs": [],
+      "needs": "",
+      "needs_max": false
+    },
+    {
+      "id": "spear_heavy",
+      "ranks": 1,
+      "cost": 3,
+      "growth": 1.2,
+      "currency": "CS",
+      "costs": [],
+      "needs": "",
+      "needs_max": false
+    },
+    {
+      "id": "spear_heavy_reach",
+      "ranks": 5,
+      "cost": 8,
+      "growth": 1.6,
+      "currency": "KE",
+      "costs": [],
+      "needs": "spear_heavy",
+      "needs_max": false
+    },
+    {
+      "id": "spear_heavy_power",
+      "ranks": 5,
+      "cost": 8,
+      "growth": 1.6,
+      "currency": "KE",
+      "costs": [],
+      "needs": "spear_heavy_reach",
+      "needs_max": false
+    },
+    {
+      "id": "spear_heavy_targets",
+      "ranks": 6,
+      "cost": 8,
+      "growth": 1.5,
+      "currency": "KE",
+      "costs": [],
+      "needs": "spear_heavy",
+      "needs_max": false
+    },
+    {
+      "id": "spear_volley",
+      "ranks": 1,
+      "cost": 4,
+      "growth": 1.2,
+      "currency": "CS",
+      "costs": [],
+      "needs": "",
+      "needs_max": false
+    },
+    {
+      "id": "spear_volley_more",
+      "ranks": 3,
+      "cost": 40,
+      "growth": 2.0,
+      "currency": "KE",
+      "costs": [],
+      "needs": "spear_volley",
+      "needs_max": false
+    },
+    {
+      "id": "spear_volley_chance",
+      "ranks": 5,
+      "cost": 6,
+      "growth": 1.25,
+      "currency": "KE",
+      "costs": [],
+      "needs": "spear_volley",
+      "needs_max": false
+    },
+    {
+      "id": "spear_volley_chance_more",
+      "ranks": 5,
+      "cost": 18,
+      "growth": 1.25,
+      "currency": "KE",
+      "costs": [],
+      "needs": "spear_volley_chance",
+      "needs_max": true
+    },
+    {
+      "id": "spear_precise",
+      "ranks": 1,
+      "cost": 3,
+      "growth": 1.2,
+      "currency": "CS",
+      "costs": [],
+      "needs": "",
+      "needs_max": false
+    },
+    {
+      "id": "mammoth_unlock",
+      "ranks": 1,
+      "cost": 1,
+      "growth": 1.2,
+      "currency": "VS",
+      "costs": [],
+      "needs": "",
+      "needs_max": false
+    },
+    {
+      "id": "mammoth_damage",
+      "ranks": 10,
+      "cost": 3,
+      "growth": 1.3,
+      "currency": "KE",
+      "costs": [],
+      "needs": "mammoth_unlock",
+      "needs_max": false
+    },
+    {
+      "id": "mammoth_health",
+      "ranks": 8,
+      "cost": 5,
+      "growth": 1.2,
+      "currency": "KE",
+      "costs": [],
+      "needs": "mammoth_unlock",
+      "needs_max": false
+    },
+    {
+      "id": "mammoth_herd",
+      "ranks": 5,
+      "cost": 4,
+      "growth": 1.3,
+      "currency": "KE",
+      "costs": [],
+      "needs": "mammoth_unlock",
+      "needs_max": false
+    },
+    {
+      "id": "mammoth_rage",
+      "ranks": 1,
+      "cost": 2,
+      "growth": 1.2,
+      "currency": "CS",
+      "costs": [],
+      "needs": "mammoth_unlock",
+      "needs_max": false
+    },
+    {
+      "id": "mammoth_rage_power",
+      "ranks": 5,
+      "cost": 6,
+      "growth": 1.3,
+      "currency": "KE",
+      "costs": [],
+      "needs": "mammoth_rage",
+      "needs_max": false
+    },
+    {
+      "id": "mammoth_rage_early",
+      "ranks": 5,
+      "cost": 6,
+      "growth": 1.4,
+      "currency": "KE",
+      "costs": [],
+      "needs": "mammoth_rage",
+      "needs_max": false
+    },
+    {
+      "id": "mammoth_riders",
+      "ranks": 1,
+      "cost": 2,
+      "growth": 1.2,
+      "currency": "CS",
+      "costs": [],
+      "needs": "mammoth_unlock",
+      "needs_max": false
+    },
+    {
+      "id": "mammoth_riders_damage",
+      "ranks": 5,
+      "cost": 6,
+      "growth": 1.25,
+      "currency": "KE",
+      "costs": [],
+      "needs": "mammoth_riders",
+      "needs_max": false
+    },
+    {
+      "id": "mammoth_armor",
+      "ranks": 1,
+      "cost": 1,
+      "growth": 1.2,
+      "currency": "CS",
+      "costs": [],
+      "needs": "mammoth_unlock",
+      "needs_max": false
+    },
+    {
+      "id": "mammoth_armor_reduce",
+      "ranks": 10,
+      "cost": 6,
+      "growth": 1.15,
+      "currency": "KE",
+      "costs": [],
+      "needs": "mammoth_armor",
+      "needs_max": false
+    },
+    {
+      "id": "mammoth_armor_thick",
+      "ranks": 5,
+      "cost": 6,
+      "growth": 1.3,
+      "currency": "KE",
+      "costs": [],
+      "needs": "mammoth_armor",
+      "needs_max": false
+    },
+    {
+      "id": "mammoth_armor_ram",
+      "ranks": 5,
+      "cost": 6,
+      "growth": 1.3,
+      "currency": "KE",
+      "costs": [],
+      "needs": "mammoth_armor",
+      "needs_max": false
+    },
+    {
+      "id": "mammoth_slam",
+      "ranks": 1,
+      "cost": 2,
+      "growth": 1.2,
+      "currency": "CS",
+      "costs": [],
+      "needs": "mammoth_unlock",
+      "needs_max": false
+    },
+    {
+      "id": "mammoth_slam_more",
+      "ranks": 5,
+      "cost": 6,
+      "growth": 1.25,
+      "currency": "KE",
+      "costs": [],
+      "needs": "mammoth_slam",
+      "needs_max": false
+    },
+    {
+      "id": "mammoth_slam_wide",
+      "ranks": 4,
+      "cost": 6,
+      "growth": 1.25,
+      "currency": "KE",
+      "costs": [],
+      "needs": "mammoth_slam",
+      "needs_max": false
+    },
+    {
+      "id": "spear_precise_chance",
+      "ranks": 10,
+      "cost": 6,
+      "growth": 1.25,
+      "currency": "KE",
+      "costs": [],
+      "needs": "spear_precise",
+      "needs_max": false
+    },
+    {
+      "id": "spear_precise_damage",
+      "ranks": 5,
+      "cost": 6,
+      "growth": 1.25,
+      "currency": "KE",
+      "costs": [],
+      "needs": "spear_precise",
+      "needs_max": false
+    }
+  ]
+}

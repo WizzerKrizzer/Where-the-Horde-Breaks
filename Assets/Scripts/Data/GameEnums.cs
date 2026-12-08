@@ -204,7 +204,11 @@ namespace TowerDefense.Data
         // Rearing Slam (user, 2026-12-02): as the mammoth's charge ends it slams down on this many
         // goblins within this many metres ahead.
         TowerBeastSlamTargetsFlat,
-        TowerBeastSlamRadiusFlat
+        TowerBeastSlamRadiusFlat,
+        // Heavier Spears (under Big-Game Hunters): shatters enemy armour for this many seconds.
+        TowerArmorBreakSecondsFlat,
+        // Armoured Mammoth: bonus damage (%) that lasts only while the mammoth still has armour.
+        TowerBeastArmorDamagePercent
     }
 
     /// <summary>The six eras of the campaign. TowerDefinition.eraIndex stores the value.</summary>

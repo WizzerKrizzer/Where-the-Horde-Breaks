@@ -164,6 +164,7 @@ namespace TowerDefense.Tests
                 {
                     id = "damage",
                     maxRanks = 3,
+                    costGrowthMultiplier = 1.5f,
                     costs = new[] { new CurrencyAmount(CurrencyType.KillEssence, 10) },
                     effects = new[] { new UpgradeEffect { type = UpgradeEffectType.ActiveWeaponDamagePercent, value = 2f } }
                 }

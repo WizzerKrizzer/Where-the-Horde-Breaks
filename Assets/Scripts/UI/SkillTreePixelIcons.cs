@@ -31,6 +31,7 @@ namespace TowerDefense.UI
             ["wall"] = "shield",
             ["wall|up"] = "health",
             ["slingers|crew"] = "slingers",
+            ["spear|crew"] = "spear",
             ["auto"] = "javelin",
             ["slam"] = "quake",
             ["slam|up"] = "quake|time",

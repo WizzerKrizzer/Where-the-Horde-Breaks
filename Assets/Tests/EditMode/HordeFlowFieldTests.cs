@@ -344,7 +344,8 @@ namespace TowerDefense.Tests
                     $"The Level 2 route teleported at step {step}.");
             }
 
-            Assert.That(field.HasReachedExit(position), Is.True, "The Level 2 flow did not reach its real exit.");
+            Assert.That(field.HasReachedExit(position), Is.True,
+                $"The Level 2 flow did not reach its real exit. Stopped at {position}, dist={field.GetDistanceToExit(position):F2}, dir={field.GetDirection(position)}.");
         }
 
         [Test]

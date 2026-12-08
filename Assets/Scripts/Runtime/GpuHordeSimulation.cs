@@ -79,6 +79,10 @@ namespace TowerDefense.Runtime
             public float LandingTimer;
             // Metres walked pressed to a road edge (HordeSimulation.compute IntegrateXpbdBody).
             public float EdgeWalk;
+            // Prevents infinite stun-lock (HordeSimulation.compute).
+            public float StunImmunityTimer;
+            public float CurrentArmor;
+            public float ArmorBreakTimer;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -266,6 +270,7 @@ namespace TowerDefense.Runtime
             public Vector2 Padding;
             // Bit 0: the burn it sets is poison (drawn green).
             public uint MarkFlags;
+            public float ArmorBreakSeconds;
         }
 
         private readonly struct TargetQueryKey : IEquatable<TargetQueryKey>
@@ -1582,6 +1587,8 @@ namespace TowerDefense.Runtime
                 Mass = Mathf.Max(0.1f, mass),
                 MaxHealth = Mathf.Max(1f, health),
                 Armor = Mathf.Max(0f, definition != null ? definition.armor : 0f),
+                CurrentArmor = Mathf.Max(0f, definition != null ? definition.armor : 0f),
+                ArmorBreakTimer = 0f,
                 PhysicalResistance = Mathf.Clamp(definition != null ? definition.physicalResistance : 0f, 0f, 0.95f),
                 FireResistance = Mathf.Clamp(definition != null ? definition.fireResistance : 0f, 0f, 0.95f),
                 SlowResistance = Mathf.Clamp(definition != null ? definition.slowResistance : 0f, 0f, 0.95f),
@@ -2089,7 +2096,8 @@ namespace TowerDefense.Runtime
             bool resetHitCount = true,
             float hitDamageKeep = 1f,
             float heavyDamageMultiplier = 1f,
-            bool poison = false)
+            bool poison = false,
+            float armorBreakSeconds = 0f)
         {
             if (disposed || queuedProjectiles.Count >= MaxProjectileCommands || damage <= 0f)
             {
@@ -2119,7 +2127,8 @@ namespace TowerDefense.Runtime
                 ResetHitCount = resetHitCount ? 1u : 0u,
                 // x: share of the damage each next goblin takes; y: multiplier on heavy goblins.
                 Padding = new Vector2(Mathf.Clamp(hitDamageKeep, 0.01f, 1f), Mathf.Max(1f, heavyDamageMultiplier)),
-                MarkFlags = poison ? 1u : 0u
+                MarkFlags = poison ? 1u : 0u,
+                ArmorBreakSeconds = Mathf.Max(0f, armorBreakSeconds)
             });
             return true;
         }
@@ -2348,7 +2357,9 @@ namespace TowerDefense.Runtime
             int skipAgent = -1,
             Vector3 pushAxis = default,
             float pushForward = 1f,
-            bool poison = false)
+            bool poison = false,
+            bool ignoreArmor = false,
+            bool heavySlowInsteadOfStun = false)
         {
             if (disposed || radius <= 0f || queuedAreaEffects.Count >= MaxAreaCommands)
             {
@@ -2378,7 +2389,7 @@ namespace TowerDefense.Runtime
                 PushAxis = new Vector2(pushAxis.x, pushAxis.z).sqrMagnitude > 0.0001f
                     ? new Vector2(pushAxis.x, pushAxis.z).normalized * Mathf.Max(0.1f, pushForward)
                     : Vector2.zero,
-                MarkFlags = poison ? 1u : 0u
+                MarkFlags = (poison ? 1u : 0u) | (ignoreArmor ? 2u : 0u) | (heavySlowInsteadOfStun ? 4u : 0u)
             };
             if (propagationRadius > 0f && knockback > 0f && maxTargets == 0)
             {

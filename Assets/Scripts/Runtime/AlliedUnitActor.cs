@@ -36,8 +36,9 @@ namespace TowerDefense.Runtime
         public float PhysicalResistance => definition != null ? Mathf.Clamp(definition.alliedUnitDamageReduction, 0f, 0.9f) : 0f;
         // The cave's chief (a special): tougher, hits harder, and the cavemen near him hit harder.
         public bool IsChief { get; private set; }
-        // Twice as hard -> 35% harder and 20% faster (calculator balance, 2026-12-02).
-        private const float ChiefDamageMultiplier = 1.35f;
+        // 30% harder and 20% faster blows, starting from 90 base health.
+        private const float ChiefDamageMultiplier = 1.3f;
+        private const float ChiefBaseHealth = 90f;
         private const float ChiefAttackSpeed = 1.2f;
         private const float ChiefAuraRadius = 4f;
         private const float ChiefScale = 1.3f;
@@ -354,13 +355,14 @@ namespace TowerDefense.Runtime
 
             var appliedDamage = target.ApplyDamage(definition.alliedUnitDamage * GetDamageMultiplier());
             owner?.RecordDamage(appliedDamage);
-            attackCooldown = Mathf.Max(0.1f, definition.alliedUnitAttackInterval / (IsChief ? ChiefAttackSpeed : 1f));
+            var interval = Mathf.Max(0.1f, definition.alliedUnitAttackInterval / (IsChief ? ChiefAttackSpeed : 1f));
+            attackCooldown = Mathf.Max(attackCooldown, -interval) + interval;
         }
 
         public void MakeChief()
         {
             IsChief = true;
-            maxHealth *= 1f + Mathf.Max(0f, definition.chiefHealthBonus);
+            maxHealth = ChiefBaseHealth * (1f + Mathf.Max(0f, definition.chiefHealthBonus)) * Mathf.Max(0.01f, TestHealthMultiplier);
             health = maxHealth;
             transform.localScale *= ChiefScale;
             if (visual != null)
@@ -448,14 +450,14 @@ namespace TowerDefense.Runtime
                 TestStrikes++;
             }
 
-            var appliedDamage = enemies.DamageHordeTarget(targetIndex, blow, transform.position);
+            var appliedDamage = enemies.DamageHordeTarget(targetIndex, blow, transform.position, ignoreArmor: true);
             // Only the chief's blows hurt the goblins next to the one struck (user, 2026-11-11).
             if (appliedDamage > 0f && IsChief && definition.alliedUnitSplashTargets > 1)
             {
                 // Only the damage really done counts (2026-11-18), reported by the horde.
                 var chiefOwner = owner;
                 enemies.DamageInRadius(targetPosition, CavemanSplashRadius, blow, definition.alliedUnitSplashTargets - 1, out _, targetIndex,
-                    amount => chiefOwner?.RecordDamage(amount));
+                    amount => chiefOwner?.RecordDamage(amount), ignoreArmor: true);
             }
 
             owner?.RecordDamage(appliedDamage);
@@ -463,7 +465,8 @@ namespace TowerDefense.Runtime
             {
                 LightTorchBurn(targetPosition);
             }
-            attackCooldown = Mathf.Max(0.1f, definition.alliedUnitAttackInterval / (IsChief ? ChiefAttackSpeed : 1f));
+            var interval = Mathf.Max(0.1f, definition.alliedUnitAttackInterval / (IsChief ? ChiefAttackSpeed : 1f));
+            attackCooldown = Mathf.Max(attackCooldown, -interval) + interval;
         }
 
         private void UpdateArcherCombat(EnemyActor target)

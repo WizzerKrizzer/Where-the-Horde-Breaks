@@ -25,12 +25,14 @@ SIZE = 128
 # Keys that also get badge variants (the special's two Kill Essence upgrades).
 BADGED = {'crit': ('plus', 'up'), 'rage': ('up', 'fast'), 'armor': ('up', 'fast'), 'riders': ('plus', 'up'),
           'stun': ('up', 'time'), 'ricochet': ('plus', 'up'), 'shrapnel': ('plus', 'up'),
-          'poison': ('up', 'time'), 'pierce': ('plus', 'up'), 'biggame': ('up',), 'spear': ('up',)}
+          'poison': ('up', 'time'), 'pierce': ('plus', 'up'), 'biggame': ('up',), 'spear': ('up',),
+          'cave': ('plus', 'time'), 'shield': ('up', 'plus'), 'chief': ('up', 'heart'), 'torch': ('up', 'time')}
 # Keys snapped to real 32x32 pixel art by pixelate_icon.py (user, 2026-11-12: "it looks too AI").
 PIXELATED = set()
 OUTLINE = (26, 22, 18, 255)
 GREEN = (166, 227, 140, 255)
 YELLOW = (240, 200, 70, 255)
+RED = (232, 86, 78, 255)
 WHITE = (240, 236, 224, 255)
 
 
@@ -83,6 +85,10 @@ def badge(image, kind):
     elif kind == 'fast':
         for x0 in (10, 12):
             draw.line([(x0 * s + s / 2, 10 * s + s / 2), ((x0 + 2) * s + s / 2, 12 * s + s / 2), (x0 * s + s / 2, 14 * s + s / 2)], fill=YELLOW, width=int(s))
+    elif kind == 'heart':
+        draw.ellipse([9.8 * s, 10.0 * s, 12.6 * s, 12.8 * s], fill=RED)
+        draw.ellipse([12.4 * s, 10.0 * s, 15.2 * s, 12.8 * s], fill=RED)
+        draw.polygon([(9.9 * s, 11.8 * s), (15.1 * s, 11.8 * s), (12.5 * s, 15.3 * s)], fill=RED)
     else:
         draw.polygon([(12.5 * s, 9.6 * s), (15.2 * s, 13 * s), (9.8 * s, 13 * s)], fill=GREEN)
         draw.rectangle([11 * s, 13 * s, 14 * s - 1, 15.6 * s], fill=GREEN)
