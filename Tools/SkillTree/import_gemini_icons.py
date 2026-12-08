@@ -25,8 +25,21 @@ SIZE = 128
 # Keys that also get badge variants (the special's two Kill Essence upgrades).
 BADGED = {'crit': ('plus', 'up'), 'rage': ('up', 'fast'), 'armor': ('up', 'fast'), 'riders': ('plus', 'up'),
           'stun': ('up', 'time'), 'ricochet': ('plus', 'up'), 'shrapnel': ('plus', 'up'),
-          'poison': ('up', 'time'), 'pierce': ('plus', 'up'), 'biggame': ('up',), 'spear': ('up',),
-          'cave': ('plus', 'time'), 'shield': ('up', 'plus'), 'chief': ('up', 'heart'), 'torch': ('up', 'time')}
+          'poison': ('up', 'time'), 'pierce': ('plus', 'up'), 'biggame': ('up',),
+          'spear': ('up', 'plus', 'crew'), 'slingers': ('plus', 'crew'),
+          'heavyspear': ('plus', 'up'), 'volley': ('plus', 'up'), 'fire': ('up', 'fast'),
+          'wall': ('up',), 'slam': ('up', 'wide'),
+          'cave': ('plus', 'time', 'crew', 'up'), 'shield': ('up', 'plus'), 'chief': ('up', 'heart'), 'torch': ('up', 'time')}
+# Unit/weapon icons paired with a 3D low-poly stat icon stamped in the bottom-right corner.
+ICON_BADGES = {
+    'wall': ('health',),
+    'slingers': ('damage', 'speed', 'range'),
+    'spear': ('damage', 'speed', 'range'),
+    'mammoth': ('damage', 'health', 'cooldown'),
+    'cave': ('damage', 'health', 'cooldown'),
+    'chief': ('health',),
+    'javelin': ('damage', 'cooldown'),
+}
 # Keys snapped to real 32x32 pixel art by pixelate_icon.py (user, 2026-11-12: "it looks too AI").
 PIXELATED = set()
 OUTLINE = (26, 22, 18, 255)
@@ -89,10 +102,33 @@ def badge(image, kind):
         draw.ellipse([9.8 * s, 10.0 * s, 12.6 * s, 12.8 * s], fill=RED)
         draw.ellipse([12.4 * s, 10.0 * s, 15.2 * s, 12.8 * s], fill=RED)
         draw.polygon([(9.9 * s, 11.8 * s), (15.1 * s, 11.8 * s), (12.5 * s, 15.3 * s)], fill=RED)
+    elif kind == 'wide':
+        draw.rectangle([10.8 * s, 12.0 * s, 14.2 * s, 13.0 * s], fill=YELLOW)
+        draw.polygon([(9.5 * s, 12.5 * s), (11.3 * s, 10.7 * s), (11.3 * s, 14.3 * s)], fill=YELLOW)
+        draw.polygon([(15.5 * s, 12.5 * s), (13.7 * s, 10.7 * s), (13.7 * s, 14.3 * s)], fill=YELLOW)
+    elif kind == 'crew':
+        draw.ellipse([11.2 * s, 9.7 * s, 13.8 * s, 12.2 * s], fill=YELLOW)
+        draw.polygon([(10.0 * s, 15.4 * s), (10.6 * s, 12.6 * s), (14.4 * s, 12.6 * s), (15.0 * s, 15.4 * s)], fill=YELLOW)
     else:
         draw.polygon([(12.5 * s, 9.6 * s), (15.2 * s, 13 * s), (9.8 * s, 13 * s)], fill=GREEN)
         draw.rectangle([11 * s, 13 * s, 14 * s - 1, 15.6 * s], fill=GREEN)
     return image
+
+
+def icon_badge(base_image, overlay_image):
+    """Stamps a 3D stat icon (damage/health/speed/range/cooldown) in the bottom-right corner."""
+    out = base_image.copy()
+    plate = Image.new('RGBA', (SIZE, SIZE), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(plate)
+    pad = 60
+    draw.ellipse([pad, pad, SIZE - 1, SIZE - 1], fill=(26, 22, 18, 235), outline=(64, 54, 42, 255), width=2)
+    out = Image.alpha_composite(out, plate)
+    badge_size = 56
+    mini = overlay_image.convert('RGBa').resize((badge_size, badge_size), Image.LANCZOS).convert('RGBA')
+    offset = pad + (SIZE - pad - badge_size) // 2
+    layer = Image.new('RGBA', (SIZE, SIZE), (0, 0, 0, 0))
+    layer.paste(mini, (offset, offset), mini)
+    return Image.alpha_composite(out, layer)
 
 
 def drop_specks(mask, smallest=600):
@@ -177,6 +213,7 @@ def main():
     if not os.path.isdir(SOURCE):
         sys.exit('No Gemini icons in ' + SOURCE)
     os.makedirs(TARGET, exist_ok=True)
+    converted = {}
     for name in sorted(os.listdir(SOURCE)):
         key, ext = os.path.splitext(name)
         if ext.lower() not in ('.jpg', '.jpeg', '.png'):
@@ -188,11 +225,22 @@ def main():
             print(key, '(pixel art 32x32)')
             continue
         image = convert(os.path.join(SOURCE, name))
+        converted[key] = image
         image.save(os.path.join(TARGET, key + '.png'))
         print(key)
         for kind in BADGED.get(key, ()):
             badge(image.copy(), kind).save(os.path.join(TARGET, key + '_' + kind + '.png'))
             print(key + '_' + kind)
+
+    for base_key, overlays in ICON_BADGES.items():
+        if base_key not in converted:
+            continue
+        for overlay_key in overlays:
+            if overlay_key not in converted:
+                continue
+            composed = icon_badge(converted[base_key], converted[overlay_key])
+            composed.save(os.path.join(TARGET, base_key + '_' + overlay_key + '.png'))
+            print(base_key + '_' + overlay_key)
 
 
 if __name__ == '__main__':

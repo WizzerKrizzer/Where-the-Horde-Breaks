@@ -1081,9 +1081,9 @@ namespace TowerDefense.Runtime
                 // TEMPORARY numbers: 20 health, +5 a rank.
                 TreeNode("wall_unlock", "Palisade", "Build the wall across the end of the road (20 health).", "wall", new Vector2(130f, -300f), 1, CurrencyType.KillEssence, 1, 1.2f, "volley_core", true,
                     TreeEffect(UpgradeEffectType.UnlockWall, 1f)),
-                TreeNode("wall_health", "Thicker Stakes", "The wall has 5 more health.", "wall|up", new Vector2(220f, -385f), 10, CurrencyType.KillEssence, 2, 1.3f, "wall_unlock", false,
+                TreeNode("wall_health", "Thicker Stakes", "The wall has 5 more health.", "wall|health", new Vector2(220f, -385f), 10, CurrencyType.KillEssence, 2, 1.3f, "wall_unlock", false,
                     TreeEffect(UpgradeEffectType.WallHealthFlat, 5f)),
-                MinLevel(2, NeedsPrerequisiteMaxed(RankCosts(TreeNode("wall_health_more", "Reinforced Stakes", "The wall has 5 more health. Opens in Level 2 once Thicker Stakes is full.", "wall|up", new Vector2(310f, -455f), 10, CurrencyType.KillEssence, 28, 1.3f, "wall_health", false,
+                MinLevel(2, NeedsPrerequisiteMaxed(RankCosts(TreeNode("wall_health_more", "Reinforced Stakes", "The wall has 5 more health. Opens in Level 2 once Thicker Stakes is full.", "wall|health", new Vector2(310f, -455f), 10, CurrencyType.KillEssence, 28, 1.3f, "wall_health", false,
                     TreeEffect(UpgradeEffectType.WallHealthFlat, 5f)), 28, 36, 47, 61, 79, 103, 133, 173, 225, 293))),
                 // Income (user, 2026-11-18): Kill Essence after every run, won or lost. TEMPORARY numbers.
                 // +3 a rank (user, 2026-11-18), five ranks: 2, 4, 8, then 10 and 26 (user, 2026-11-19:
@@ -1091,11 +1091,11 @@ namespace TowerDefense.Runtime
                 RankCosts(TreeNode("essence_gatherers", "Gatherers", "+3 Kill Essence after each run.", "essence", new Vector2(0f, -200f), 5, CurrencyType.KillEssence, 2, 2f, "volley_core", false,
                     TreeEffect(UpgradeEffectType.LevelEndKillEssenceFlat, 3f)), 0, 0, 0, 10, 26),
                 // Slinger stones +12% a rank and throws +8% a rank (user, 2026-11-18; they were 10% and 6%).
-                TreeNode("slingers_damage", "Heavier Stones", "Slinger stones hit harder.", "damage", new Vector2(-481f, -18f), 8, CurrencyType.KillEssence, 2, 1.2f, "slingers_unlock", false,
+                TreeNode("slingers_damage", "Heavier Stones", "Slinger stones hit harder.", "slingers|damage", new Vector2(-481f, -18f), 8, CurrencyType.KillEssence, 2, 1.2f, "slingers_unlock", false,
                     TreeEffect(UpgradeEffectType.TowerDamagePercent, 12f, "slingers")),
-                TreeNode("slingers_speed", "Quick Slings", "Slingers throw faster.", "speed", new Vector2(-667f, 48f), 8, CurrencyType.KillEssence, 3, 1.2f, "slingers_unlock", false,
+                TreeNode("slingers_speed", "Quick Slings", "Slingers throw faster.", "slingers|speed", new Vector2(-667f, 48f), 8, CurrencyType.KillEssence, 3, 1.2f, "slingers_unlock", false,
                     TreeEffect(UpgradeEffectType.TowerFireRatePercent, 8f, "slingers")),
-                TreeNode("slingers_range", "Long Cords", "Slingers reach further.", "range", new Vector2(-571f, 13f), 6, CurrencyType.KillEssence, 4, 1.25f, "slingers_unlock", false,
+                TreeNode("slingers_range", "Long Cords", "Slingers reach further.", "slingers|range", new Vector2(-571f, 13f), 6, CurrencyType.KillEssence, 4, 1.25f, "slingers_unlock", false,
                     TreeEffect(UpgradeEffectType.TowerRangeFlat, 0.4f, "slingers")),
                 // Specials toned down (user, 2026-11-24): each alone won level 2 at once. TEMPORARY numbers.
                 TreeNode("slingers_stun", "Stunning Stones", "Special: a stone sometimes (12%) stuns the goblin it hits and up to 6 around it, for 0.7 s; those around take 8% of the stone.", "stun", new Vector2(-674f, 153f), 1, CurrencyType.ChallengeToken, 2, 1.2f, "slingers_unlock", true,
@@ -1128,11 +1128,11 @@ namespace TowerDefense.Runtime
                     TreeEffect(UpgradeEffectType.TowerCrewFlat, 1f, "spear_thrower")), CurrencyType.KillEssence, 100), 1, 2, 3), 100, 200, 300),
                 RankCosts(TreeNode("spear_more", "More Spear Throwers", "One more Spear Thrower tower can be built (up to 3).", "spear|plus", new Vector2(345f, 10f), 2, CurrencyType.KillEssence, 168, 1f, "spear_unlock", false,
                     TreeEffect(UpgradeEffectType.PerTypeTowerLimitFlat, 1f, "spear_thrower")), 168, 412),
-                TreeNode("spear_damage", "Flint Heads", "Spears hit harder.", "damage", new Vector2(290f, -153f), 10, CurrencyType.KillEssence, 6, 1.2f, "spear_unlock", false,
+                TreeNode("spear_damage", "Flint Heads", "Spears hit harder.", "spear|damage", new Vector2(290f, -153f), 10, CurrencyType.KillEssence, 6, 1.2f, "spear_unlock", false,
                     TreeEffect(UpgradeEffectType.TowerDamagePercent, 8f, "spear_thrower")),
-                TreeNode("spear_speed", "Practised Throw", "Spear Throwers throw faster.", "speed", new Vector2(562f, 0f), 8, CurrencyType.KillEssence, 6, 1.2f, "spear_unlock", false,
+                TreeNode("spear_speed", "Practised Throw", "Spear Throwers throw faster.", "spear|speed", new Vector2(562f, 0f), 8, CurrencyType.KillEssence, 6, 1.2f, "spear_unlock", false,
                     TreeEffect(UpgradeEffectType.TowerFireRatePercent, 8f, "spear_thrower")),
-                TreeNode("spear_range", "Long Atlatls", "Spears reach further.", "range", new Vector2(406f, 34f), 5, CurrencyType.KillEssence, 8, 1.3f, "spear_unlock", false,
+                TreeNode("spear_range", "Long Atlatls", "Spears reach further.", "spear|range", new Vector2(406f, 34f), 5, CurrencyType.KillEssence, 8, 1.3f, "spear_unlock", false,
                     TreeEffect(UpgradeEffectType.TowerRangeFlat, 0.5f, "spear_thrower")),
                 TreeNode("spear_poison", "Poisoned Tips", "Special: a spear poisons the goblin it hits and a cloud poisons up to 3 around it, 0.9 damage a second for 3 s.", "poison", new Vector2(596f, -187f), 1, CurrencyType.ChallengeToken, 3, 1.2f, "spear_unlock", true,
                     TreeEffect(UpgradeEffectType.TowerPoisonDamagePerSecondFlat, 0.9f, "spear_thrower"), TreeEffect(UpgradeEffectType.TowerPoisonSecondsFlat, 3f, "spear_thrower"),
@@ -1155,11 +1155,11 @@ namespace TowerDefense.Runtime
                     TreeEffect(UpgradeEffectType.TowerArmorBreakSecondsFlat, 1f, "spear_thrower")),
                 TreeNode("mammoth_unlock", "Tamed Mammoth", "A mammoth that charges into the horde, trampling and throwing goblins aside. Costs a Victory Sigil.", "mammoth", new Vector2(484f, 129f), 1, CurrencyType.VictorySigil, 1, 1.2f, "volley_core", true,
                     TreeEffect(UpgradeEffectType.UnlockTower, 1f, "mammoth")),
-                TreeNode("mammoth_damage", "Heavy Tread", "The mammoth tramples harder while charging (does not affect fighting after the charge).", "damage", new Vector2(662f, 193f), 10, CurrencyType.KillEssence, 3, 1.3f, "mammoth_unlock", false,
+                TreeNode("mammoth_damage", "Heavy Tread", "The mammoth tramples harder while charging (does not affect fighting after the charge).", "mammoth|damage", new Vector2(662f, 193f), 10, CurrencyType.KillEssence, 3, 1.3f, "mammoth_unlock", false,
                     TreeEffect(UpgradeEffectType.TowerDamagePercent, 8f, "mammoth")),
-                TreeNode("mammoth_health", "Thick Fur", "The mammoth has 6 more health.", "health", new Vector2(298f, 224f), 8, CurrencyType.KillEssence, 5, 1.2f, "mammoth_unlock", false,
+                TreeNode("mammoth_health", "Thick Fur", "The mammoth has 6 more health.", "mammoth|health", new Vector2(298f, 224f), 8, CurrencyType.KillEssence, 5, 1.2f, "mammoth_unlock", false,
                     TreeEffect(UpgradeEffectType.TowerHealthFlat, 6f, "mammoth")),
-                TreeNode("mammoth_herd", "Bigger Herd", "The next mammoth is ready sooner.", "cooldown", new Vector2(490f, 277f), 5, CurrencyType.KillEssence, 4, 1.3f, "mammoth_unlock", false,
+                TreeNode("mammoth_herd", "Bigger Herd", "The next mammoth is ready sooner.", "mammoth|cooldown", new Vector2(490f, 277f), 5, CurrencyType.KillEssence, 4, 1.3f, "mammoth_unlock", false,
                     TreeEffect(UpgradeEffectType.TowerFireRatePercent, 8f, "mammoth")),
                 TreeNode("mammoth_rage", "Rage", "Special: below 30% health the mammoth scoops 20% faster and harder.", "rage", new Vector2(640f, 78f), 1, CurrencyType.ChallengeToken, 2, 1.2f, "mammoth_unlock", true,
                     TreeEffect(UpgradeEffectType.TowerBeastRagePercent, 20f, "mammoth"), TreeEffect(UpgradeEffectType.TowerBeastRageThresholdPercent, 30f, "mammoth")),
@@ -1192,20 +1192,20 @@ namespace TowerDefense.Runtime
                 TreeNode("cave_unlock", "Cave", "Cavemen with bones come out and hold the goblins back on the road. Costs a Victory Sigil.", "cave", new Vector2(-473f, -136f), 1, CurrencyType.VictorySigil, 1, 1.2f, "volley_core", true,
                     TreeEffect(UpgradeEffectType.UnlockTower, 1f, "cave")),
                 // Bigger Bones and Tough Hides 8% a rank (user, 2026-11-27; were 10%).
-                RankCosts(TreeNode("cave_damage", "Bigger Bones", "Cavemen hit harder.", "damage", new Vector2(-295f, -227f), 10, CurrencyType.KillEssence, 5, 1.25f, "cave_unlock", false,
+                RankCosts(TreeNode("cave_damage", "Bigger Bones", "Cavemen hit harder.", "cave|damage", new Vector2(-295f, -227f), 10, CurrencyType.KillEssence, 5, 1.25f, "cave_unlock", false,
                     TreeEffect(UpgradeEffectType.BarracksUnitDamagePercent, 4f, "cave")), 5, 7, 9, 11, 14, 17, 21, 26, 32, 41),
-                RankCosts(TreeNode("cave_health", "Tough Hides", "Cavemen have more health.", "health", new Vector2(-617f, -190f), 10, CurrencyType.KillEssence, 5, 1.25f, "cave_unlock", false,
+                RankCosts(TreeNode("cave_health", "Tough Hides", "Cavemen have more health.", "cave|health", new Vector2(-617f, -190f), 10, CurrencyType.KillEssence, 5, 1.25f, "cave_unlock", false,
                     TreeEffect(UpgradeEffectType.BarracksUnitHealthPercent, 4f, "cave")), 5, 7, 9, 11, 14, 17, 21, 26, 32, 41),
                 // 16, 32, 64, 128 Kill Essence: each twice the one before (user, 2026-11-27; was 8 x1.5).
-                TreeNode("cave_capacity", "Bigger Tribe", "One more caveman can be out at once (up to 5).", "capacity", new Vector2(-401f, 25f), 4, CurrencyType.KillEssence, 16, 2f, "cave_unlock", false,
+                TreeNode("cave_capacity", "Bigger Tribe", "One more caveman can be out at once (up to 5).", "cave|crew", new Vector2(-401f, 25f), 4, CurrencyType.KillEssence, 16, 2f, "cave_unlock", false,
                     TreeEffect(UpgradeEffectType.BarracksUnitCapacityFlat, 1f, "cave")),
                 // A second cave for 168 and a third for 412 Kill Essence (user, 2026-11-27).
                 RankCosts(TreeNode("cave_more", "More Caves", "One more Cave can be built (up to 3).", "cave|plus", new Vector2(-330f, -30f), 2, CurrencyType.KillEssence, 168, 1f, "cave_unlock", false,
                     TreeEffect(UpgradeEffectType.PerTypeTowerLimitFlat, 1f, "cave")), 168, 412),
                 // How many goblins each caveman holds, and how soon a new one comes (user, 2026-11-27): 6 KE, x1.5 a rank. TEMPORARY numbers.
-                TreeNode("cave_hold", "Stand Firm", "Each caveman holds 1 more goblin back.", "capacity|up", new Vector2(-555f, -55f), 5, CurrencyType.KillEssence, 6, 1.5f, "cave_unlock", false,
+                TreeNode("cave_hold", "Stand Firm", "Each caveman holds 1 more goblin back.", "cave|up", new Vector2(-555f, -55f), 5, CurrencyType.KillEssence, 6, 1.5f, "cave_unlock", false,
                     TreeEffect(UpgradeEffectType.BarracksUnitBlockFlat, 1f, "cave")),
-                TreeNode("cave_respawn", "Quick Tribe", "A new caveman comes out 10% sooner.", "cave|time", new Vector2(-780f, -260f), 5, CurrencyType.KillEssence, 6, 1.5f, "cave_health", false,
+                TreeNode("cave_respawn", "Quick Tribe", "A new caveman comes out 10% sooner.", "cave|cooldown", new Vector2(-780f, -260f), 5, CurrencyType.KillEssence, 6, 1.5f, "cave_health", false,
                     TreeEffect(UpgradeEffectType.BarracksRespawnCooldownPercent, 10f, "cave")),
                 TreeNode("cave_shields", "Shields", "Special: the cavemen carry shields and take 25% less damage.", "shield", new Vector2(-627f, -87f), 1, CurrencyType.ChallengeToken, 1, 1.2f, "cave_unlock", true,
                     TreeEffect(UpgradeEffectType.TowerUnitDamageReductionPercent, 25f, "cave")),
@@ -1219,7 +1219,7 @@ namespace TowerDefense.Runtime
                     TreeEffect(UpgradeEffectType.TowerChiefAuraPercent, 20f, "cave")),
                 TreeNode("cave_chief_aura", "War Cry", "Chief: the cavemen near him hit 10% harder.", "chief|up", new Vector2(-275f, -345f), 5, CurrencyType.KillEssence, 6, 1.6f, "cave_chief", false,
                     TreeEffect(UpgradeEffectType.TowerChiefAuraPercent, 10f, "cave")),
-                TreeNode("cave_chief_health", "Old Warrior", "Chief: 8% more health.", "chief|heart", new Vector2(-199f, -283f), 10, CurrencyType.KillEssence, 12, 1.5f, "cave_chief", false,
+                TreeNode("cave_chief_health", "Old Warrior", "Chief: 8% more health.", "chief|health", new Vector2(-199f, -283f), 10, CurrencyType.KillEssence, 12, 1.5f, "cave_chief", false,
                     TreeEffect(UpgradeEffectType.TowerChiefHealthPercent, 8f, "cave")),
                 TreeNode("cave_torches", "Torches", "Special: each blow of a caveman sets up to 6 goblins around burning, 2.5 damage a second for 3 s.", "torch", new Vector2(-533f, -259f), 1, CurrencyType.ChallengeToken, 3, 1.2f, "cave_unlock", true,
                     TreeEffect(UpgradeEffectType.TowerTorchBurnDamagePerSecondFlat, 2.5f, "cave"), TreeEffect(UpgradeEffectType.TowerTorchBurnSecondsFlat, 3f, "cave"),
@@ -1229,13 +1229,13 @@ namespace TowerDefense.Runtime
                 TreeNode("cave_torches_long", "Pitch", "Torches: the burn lasts 0.5 s longer.", "torch|time", new Vector2(-499f, -356f), 5, CurrencyType.KillEssence, 10, 1.8f, "cave_torches", false,
                     TreeEffect(UpgradeEffectType.TowerTorchBurnSecondsFlat, 0.5f, "cave")),
                 // A rank of spear speed is 6% (user, 2026-11-18; it was 5%).
-                TreeNode("rock_damage", "Sharper Flint", "The spear hits harder.", "damage", new Vector2(-46f, 146f), 10, CurrencyType.KillEssence, 2, 1.2f, "volley_core", false,
+                TreeNode("rock_damage", "Sharper Flint", "The spear hits harder.", "javelin|damage", new Vector2(-46f, 146f), 10, CurrencyType.KillEssence, 2, 1.2f, "volley_core", false,
                     TreeEffect(UpgradeEffectType.ActiveWeaponDamagePercent, 10f)),
                 // The spear throws itself (user, 2026-11-19): a click turns it on and off, and it throws
                 // at the pointer whenever it is ready. 2 Challenge Sigils, above Sharper Flint.
                 TreeNode("spear_auto", "Auto Throw", "Special: click once and the spear throws itself at the pointer whenever it is ready; click again to stop.", "auto", new Vector2(-88f, 277f), 1, CurrencyType.ChallengeToken, 1, 1f, "rock_damage", true,
                     TreeEffect(UpgradeEffectType.ActiveWeaponAutoFireUnlock, 1f)),
-                TreeNode("rock_cooldown", "Quick Hands", "The next spear is ready sooner.", "cooldown", new Vector2(-109f, -98f), 8, CurrencyType.KillEssence, 3, 1.2f, "volley_core", false,
+                TreeNode("rock_cooldown", "Quick Hands", "The next spear is ready sooner.", "javelin|cooldown", new Vector2(-109f, -98f), 8, CurrencyType.KillEssence, 3, 1.2f, "volley_core", false,
                     TreeEffect(UpgradeEffectType.ActiveWeaponCooldownPercent, 6f)),
                 // Spear upgrades (user, 2026-11-12), all prices and numbers TEMPORARY. The heavy spear and
                 // the volley are specials too (user, 2026-11-18), bought with Challenge Sigils like the
