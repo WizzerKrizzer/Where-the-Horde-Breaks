@@ -33,6 +33,11 @@ namespace TowerDefense.Runtime
         public static void SpawnPebble(Vector3 from, Vector3 to, Color color, float travelDuration, float hopHeight, float size,
             Action<Vector3> onLanded = null)
         {
+            if (EffectsQuality.SkipAnimations && onLanded == null)
+            {
+                return;
+            }
+
             var go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             go.name = "HordePebbleVisual";
             go.transform.position = from;
@@ -57,6 +62,11 @@ namespace TowerDefense.Runtime
 
         public static void Spawn(Vector3 from, Vector3 to, Color color, bool arcProjectile, float travelDuration, float markerRadius, Action<Vector3, Vector3> onTravel, uint trackedProjectileId = 0u)
         {
+            if (EffectsQuality.SkipAnimations && onTravel == null)
+            {
+                return;
+            }
+
             var go = GameObject.CreatePrimitive(arcProjectile ? PrimitiveType.Sphere : PrimitiveType.Capsule);
             go.name = arcProjectile ? "HordeBoulderVisual" : "HordeProjectileVisual";
             go.transform.position = from;
@@ -208,6 +218,11 @@ namespace TowerDefense.Runtime
 
         private static void SpawnImpactMarker(Vector3 position, Color color, bool arcProjectile, float radius)
         {
+            if (EffectsQuality.SkipAnimations)
+            {
+                return;
+            }
+
             var marker = GameObject.CreatePrimitive(arcProjectile ? PrimitiveType.Cylinder : PrimitiveType.Sphere);
             marker.name = arcProjectile ? "HordeBoulderImpactMarker" : "HordeProjectileImpactMarker";
             marker.transform.position = position + Vector3.up * 0.035f;

@@ -967,7 +967,12 @@ namespace TowerDefense.UI
             var text = new StringBuilder();
             for (var i = 0; i < node.effects.Length; i++)
             {
-                var increase = FormatEffectRankIncrease(node.effects[i]);
+                var displayEffect = node.effects[i];
+                if (rank == 0 && displayEffect.firstRankValue != 0f)
+                {
+                    displayEffect.value = displayEffect.firstRankValue;
+                }
+                var increase = FormatEffectRankIncrease(displayEffect);
                 var transition = FormatEffectProgression(node.effects[i], remainingRanks, hasNextRank);
                 var line = string.IsNullOrWhiteSpace(transition)
                     ? increase
@@ -1238,16 +1243,19 @@ namespace TowerDefense.UI
                 case UpgradeEffectType.ActiveWeaponQuakeSecondsFlat: return "Quake Stun Seconds";
                 case UpgradeEffectType.TowerPierceFalloffPercent: return $"{target} Pierce Damage Kept";
                 case UpgradeEffectType.TowerHeavyDamagePercent: return $"{target} Damage vs Heavy %";
-                case UpgradeEffectType.TowerArmorBreakSecondsFlat: return $"{target} Armour Break Seconds";
+                case UpgradeEffectType.TowerArmorDamagePercent: return $"{target} Armoured Damage %";
                 case UpgradeEffectType.TowerPoisonDamagePerSecondFlat: return $"{target} Poison Damage/sec";
                 case UpgradeEffectType.TowerPoisonSecondsFlat: return $"{target} Poison Seconds";
                 case UpgradeEffectType.TowerBeastArmorFlat: return $"{target} Armour";
                 case UpgradeEffectType.TowerBeastArmorDamagePercent: return $"{target} Armoured Damage %";
+                case UpgradeEffectType.TowerBeastMeleeDamagePercent: return $"{target} Melee Damage %";
+                case UpgradeEffectType.TowerBeastMaxActiveFlat: return $"{target} Active per Pen";
                 case UpgradeEffectType.TowerBeastCrowdPercent: return $"{target} Crowd Push %";
                 case UpgradeEffectType.TowerBeastRidersFlat: return $"{target} Riders";
                 case UpgradeEffectType.TowerBeastRiderDamageFlat: return $"{target} Rider Damage";
                 case UpgradeEffectType.TowerBeastSlamTargetsFlat: return $"{target} Slam Goblins";
                 case UpgradeEffectType.TowerBeastSlamRadiusFlat: return $"{target} Slam Reach";
+                case UpgradeEffectType.TowerBeastSlamStunSecondsFlat: return $"{target} Slam Stun";
                 case UpgradeEffectType.TowerBeastRagePercent: return $"{target} Rage %";
                 case UpgradeEffectType.TowerBeastRageThresholdPercent: return $"{target} Rage Below Health %";
                 case UpgradeEffectType.TowerUnitDamageReductionPercent: return effect.targetId == "mammoth" ? $"{target} Armoured Reduction %" : $"{target} Shield %";
@@ -1304,8 +1312,10 @@ namespace TowerDefense.UI
                 case UpgradeEffectType.BarracksUnitBlockFlat: return $"+{effect.value:0.#} held";
                 case UpgradeEffectType.ActiveWeaponSplashDamagePercent: return $"+{effect.value:0.#}% shake damage";
                 case UpgradeEffectType.ActiveWeaponSplashTargetsFlat: return $"+{effect.value:0.#} goblins shaken";
-                case UpgradeEffectType.TowerArmorBreakSecondsFlat: return $"+{effect.value:0.#}s armour break";
+                case UpgradeEffectType.TowerArmorDamagePercent: return $"+{effect.value:0.#}% armoured damage";
                 case UpgradeEffectType.TowerBeastArmorDamagePercent: return $"+{effect.value:0.#}% armoured damage";
+                case UpgradeEffectType.TowerBeastMeleeDamagePercent: return $"+{effect.value:0.#}% melee damage";
+                case UpgradeEffectType.TowerBeastMaxActiveFlat: return $"+{effect.value:0} active mammoth";
                 case UpgradeEffectType.UnlockTower: return FormatTowerUnlockText(effect.targetId);
                 case UpgradeEffectType.UnlockEra: return "Unlock era";
                 default: return string.Empty;

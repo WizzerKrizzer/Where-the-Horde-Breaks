@@ -24,6 +24,11 @@ namespace TowerDefense.Runtime
         // Spear Throwers: the hunters standing on the rock (greybox markers) and whose throw is next.
         private Transform[] crewMarkers;
         private int nextThrower;
+        // Mammoths sharing this pen (1 by default, up to 3 with concurrent-spawn upgrades).
+        private readonly List<BeastCharge> beastCharges = new();
+        private float nextBeastReadyTime;
+
+        public bool HasMultipleBeasts => beastCharges.Count > 1;
 
         public TowerDefinition Definition => definition;
         public float DamageMultiplier => damageMultiplier;
@@ -99,8 +104,16 @@ namespace TowerDefense.Runtime
             }
             else if (towerDefinition.behavior == TowerBehavior.Charge)
             {
-                var charge = GetComponent<BeastCharge>() ?? gameObject.AddComponent<BeastCharge>();
-                charge.Initialize(this, towerDefinition, enemies);
+                var maxActive = Mathf.Max(1, towerDefinition.beastMaxActive);
+                var existing = GetComponents<BeastCharge>();
+                beastCharges.Clear();
+                nextBeastReadyTime = 0f;
+                for (var i = 0; i < maxActive; i++)
+                {
+                    var charge = i < existing.Length ? existing[i] : gameObject.AddComponent<BeastCharge>();
+                    charge.Initialize(this, towerDefinition, enemies, ownsPen: i == 0, startInStandby: i > 0);
+                    beastCharges.Add(charge);
+                }
             }
 
             CreateCrew();
@@ -201,13 +214,13 @@ namespace TowerDefense.Runtime
             var interval = Mathf.Max(0.01f, definition.fireInterval / fireRateMultiplier);
             // Allow multiple shots in a single frame at high Time.timeScale (e.g. 20x) so towers
             // match their 1x fire rate instead of capping at 1 shot per rendered frame.
-            const int maxShotsPerFrame = 12;
+            const int maxShotsPerFrame = 32;
             var shotsThisFrame = 0;
             while (cooldown <= 0f && shotsThisFrame < maxShotsPerFrame)
             {
                 var late = Mathf.Min(-cooldown, Time.deltaTime, interval);
 
-                if (crewVisual != null)
+                if (crewVisual != null && !EffectsQuality.SkipAnimations)
                 {
                     if (!TryPeekTarget(out var aim, out var aimIndex))
                     {
@@ -390,10 +403,17 @@ namespace TowerDefense.Runtime
                 {
                     velocity.y = 0f;
                     fired = FireAtHordeTarget(hordeIndex, position, velocity);
-                    var toTarget = position - throwFeet;
-                    TestThrows++;
-                    TestThrowsOffFacing += Mathf.Abs(Mathf.DeltaAngle(crewVisual.FacingYaw(thrower),
-                        Mathf.Atan2(toTarget.x, toTarget.z) * Mathf.Rad2Deg)) > 45f ? 1 : 0;
+                    if (fired)
+                    {
+                        var toTarget = position - throwFeet;
+                        TestThrows++;
+                        TestThrowsOffFacing += Mathf.Abs(Mathf.DeltaAngle(crewVisual.FacingYaw(thrower),
+                            Mathf.Atan2(toTarget.x, toTarget.z) * Mathf.Rad2Deg)) > 45f ? 1 : 0;
+                    }
+                    else
+                    {
+                        fired = FireOnce();
+                    }
                 }
                 else
                 {
@@ -448,10 +468,12 @@ namespace TowerDefense.Runtime
                 overlapRenderers.AddRange(cave.GetComponentsInChildren<Renderer>(true));
             }
 
-            var charge = GetComponent<BeastCharge>();
-            if (charge != null)
+            for (var i = 0; i < beastCharges.Count; i++)
             {
-                charge.CollectRenderers(overlapRenderers);
+                if (beastCharges[i] != null)
+                {
+                    beastCharges[i].CollectRenderers(overlapRenderers);
+                }
             }
             foreach (var renderer in overlapRenderers)
             {
@@ -514,8 +536,15 @@ namespace TowerDefense.Runtime
             if (definition.projectilePattern == ProjectilePattern.ArcSplash)
             {
                 var duration = GetHordeShotDuration(targetPosition);
-                StartCoroutine(ApplyDelayedHordeSplash(targetPosition, damage, duration));
-                SpawnHordeShotVisual(targetPosition, duration);
+                if (EffectsQuality.SkipAnimations)
+                {
+                    ApplyHordeSplashNow(targetPosition, damage);
+                }
+                else
+                {
+                    StartCoroutine(ApplyDelayedHordeSplash(targetPosition, damage, duration));
+                    SpawnHordeShotVisual(targetPosition, duration);
+                }
                 return true;
             }
 
@@ -533,9 +562,17 @@ namespace TowerDefense.Runtime
             if (definition.pierce <= 0)
             {
                 var duration = GetHordeShotDuration(targetPosition);
-                var impactPosition = PredictHordeImpactPosition(targetPosition, targetVelocity, duration);
-                StartCoroutine(ApplyDelayedHordeDirectHit(targetIndex, damage, duration, impactPosition, ShotStart));
-                SpawnHordeShotVisual(impactPosition, duration);
+                if (EffectsQuality.SkipAnimations)
+                {
+                    RecordDamage(enemies.ResolveReservedHordeDamage(targetIndex, damage, ShotStart));
+                    ApplyStoneSpecials(targetIndex, damage, targetPosition);
+                }
+                else
+                {
+                    var impactPosition = PredictHordeImpactPosition(targetPosition, targetVelocity, duration);
+                    StartCoroutine(ApplyDelayedHordeDirectHit(targetIndex, damage, duration, impactPosition, ShotStart));
+                    SpawnHordeShotVisual(impactPosition, duration);
+                }
                 return true;
             }
 
@@ -585,9 +622,17 @@ namespace TowerDefense.Runtime
                 return false;
             }
             var duration = GetHordeShotDuration(targetPosition);
-            var impactPosition = PredictHordeImpactPosition(targetPosition, targetVelocity, duration);
-            StartCoroutine(ApplyDelayedHordeDirectHit(targetIndex, damage, duration, impactPosition, ShotStart));
-            SpawnHordeShotVisual(impactPosition, duration);
+            if (EffectsQuality.SkipAnimations)
+            {
+                RecordDamage(enemies.ResolveReservedHordeDamage(targetIndex, damage, ShotStart));
+                ApplyStoneSpecials(targetIndex, damage, targetPosition);
+            }
+            else
+            {
+                var impactPosition = PredictHordeImpactPosition(targetPosition, targetVelocity, duration);
+                StartCoroutine(ApplyDelayedHordeDirectHit(targetIndex, damage, duration, impactPosition, ShotStart));
+                SpawnHordeShotVisual(impactPosition, duration);
+            }
             return true;
         }
 
@@ -672,8 +717,33 @@ namespace TowerDefense.Runtime
 
             if (definition.ricochetBounces > 0 && definition.ricochetDamageFraction > 0f && Random.value < definition.ricochetChance)
             {
-                StartCoroutine(Ricochet(impactPosition, direction, damage * definition.ricochetDamageFraction,
-                    definition.ricochetBounces, targetIndex));
+                if (EffectsQuality.SkipAnimations)
+                {
+                    ApplyRicochetImmediate(impactPosition, direction, damage * definition.ricochetDamageFraction,
+                        definition.ricochetBounces, targetIndex);
+                }
+                else
+                {
+                    StartCoroutine(Ricochet(impactPosition, direction, damage * definition.ricochetDamageFraction,
+                        definition.ricochetBounces, targetIndex));
+                }
+            }
+        }
+
+        private void ApplyRicochetImmediate(Vector3 from, Vector3 direction, float damage, int bounces, int skipIndex)
+        {
+            for (var bounce = 0; bounce < bounces; bounce++)
+            {
+                var veer = (bounce % 2 == 0 ? 1f : -1f) * Random.Range(10f, 25f);
+                direction = Quaternion.Euler(0f, veer, 0f) * direction;
+                var to = from + direction * RicochetHop;
+                if (enemies == null)
+                {
+                    return;
+                }
+
+                enemies.DamageInRadius(to, RicochetRadius, damage, 1, out _, skipIndex, RecordDamage);
+                from = to;
             }
         }
 
@@ -797,7 +867,9 @@ namespace TowerDefense.Runtime
             var start = TakeNextThrow();
             var targetDuration = Vector3.Distance(start, targetPosition + Vector3.up * 0.45f) /
                                  Mathf.Max(0.01f, definition.projectileSpeed);
-            var predictedTarget = PredictHordeImpactPosition(targetPosition, targetVelocity, targetDuration) + Vector3.up * 0.45f;
+            var predictedTarget = EffectsQuality.SkipAnimations
+                ? targetPosition + Vector3.up * 0.45f
+                : PredictHordeImpactPosition(targetPosition, targetVelocity, targetDuration) + Vector3.up * 0.45f;
             var flatDirection = predictedTarget - start;
             flatDirection.y = 0f;
             if (flatDirection.sqrMagnitude < 0.001f)
@@ -835,10 +907,22 @@ namespace TowerDefense.Runtime
                         hitDamageKeep: definition.pierceDamageKeep,
                         heavyDamageMultiplier: definition.heavyDamageMultiplier,
                         poison: poisoned,
-                        armorBreakSeconds: definition.armorBreakSeconds,
+                        armorDamageBonus: definition.armorDamageBonus,
                         onDealt: RecordDamage);
                     firstSegment = false;
                 };
+            if (EffectsQuality.SkipAnimations)
+            {
+                onTravel(start, end);
+                enemies.ReleaseReservedHordeDamage(reservedTargetIndex, damage);
+                if (poisoned && definition.poisonCloudTargets > 0)
+                {
+                    enemies.BurnAround(predictedTarget, GroupSpecialRadius, definition.poisonDamagePerSecond, definition.poisonSeconds,
+                        definition.poisonCloudTargets + 1, 3, poison: true);
+                }
+                return;
+            }
+
             if (definition.throwsSpears)
             {
                 // The spear drops to the ground at the end of its flight, or stops in the last
@@ -885,9 +969,14 @@ namespace TowerDefense.Runtime
         private IEnumerator ApplyDelayedHordeSplash(Vector3 targetPosition, float damage, float delay)
         {
             yield return new WaitForSeconds(delay);
+            ApplyHordeSplashNow(targetPosition, damage);
+        }
+
+        private void ApplyHordeSplashNow(Vector3 targetPosition, float damage)
+        {
             if (enemies == null || definition == null)
             {
-                yield break;
+                return;
             }
 
             var radius = Mathf.Max(0.8f, definition.splashRadius);
@@ -1171,6 +1260,49 @@ namespace TowerDefense.Runtime
             {
                 selectionDisc.transform.position = RangeCenter + Vector3.up * 0.24f;
                 selectionDisc.transform.localScale = new Vector3(definition.range * 2f, 0.035f, definition.range * 2f);
+            }
+        }
+
+        public void NotifyBeastLaunched()
+        {
+            if (beastCharges.Count <= 1 || definition == null)
+            {
+                return;
+            }
+
+            var interval = Mathf.Max(0.5f, definition.fireInterval / Mathf.Max(0.05f, fireRateMultiplier));
+            nextBeastReadyTime = Time.time + interval;
+            PromoteStandbyBeast();
+        }
+
+        public void NotifyBeastReturned()
+        {
+            if (beastCharges.Count <= 1)
+            {
+                return;
+            }
+
+            PromoteStandbyBeast();
+        }
+
+        private void PromoteStandbyBeast()
+        {
+            for (var i = 0; i < beastCharges.Count; i++)
+            {
+                if (beastCharges[i] != null && beastCharges[i].IsResting)
+                {
+                    return;
+                }
+            }
+
+            for (var i = 0; i < beastCharges.Count; i++)
+            {
+                if (beastCharges[i] != null && beastCharges[i].IsStandby)
+                {
+                    var wait = Mathf.Max(0.5f, nextBeastReadyTime - Time.time);
+                    beastCharges[i].EnterPen(wait);
+                    return;
+                }
             }
         }
 

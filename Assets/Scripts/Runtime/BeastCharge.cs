@@ -22,6 +22,7 @@ namespace TowerDefense.Runtime
     {
         private enum State
         {
+            Standby,
             Resting,
             ToRoad,
             // Out on the road, ready, waiting for goblins to come (user, 2026-11-11).
@@ -77,6 +78,9 @@ namespace TowerDefense.Runtime
         private const float CrushDamageFactor = 2f;
         private const float StompDamageFraction = 0.7f;
         private const int MaxStompedPerStep = 30;
+        private const int MaxScoopTargets = 12;
+        private const float BruteScoopKnockback = 2f;
+        private const float LightEnemyMaxPushMass = 2.5f;
         private const float ScoopReach = 1.8f;
         private const float ScoopRadius = 1.7f;
         private const float ScoopKnockback = 8f;
@@ -135,6 +139,8 @@ namespace TowerDefense.Runtime
         public bool IsWaiting => state == State.Waiting;
         public bool IsFighting => state == State.Fighting;
         public bool IsFalling => state == State.Falling;
+        public bool IsResting => state == State.Resting;
+        public bool IsStandby => state == State.Standby;
         public bool IsRoaring => state == State.Fighting && roarTimer > 0f;
         private float roarTimer;
         private bool roared;
@@ -144,7 +150,7 @@ namespace TowerDefense.Runtime
         // How fast the scoop plays (the model's clip keeps to it).
         public float ScoopClipSpeed => FightTempo * ScoopPlaySpeed;
         // Out of the pen: running to the road, charging, fighting or falling.
-        public bool IsOut => state != State.Resting;
+        public bool IsOut => state != State.Resting && state != State.Standby;
         public int ChargeCount { get; private set; }
 
         // Totals over every mammoth since the last ResetStats (2026-12-01), for the balance bot to
@@ -207,7 +213,7 @@ namespace TowerDefense.Runtime
         public float CombatHalfDepth => BodyHalfWidth;
         private float RemainingHealth => Mathf.Max(0f, health - tiredness);
 
-        public void Initialize(TowerActor owner, TowerDefinition towerDefinition, EnemyManager enemyManager)
+        public void Initialize(TowerActor owner, TowerDefinition towerDefinition, EnemyManager enemyManager, bool ownsPen = true, bool startInStandby = false)
         {
             tower = owner;
             definition = towerDefinition;
@@ -220,18 +226,54 @@ namespace TowerDefense.Runtime
                 // The mammoth's and the pen's models, when installed, replace the greybox. The pen
                 // stands back from the tower's spot with its gate on it, facing the road.
                 visual = MammothVisual.TryCreate(this, beast);
-                pen = MammothVisual.TryCreatePen(transform.parent, restPosition + PenOutward(enemies.Route) * PenGateAhead, PenOutward(enemies.Route));
-                if (pen != null && GetComponent<Renderer>() != null)
+                if (ownsPen)
                 {
-                    GetComponent<Renderer>().enabled = false;
+                    pen = MammothVisual.TryCreatePen(transform.parent, restPosition + PenOutward(enemies.Route) * PenGateAhead, PenOutward(enemies.Route));
+                    if (pen != null && GetComponent<Renderer>() != null)
+                    {
+                        GetComponent<Renderer>().enabled = false;
+                    }
                 }
             }
 
             reportId = enemies.CreateAreaReport();
             beast.position = restPosition;
-            beast.gameObject.SetActive(true);
+            if (startInStandby)
+            {
+                state = State.Standby;
+                cooldown = 0f;
+                beast.gameObject.SetActive(false);
+                if (healthBar != null)
+                {
+                    healthBar.gameObject.SetActive(false);
+                }
+            }
+            else
+            {
+                beast.gameObject.SetActive(true);
+                state = State.Resting;
+                cooldown = 0.5f;
+            }
+        }
+
+        public void EnterPen(float waitSeconds)
+        {
             state = State.Resting;
-            cooldown = 0.5f;
+            cooldown = Mathf.Max(0.5f, waitSeconds);
+            penWaitSeconds = cooldown;
+            if (beast != null)
+            {
+                if (enemies != null)
+                {
+                    beast.position = PenBack(enemies.Route);
+                    beast.rotation = Quaternion.LookRotation(PenOutward(enemies.Route), Vector3.up);
+                }
+                else
+                {
+                    beast.position = restPosition;
+                }
+                beast.gameObject.SetActive(true);
+            }
         }
 
         private void OnDestroy()
@@ -275,7 +317,7 @@ namespace TowerDefense.Runtime
 
         private void Update()
         {
-            if (definition == null || enemies == null || beast == null)
+            if (definition == null || enemies == null || beast == null || state == State.Standby)
             {
                 return;
             }
@@ -411,6 +453,7 @@ namespace TowerDefense.Runtime
             roared = false;
             roarTimer = 0f;
             state = State.ToRoad;
+            tower?.NotifyBeastLaunched();
         }
 
         // It runs at the goblins: a charge (going out to wait on the road is not one).
@@ -498,8 +541,8 @@ namespace TowerDefense.Runtime
 
         // Rearing Slam (a special, user 2026-12-02): as the charge ends it rears up and slams down
         // on the goblins ahead, dealing heavy damage, knocking survivors back along the road,
-        // stunning normal enemies for 1.75 s, and heavily slowing Orc Brutes / bosses.
-        private const float SlamStunSeconds = 1.75f;
+        // stunning normal enemies, and heavily slowing Orc Brutes / bosses.
+        private const float DefaultSlamStunSeconds = 0.2f;
         private const float SlamKnockback = 12f;
         private const float SlamLaunch = 0.65f;
         private const float SlamForward = 5f;
@@ -538,7 +581,8 @@ namespace TowerDefense.Runtime
             var slamDamage = definition.damage * ArmorDamageMultiplier * (definition.slamDamageMultiplier > 0f ? definition.slamDamageMultiplier : 1f) * tower.DamageMultiplier;
             enemies.DamageInRadius(center, slamEffectRadius, slamDamage,
                 definition.slamTargets, out _, -1, amount => slamTower?.RecordDamage(amount), ignoreArmor: true);
-            enemies.StunInRadius(center, slamEffectRadius, SlamStunSeconds, heavySlowInsteadOfStun: true);
+            var slamStunSeconds = definition.slamStunSeconds > 0f ? definition.slamStunSeconds : DefaultSlamStunSeconds;
+            enemies.StunInRadius(center, slamEffectRadius, slamStunSeconds, heavySlowInsteadOfStun: true);
             enemies.ThrowOffLine(center, slamEffectRadius, SlamKnockback, SlamLaunch, pushBack, SlamForward, PushLimit);
             SpecialEffectVisuals.SpawnPuff(center, Mathf.Max(2.2f, definition.slamRadius * 0.65f));
             SpecialEffectVisuals.SpawnQuake(center, slamEffectRadius);
@@ -618,16 +662,20 @@ namespace TowerDefense.Runtime
         {
             var rage = IsRaging ? 1f + definition.rageBonus : 1f;
             var scoopBase = definition.beastBaseDamage > 0f ? definition.beastBaseDamage : definition.damage;
-            var damage = scoopBase * ArmorDamageMultiplier * tower.DamageMultiplier * StompDamageFraction * rage;
+            var meleeMultiplier = 1f + Mathf.Max(0f, definition.beastMeleeDamageBonus);
+            var damage = scoopBase * meleeMultiplier * ArmorDamageMultiplier * tower.DamageMultiplier * StompDamageFraction * rage;
             var forward = beast.forward;
             forward.y = 0f;
             forward = forward.sqrMagnitude > 0.0001f ? forward.normalized : Vector3.forward;
             var center = beast.position + forward * ScoopReach;
             center.y = 0f;
-            var dealt = enemies.DamageAndKnockbackInRadius(center, ScoopRadius, damage, 0f, MaxStompedPerStep, out _,
+            var dealt = enemies.DamageAndKnockbackInRadius(center, ScoopRadius, damage, 0f, MaxScoopTargets, out _,
                 maxPushMass: PushLimit, ignoreArmor: true);
             tower.RecordDamage(dealt);
-            enemies.ThrowOffLine(center, ScoopRadius, ScoopKnockback * rage, ScoopLaunch, forward, ScoopForward, PushLimit);
+            var goblinPushLimit = definition.chargeMaxPushMass > 0f ? definition.chargeMaxPushMass : LightEnemyMaxPushMass;
+            var goblinLaunchKnockback = Mathf.Max(0f, ScoopKnockback * rage - BruteScoopKnockback);
+            enemies.ThrowOffLine(center, ScoopRadius, goblinLaunchKnockback, ScoopLaunch, forward, ScoopForward, goblinPushLimit);
+            enemies.ThrowOffLine(center, ScoopRadius, BruteScoopKnockback, 0f, forward, ScoopForward, PushLimit);
             ScoopCount++;
             StatScoops++;
             SpecialEffectVisuals.SpawnPuff(center, IsRaging ? 2f : 1.4f);
@@ -814,6 +862,18 @@ namespace TowerDefense.Runtime
 
             ReleaseCorpse();
             HordeMounds.Clear(this);
+            if (tower != null && tower.HasMultipleBeasts)
+            {
+                state = State.Standby;
+                cooldown = 0f;
+                beast.gameObject.SetActive(false);
+                if (healthBar != null)
+                {
+                    healthBar.gameObject.SetActive(false);
+                }
+                tower.NotifyBeastReturned();
+                return;
+            }
             state = State.Resting;
             cooldown = Mathf.Max(0.5f, definition.fireInterval / Mathf.Max(0.05f, tower.FireRateMultiplier) - FallLieSeconds - (SinkSeconds - FallSeconds));
             penWaitSeconds = cooldown;

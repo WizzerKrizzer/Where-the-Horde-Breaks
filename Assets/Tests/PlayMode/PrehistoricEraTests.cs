@@ -102,10 +102,10 @@ namespace TowerDefense.Tests
             {
                 Assert.That(byId[id].costs[0].currency, Is.EqualTo(CurrencyType.VictorySigil), id);
             }
-            // The mammoth also costs 3 Challenge Sigils (user, 2026-11-12).
+            // The mammoth also costs 4 Challenge Sigils (user, 2026-12-10).
             Assert.That(byId["mammoth_unlock"].costs.Length, Is.EqualTo(2));
             Assert.That(byId["mammoth_unlock"].costs[1].currency, Is.EqualTo(CurrencyType.ChallengeToken));
-            Assert.That(byId["mammoth_unlock"].costs[1].amount, Is.EqualTo(3));
+            Assert.That(byId["mammoth_unlock"].costs[1].amount, Is.EqualTo(4));
             // The first Slingers tower costs 1 Kill Essence, ten goblins (user, 2026-11-18); More Towers
             // brings up to four, each dearer than the last.
             Assert.That(byId["volley_core"].startsUnlocked, Is.True);

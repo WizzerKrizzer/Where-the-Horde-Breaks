@@ -54,6 +54,7 @@ namespace TowerDefense.Runtime
         [NonSerialized] private float[] spawnLateralOffsets;
         [NonSerialized] private float[] health;
         [NonSerialized] private float[] reservedDamage;
+        [NonSerialized] private int[] pendingLethalFrame;
         [NonSerialized] private float[] burnDamagePerSecond;
         [NonSerialized] private float[] burnTimers;
         [NonSerialized] private Vector3[] knockbackVelocities;
@@ -270,6 +271,8 @@ namespace TowerDefense.Runtime
             spawnLateralOffsets = new float[count];
             health = new float[count];
             reservedDamage = new float[count];
+            pendingLethalFrame = new int[count];
+            Array.Fill(pendingLethalFrame, -10);
             burnDamagePerSecond = new float[count];
             burnTimers = new float[count];
             knockbackVelocities = new Vector3[count];
@@ -474,6 +477,7 @@ namespace TowerDefense.Runtime
             blockedReports.Clear();
             health = null;
             reservedDamage = null;
+            pendingLethalFrame = null;
             burnDamagePerSecond = null;
             burnTimers = null;
             knockbackVelocities = null;
@@ -588,6 +592,10 @@ namespace TowerDefense.Runtime
                 Simulate(simulationStep, step == stepCount - 1);
                 simulationTicks += Stopwatch.GetTimestamp() - sectionStart;
                 gpuSimulationAccumulator -= simulationStep;
+            }
+            if (EffectsQuality.SkipAnimations)
+            {
+                SyncGpuShadow();
             }
             gpuSimulationAccumulator = Mathf.Clamp(gpuSimulationAccumulator, 0f, fixedGpuStep * maximumStepsPerFrame);
 
@@ -1156,6 +1164,91 @@ namespace TowerDefense.Runtime
             return true;
         }
 
+        public bool TryGetSmartAimPoint(
+            float radius,
+            bool preferHeavy,
+            bool preferCluster,
+            float minRemainingHealth,
+            out Vector3 aimPoint,
+            out Vector3 rollDirection)
+        {
+            aimPoint = Vector3.zero;
+            rollDirection = Vector3.zero;
+            var leadIndex = FindBestTarget(Vector3.zero, float.PositiveInfinity, true, TowerTargetingMode.First);
+            if (leadIndex < 0)
+            {
+                return false;
+            }
+
+            var chosenIndex = leadIndex;
+            var heavyIndex = FindBestTarget(Vector3.zero, float.PositiveInfinity, true, TowerTargetingMode.Heaviest);
+            var hasHeavyTarget = heavyIndex >= 0 &&
+                                 heavyIndex < definitions.Length &&
+                                 definitions[heavyIndex] != null &&
+                                 (definitions[heavyIndex].role == EnemyRole.Heavy || definitions[heavyIndex].role == EnemyRole.Boss);
+
+            // Check if the front-most enemy is almost dead so we don't waste an active throw on it.
+            var leadRemainingHp = health[leadIndex] - reservedDamage[leadIndex];
+            var leadAlmostDead = minRemainingHealth > 0f && leadRemainingHp <= minRemainingHealth;
+
+            if (preferHeavy && hasHeavyTarget)
+            {
+                chosenIndex = heavyIndex;
+            }
+            else if (leadAlmostDead)
+            {
+                if (hasHeavyTarget)
+                {
+                    chosenIndex = heavyIndex;
+                }
+                else if (TryGetSecondaryTargetSnapshot(
+                    Vector3.zero,
+                    float.PositiveInfinity,
+                    true,
+                    TowerTargetingMode.First,
+                    out var secondaryIndex,
+                    out _,
+                    out _) && secondaryIndex >= 0)
+                {
+                    chosenIndex = secondaryIndex;
+                }
+            }
+            else if (preferCluster && hasHeavyTarget && (positions[heavyIndex] - positions[leadIndex]).sqrMagnitude <= 64f)
+            {
+                // Brutes near the front of the pack act as dense anchors for splash/volley/rock throws.
+                chosenIndex = heavyIndex;
+            }
+
+            var velocity = velocities[chosenIndex];
+            velocity.y = 0f;
+            var forward = velocity.sqrMagnitude > 0.0001f ? velocity.normalized : Vector3.zero;
+            if (forward.sqrMagnitude < 0.0001f && path != null && path.TotalLength > 0.1f)
+            {
+                path.GetNearestRoadPoint(positions[chosenIndex], out var tangent);
+                tangent.y = 0f;
+                if (tangent.sqrMagnitude > 0.0001f)
+                {
+                    forward = tangent.normalized;
+                }
+            }
+
+            // For splash/volley/rock, aim slightly deeper into the oncoming pack behind the target.
+            if (preferCluster && forward.sqrMagnitude > 0.0001f)
+            {
+                var clusterShift = Mathf.Clamp(Mathf.Max(0.45f, radius * 0.65f), 0.35f, 2.2f);
+                aimPoint = positions[chosenIndex] - forward * clusterShift;
+            }
+            else
+            {
+                var speedLead = Mathf.Clamp(speeds[chosenIndex] * 0.18f, 0f, 0.85f);
+                aimPoint = positions[chosenIndex] + forward * speedLead;
+            }
+
+            // Roll rocks backward against the oncoming column along the road.
+            rollDirection = forward.sqrMagnitude > 0.0001f ? -forward : Vector3.zero;
+            return true;
+        }
+
         public bool TryGetTargetPosition(Vector3 position, float range, bool canHitFlying, TowerTargetingMode targetingMode, out Vector3 targetPosition)
         {
             targetPosition = Vector3.zero;
@@ -1218,7 +1311,7 @@ namespace TowerDefense.Runtime
 
             if (!CanTarget(targetIndex))
             {
-                gpuSimulation.InvalidateTargetCache();
+                gpuSimulation.InvalidateTargetCacheKey(position, range, canHitFlying, targetingMode, -1);
                 return false;
             }
 
@@ -1235,7 +1328,7 @@ namespace TowerDefense.Runtime
             }
 
             var effectiveDamage = GetEffectivePhysicalDamage(targetIndex, damage);
-            if (effectiveDamage <= 0f || health[targetIndex] - reservedDamage[targetIndex] <= 0.001f)
+            if (health[targetIndex] - reservedDamage[targetIndex] <= 0.001f)
             {
                 return false;
             }
@@ -1310,7 +1403,7 @@ namespace TowerDefense.Runtime
             float hitDamageKeep = 1f,
             float heavyDamageMultiplier = 1f,
             bool poison = false,
-            float armorBreakSeconds = 0f,
+            float armorDamageBonus = 0f,
             Action<float> onDealt = null)
         {
             if (onDealt != null && projectileId != 0u)
@@ -1344,7 +1437,7 @@ namespace TowerDefense.Runtime
                 hitDamageKeep,
                 heavyDamageMultiplier,
                 poison,
-                armorBreakSeconds);
+                armorDamageBonus);
         }
 
         public uint CreateProjectileId()
@@ -1430,6 +1523,7 @@ namespace TowerDefense.Runtime
             }
 
             var multiplier = Mathf.Clamp01(1f - slowPercent);
+            var slowDuration = Mathf.Max(0.35f, Time.deltaTime * 1.25f);
             if (gpuSimulation != null && gpuSimulation.QueueAreaEffect(
                     center,
                     radius,
@@ -1440,7 +1534,7 @@ namespace TowerDefense.Runtime
                     0f,
                     0,
                     multiplier,
-                    0.35f,
+                    slowDuration,
                     capacity))
             {
                 return;
@@ -1471,8 +1565,8 @@ namespace TowerDefense.Runtime
                 }
 
                 slowMultipliers[i] = Mathf.Min(slowMultipliers[i], multiplier);
-                slowTimers[i] = Mathf.Max(slowTimers[i], 0.35f);
-                gpuSimulation?.QueueStatus(i, multiplier, 0.35f, 0f, 0f, 0);
+                slowTimers[i] = Mathf.Max(slowTimers[i], slowDuration);
+                gpuSimulation?.QueueStatus(i, multiplier, slowDuration, 0f, 0f, 0);
                 usedCapacity += cost;
             }
         }
@@ -1721,7 +1815,7 @@ namespace TowerDefense.Runtime
 
             if (gpuSimulation != null)
             {
-                if (!gpuSimulation.TryGetCachedTarget(
+                if (gpuSimulation.TryGetCachedTarget(
                         position,
                         range,
                         canHitFlying,
@@ -1731,38 +1825,80 @@ namespace TowerDefense.Runtime
                         out var gpuVelocity,
                         excludedIndex))
                 {
+                    if (gpuIndex >= 0 && gpuIndex < totalSpawned)
+                    {
+                        previousPositions[gpuIndex] = positions[gpuIndex];
+                        positions[gpuIndex] = gpuPosition;
+                        velocities[gpuIndex] = gpuVelocity;
+                    }
+
+                    if (CanTarget(gpuIndex) && gpuIndex != excludedIndex)
+                    {
+                        return gpuIndex;
+                    }
+
+                    if (excludedIndex < 0 && gpuSimulation.TryGetCachedSecondaryTarget(
+                            position,
+                            range,
+                            canHitFlying,
+                            targetingMode,
+                            out var secondaryIndex,
+                            out var secondaryPosition,
+                            out var secondaryVelocity) &&
+                        CanTarget(secondaryIndex))
+                    {
+                        previousPositions[secondaryIndex] = positions[secondaryIndex];
+                        positions[secondaryIndex] = secondaryPosition;
+                        velocities[secondaryIndex] = secondaryVelocity;
+                        return secondaryIndex;
+                    }
+                }
+
+                if (EffectsQuality.SkipAnimations)
+                {
+                    if (gpuSimulation.TryQueryTargetImmediate(
+                            position,
+                            range,
+                            canHitFlying,
+                            targetingMode,
+                            out var freshIndex,
+                            out var freshPosition,
+                            out var freshVelocity,
+                            excludedIndex))
+                    {
+                        if (freshIndex >= 0 && freshIndex < totalSpawned)
+                        {
+                            previousPositions[freshIndex] = positions[freshIndex];
+                            positions[freshIndex] = freshPosition;
+                            velocities[freshIndex] = freshVelocity;
+                        }
+
+                        if (CanTarget(freshIndex) && freshIndex != excludedIndex)
+                        {
+                            return freshIndex;
+                        }
+
+                        if (excludedIndex < 0 && gpuSimulation.TryGetCachedSecondaryTarget(
+                                position,
+                                range,
+                                canHitFlying,
+                                targetingMode,
+                                out var freshSecondaryIndex,
+                                out var freshSecondaryPosition,
+                                out var freshSecondaryVelocity) &&
+                            CanTarget(freshSecondaryIndex))
+                        {
+                            previousPositions[freshSecondaryIndex] = positions[freshSecondaryIndex];
+                            positions[freshSecondaryIndex] = freshSecondaryPosition;
+                            velocities[freshSecondaryIndex] = freshSecondaryVelocity;
+                            return freshSecondaryIndex;
+                        }
+                    }
+
                     return -1;
                 }
 
-                if (gpuIndex >= 0 && gpuIndex < totalSpawned)
-                {
-                    previousPositions[gpuIndex] = positions[gpuIndex];
-                    positions[gpuIndex] = gpuPosition;
-                    velocities[gpuIndex] = gpuVelocity;
-                }
-
-                if (CanTarget(gpuIndex) && gpuIndex != excludedIndex)
-                {
-                    return gpuIndex;
-                }
-
-                if (excludedIndex < 0 && gpuSimulation.TryGetCachedSecondaryTarget(
-                        position,
-                        range,
-                        canHitFlying,
-                        targetingMode,
-                        out var secondaryIndex,
-                        out var secondaryPosition,
-                        out var secondaryVelocity) &&
-                    CanTarget(secondaryIndex))
-                {
-                    previousPositions[secondaryIndex] = positions[secondaryIndex];
-                    positions[secondaryIndex] = secondaryPosition;
-                    velocities[secondaryIndex] = secondaryVelocity;
-                    return secondaryIndex;
-                }
-
-                gpuSimulation.InvalidateTargetCache();
+                gpuSimulation.InvalidateTargetCacheKey(position, range, canHitFlying, targetingMode, excludedIndex);
                 return -1;
             }
 
@@ -1824,7 +1960,12 @@ namespace TowerDefense.Runtime
                     ? damage * (1f - Mathf.Clamp01(definitions[index] != null ? definitions[index].physicalResistance : 0f))
                     : GetEffectivePhysicalDamage(index, damage);
                 var gpuAppliedDamage = Mathf.Min(health[index], effective);
-                health[index] = Mathf.Max(0.01f, health[index] - effective);
+                var predictedRemaining = health[index] - effective;
+                if (predictedRemaining <= 0.001f && pendingLethalFrame != null)
+                {
+                    pendingLethalFrame[index] = Time.frameCount;
+                }
+                health[index] = Mathf.Max(0.01f, predictedRemaining);
                 var gpuDamage = ignoreArmor && definitions[index] != null ? damage + Mathf.Max(0f, definitions[index].armor) : damage;
                 gpuSimulation.QueueDamage(index, gpuDamage, from);
                 return gpuAppliedDamage;
@@ -1850,6 +1991,11 @@ namespace TowerDefense.Runtime
         private bool CanTarget(int index)
         {
             if (index < 0 || index >= totalSpawned || !alive[index] || definitions[index] == null)
+            {
+                return false;
+            }
+
+            if (pendingLethalFrame != null && Time.frameCount - pendingLethalFrame[index] <= 1)
             {
                 return false;
             }
@@ -1940,6 +2086,10 @@ namespace TowerDefense.Runtime
                     // A Shaman healed it.
                     var maximum = Mathf.Max(1f, definitions[eventIndex] != null ? definitions[eventIndex].maxHealth : 1f);
                     health[eventIndex] = Mathf.Min(maximum, health[eventIndex] + Mathf.Max(0f, eventValue));
+                    if (pendingLethalFrame != null && health[eventIndex] > 0.001f)
+                    {
+                        pendingLethalFrame[eventIndex] = -10;
+                    }
                     TotalHealed += Mathf.Max(0f, eventValue);
                     continue;
                 }

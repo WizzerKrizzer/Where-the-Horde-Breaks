@@ -44,6 +44,11 @@ namespace TowerDefense.Runtime
         // A ring of dust puffs around the hunter's feet that rolls outward and up, then shrinks away.
         public static void SpawnThrowDust(Vector3 feet)
         {
+            if (EffectsQuality.SkipAnimations)
+            {
+                return;
+            }
+
             DustCloudsSpawned++;
             var puffs = EffectsQuality.Pieces(DustPuffs);
             if (puffs <= 0)
@@ -80,6 +85,11 @@ namespace TowerDefense.Runtime
         // few seconds, then sinks away.
         public static void SpawnStuckSpear(Vector3 groundPoint, Vector3 flightDirection, Color color)
         {
+            if (EffectsQuality.SkipAnimations)
+            {
+                return;
+            }
+
             flightDirection.y = 0f;
             if (flightDirection.sqrMagnitude < 0.0001f)
             {
@@ -121,6 +131,11 @@ namespace TowerDefense.Runtime
         // A short red burst on a heavy goblin hit by the big-game hunters.
         public static void SpawnHeavyHitFlash(Vector3 position)
         {
+            if (EffectsQuality.SkipAnimations)
+            {
+                return;
+            }
+
             HeavyFlashesSpawned++;
             var go = new GameObject("SpearHeavyHitFlash");
             go.transform.position = position + Vector3.up * 0.55f;

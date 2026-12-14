@@ -12,7 +12,7 @@ namespace TowerDefense.Runtime
 
         public static void Show(Vector3 position, float amount, Color color)
         {
-            if (amount <= 0f)
+            if (amount <= 0f || EffectsQuality.SkipAnimations)
             {
                 return;
             }

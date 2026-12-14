@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using TowerDefense.Data;
 using TowerDefense.Save;
@@ -260,6 +261,7 @@ namespace TowerDefense.Progression
         public float GetEffectTotal(UpgradeEffectType type, string targetId = null)
         {
             var total = 0f;
+            var firstRankSeen = new HashSet<string>();
             foreach (var nodeId in profile.purchasedUpgradeIds)
             {
                 var node = FindNode(nodeId);
@@ -268,7 +270,7 @@ namespace TowerDefense.Progression
                     continue;
                 }
 
-                total += SumEffect(node, type, targetId, 1);
+                total += SumEffect(node, type, targetId, 1, firstRankSeen.Add(nodeId));
             }
 
             // A node that starts unlocked is owned at every rank without being bought (the Slingers
@@ -279,7 +281,7 @@ namespace TowerDefense.Progression
                 {
                     if (node != null && node.startsUnlocked)
                     {
-                        total += SumEffect(node, type, targetId, GetMaxRank(node));
+                        total += SumEffect(node, type, targetId, GetMaxRank(node), true);
                     }
                 }
             }
@@ -287,10 +289,10 @@ namespace TowerDefense.Progression
             return total;
         }
 
-        private static float SumEffect(SkillNodeDefinition node, UpgradeEffectType type, string targetId, int ranks)
+        private static float SumEffect(SkillNodeDefinition node, UpgradeEffectType type, string targetId, int ranks, bool includeFirstRank)
         {
             var total = 0f;
-            if (node.effects == null)
+            if (node.effects == null || ranks <= 0)
             {
                 return total;
             }
@@ -299,7 +301,14 @@ namespace TowerDefense.Progression
             {
                 if (effect.type == type && (string.IsNullOrEmpty(effect.targetId) || effect.targetId == targetId))
                 {
-                    total += effect.value * ranks;
+                    if (includeFirstRank && effect.firstRankValue != 0f)
+                    {
+                        total += effect.firstRankValue + effect.value * (ranks - 1);
+                    }
+                    else
+                    {
+                        total += effect.value * ranks;
+                    }
                 }
             }
 

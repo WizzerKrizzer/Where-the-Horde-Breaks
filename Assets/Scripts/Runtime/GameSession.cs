@@ -415,7 +415,13 @@ namespace TowerDefense.Runtime
             }
 
             towers.RemoveAll();
-            foreach (var definition in towers.AvailableTowers ?? Array.Empty<TowerDefinition>())
+            var available = new List<TowerDefinition>(towers.AvailableTowers ?? Array.Empty<TowerDefinition>());
+            available.Sort((left, right) =>
+            {
+                var orderDiff = GetSmartBotTowerPlacementPriority(left).CompareTo(GetSmartBotTowerPlacementPriority(right));
+                return orderDiff != 0 ? orderDiff : ScoreBestBotTowerDefinition(right).CompareTo(ScoreBestBotTowerDefinition(left));
+            });
+            foreach (var definition in available)
             {
                 for (var count = towers.GetPerTypeLimit(definition); count > 0; count--)
                 {
@@ -426,6 +432,7 @@ namespace TowerDefense.Runtime
                 }
             }
 
+            ApplySmartBotTowerTargeting();
             SaveLayout();
         }
 
@@ -439,6 +446,7 @@ namespace TowerDefense.Runtime
         public void RefundAndResetUpgrades()
         {
             progression.RefundAndResetPurchasedUpgrades();
+            profile.purchaseLog?.Clear();
             profile.ResetBalanceTestProgress();
             profileStore.Save(profile);
             ResetToPlanning();
@@ -609,6 +617,7 @@ namespace TowerDefense.Runtime
             var purchased = progression.TryPurchase(nodeId);
             if (purchased)
             {
+                RecordPurchaseLog(nodeId);
                 ApplyProgressionStats();
                 if (deferReset)
                 {
@@ -651,6 +660,7 @@ namespace TowerDefense.Runtime
             var refunded = progression.TryRefundLatestRank(nodeId);
             if (refunded)
             {
+                RemoveLastPurchaseLog(nodeId);
                 ApplyProgressionStats();
                 profile.ResetBalanceTestProgress();
                 if (deferReset)
@@ -665,6 +675,54 @@ namespace TowerDefense.Runtime
             }
 
             return refunded;
+        }
+
+        private void RecordPurchaseLog(string nodeId)
+        {
+            if (profile == null || progression == null || string.IsNullOrEmpty(nodeId))
+            {
+                return;
+            }
+
+            var levelId = level != null && !string.IsNullOrEmpty(level.id) ? level.id : (profile.selectedLevelId ?? "level_01");
+            var progress = profile.GetOrCreateLevelProgress(levelId);
+            var tryNumber = progress.attempts + 1;
+            SkillNodeDefinition node = null;
+            if (skillTree?.nodes != null)
+            {
+                for (var i = 0; i < skillTree.nodes.Length; i++)
+                {
+                    if (skillTree.nodes[i] != null && skillTree.nodes[i].id == nodeId)
+                    {
+                        node = skillTree.nodes[i];
+                        break;
+                    }
+                }
+            }
+
+            var rank = progression.GetPurchasedRank(nodeId);
+            var maxRank = node != null ? Mathf.Max(1, node.maxRanks) : 1;
+            var name = node != null ? node.displayName : nodeId;
+            profile.purchaseLog ??= new List<string>();
+            profile.purchaseLog.Add($"{levelId} try {tryNumber}: {name} [{nodeId}] {rank}/{maxRank}");
+        }
+
+        private void RemoveLastPurchaseLog(string nodeId)
+        {
+            if (profile?.purchaseLog == null || string.IsNullOrEmpty(nodeId))
+            {
+                return;
+            }
+
+            var marker = $"[{nodeId}]";
+            for (var i = profile.purchaseLog.Count - 1; i >= 0; i--)
+            {
+                if (profile.purchaseLog[i] != null && profile.purchaseLog[i].Contains(marker))
+                {
+                    profile.purchaseLog.RemoveAt(i);
+                    break;
+                }
+            }
         }
 
         public void Initialize(
@@ -1169,8 +1227,10 @@ namespace TowerDefense.Runtime
                    type == UpgradeEffectType.TowerStunShockPercent ||
                    type == UpgradeEffectType.TowerPoisonCloudTargetsFlat ||
                    type == UpgradeEffectType.TowerTorchTargetsFlat ||
-                   type == UpgradeEffectType.TowerArmorBreakSecondsFlat ||
+                   type == UpgradeEffectType.TowerArmorDamagePercent ||
                    type == UpgradeEffectType.TowerBeastArmorDamagePercent ||
+                   type == UpgradeEffectType.TowerBeastMeleeDamagePercent ||
+                   type == UpgradeEffectType.TowerBeastMaxActiveFlat ||
                    (type >= UpgradeEffectType.TowerPierceFalloffPercent && type <= UpgradeEffectType.TowerTorchBurnSecondsFlat);
         }
 
@@ -1475,6 +1535,11 @@ namespace TowerDefense.Runtime
             }
 
             enemiesKilled++;
+            if (devBestBotRunning && enemy != null && (enemy.role == EnemyRole.Heavy || enemy.role == EnemyRole.Boss))
+            {
+                devBestBotAttemptHeavyKills++;
+            }
+
             AwardKillEssenceForMass(Mathf.Max(0f, enemy == null ? 1f : enemy.rewardMass > 0f ? enemy.rewardMass : enemy.mass));
         }
 
@@ -1675,6 +1740,11 @@ namespace TowerDefense.Runtime
                 return;
             }
 
+            if (devBestBotRunning && enemy != null && (enemy.role == EnemyRole.Heavy || enemy.role == EnemyRole.Boss))
+            {
+                devBestBotAttemptHeavyEscaped++;
+            }
+
             lives -= enemy != null ? enemy.lifeDamage : 1;
         }
 
@@ -1785,12 +1855,14 @@ namespace TowerDefense.Runtime
                     towerDefinition.shrapnelChance = Mathf.Clamp01(progression.GetEffectTotal(UpgradeEffectType.TowerShrapnelChancePercent, towerDefinition.id) / 100f);
                     towerDefinition.pierceDamageKeep = 1f - Mathf.Clamp(progression.GetEffectTotal(UpgradeEffectType.TowerPierceFalloffPercent, towerDefinition.id), 0f, 90f) / 100f;
                     towerDefinition.heavyDamageMultiplier += progression.GetEffectTotal(UpgradeEffectType.TowerHeavyDamagePercent, towerDefinition.id) / 100f;
-                    towerDefinition.armorBreakSeconds = progression.GetEffectTotal(UpgradeEffectType.TowerArmorBreakSecondsFlat, towerDefinition.id);
+                    towerDefinition.armorDamageBonus = progression.GetEffectTotal(UpgradeEffectType.TowerArmorDamagePercent, towerDefinition.id) / 100f;
                     towerDefinition.poisonDamagePerSecond = progression.GetEffectTotal(UpgradeEffectType.TowerPoisonDamagePerSecondFlat, towerDefinition.id);
                     towerDefinition.poisonSeconds = progression.GetEffectTotal(UpgradeEffectType.TowerPoisonSecondsFlat, towerDefinition.id);
                     towerDefinition.poisonCloudTargets = Mathf.RoundToInt(progression.GetEffectTotal(UpgradeEffectType.TowerPoisonCloudTargetsFlat, towerDefinition.id));
                     towerDefinition.beastArmor = progression.GetEffectTotal(UpgradeEffectType.TowerBeastArmorFlat, towerDefinition.id);
                     towerDefinition.beastArmorDamageBonus = progression.GetEffectTotal(UpgradeEffectType.TowerBeastArmorDamagePercent, towerDefinition.id) / 100f;
+                    towerDefinition.beastMeleeDamageBonus = progression.GetEffectTotal(UpgradeEffectType.TowerBeastMeleeDamagePercent, towerDefinition.id) / 100f;
+                    towerDefinition.beastMaxActive = 1 + Mathf.RoundToInt(progression.GetEffectTotal(UpgradeEffectType.TowerBeastMaxActiveFlat, towerDefinition.id));
                     towerDefinition.beastExtraHealth = towerDefinition.behavior == TowerBehavior.Charge
                         ? progression.GetEffectTotal(UpgradeEffectType.TowerHealthFlat, towerDefinition.id)
                         : 0f;
@@ -1798,6 +1870,7 @@ namespace TowerDefense.Runtime
                     towerDefinition.riderCount = Mathf.RoundToInt(progression.GetEffectTotal(UpgradeEffectType.TowerBeastRidersFlat, towerDefinition.id));
                     towerDefinition.slamTargets = Mathf.RoundToInt(progression.GetEffectTotal(UpgradeEffectType.TowerBeastSlamTargetsFlat, towerDefinition.id));
                     towerDefinition.slamRadius = progression.GetEffectTotal(UpgradeEffectType.TowerBeastSlamRadiusFlat, towerDefinition.id);
+                    towerDefinition.slamStunSeconds = progression.GetEffectTotal(UpgradeEffectType.TowerBeastSlamStunSecondsFlat, towerDefinition.id);
                     towerDefinition.riderDamage = progression.GetEffectTotal(UpgradeEffectType.TowerBeastRiderDamageFlat, towerDefinition.id);
                     towerDefinition.rageBonus = progression.GetEffectTotal(UpgradeEffectType.TowerBeastRagePercent, towerDefinition.id) / 100f;
                     towerDefinition.rageThreshold = Mathf.Clamp01(progression.GetEffectTotal(UpgradeEffectType.TowerBeastRageThresholdPercent, towerDefinition.id) / 100f);
@@ -1992,12 +2065,14 @@ namespace TowerDefense.Runtime
                 tower.shrapnelChance = 0f;
                 tower.pierceDamageKeep = 1f;
                 tower.heavyDamageMultiplier = heavyDamageMultiplier;
-                tower.armorBreakSeconds = 0f;
+                tower.armorDamageBonus = 0f;
                 tower.poisonDamagePerSecond = 0f;
                 tower.poisonSeconds = 0f;
                 tower.poisonCloudTargets = 0;
                 tower.beastArmor = 0f;
                 tower.beastArmorDamageBonus = 0f;
+                tower.beastMeleeDamageBonus = 0f;
+                tower.beastMaxActive = 1;
                 tower.beastExtraHealth = 0f;
                 tower.beastCrowdResistance = 0f;
                 tower.riderCount = 0;
@@ -2682,10 +2757,265 @@ namespace TowerDefense.Runtime
             return 1f / Mathf.Max(0.05f, cooldown) * SmartKillsPerHit(damage, minHealth, maxHealth);
         }
 
+        private void GetSmartWaveTotals(out int totalEnemies, out int totalHeavies)
+        {
+            totalEnemies = 0;
+            totalHeavies = 0;
+            var wave = level != null ? level.wave : null;
+            if (wave == null)
+            {
+                return;
+            }
+
+            if (wave.entries != null && wave.entries.Length > 0)
+            {
+                for (var i = 0; i < wave.entries.Length; i++)
+                {
+                    var entry = wave.entries[i];
+                    if (entry.enemy == null || entry.count <= 0)
+                    {
+                        continue;
+                    }
+
+                    totalEnemies += entry.count;
+                    if (entry.enemy.role == EnemyRole.Heavy || entry.enemy.role == EnemyRole.Boss)
+                    {
+                        totalHeavies += entry.count;
+                    }
+                }
+            }
+
+            if (totalEnemies <= 0)
+            {
+                totalEnemies = Mathf.Max(0, wave.totalEnemyCount);
+            }
+        }
+
+        private BestBotAttemptRecord GetLastSmartAttemptForCurrentLevel()
+        {
+            if (level == null || devBestBotAttempts == null || devBestBotAttempts.Count == 0)
+            {
+                return null;
+            }
+
+            for (var i = devBestBotAttempts.Count - 1; i >= 0; i--)
+            {
+                var attempt = devBestBotAttempts[i];
+                if (attempt != null && attempt.LevelId == level.id)
+                {
+                    return attempt;
+                }
+            }
+
+            return null;
+        }
+
+        private float GetSmartRunSeconds(BestBotAttemptRecord lastAttempt)
+        {
+            if (lastAttempt != null && lastAttempt.GameSeconds > 15f)
+            {
+                return Mathf.Clamp(lastAttempt.GameSeconds, 30f, 110f);
+            }
+
+            var wave = level != null ? level.wave : null;
+            if (wave != null)
+            {
+                GetSmartWaveTotals(out var totalEnemies, out _);
+                if (wave.continuousSpawnRate > 0.01f && totalEnemies > 0)
+                {
+                    return Mathf.Clamp(totalEnemies / wave.continuousSpawnRate + 15f, 30f, 110f);
+                }
+            }
+
+            return 35f;
+        }
+
+        private bool IsSmartNearWin(BestBotAttemptRecord lastAttempt)
+        {
+            if (lastAttempt == null || lastAttempt.Won || lastAttempt.TotalWaveEnemies <= 0)
+            {
+                return false;
+            }
+
+            var killRatio = lastAttempt.Kills / (float)lastAttempt.TotalWaveEnemies;
+            return killRatio >= 0.88f;
+        }
+
+        private void GetSmartLossAdaptation(
+            BestBotAttemptRecord lastAttempt,
+            out float heavyBoost,
+            out float swarmBoost,
+            out float holdBoost)
+        {
+            heavyBoost = 1f;
+            swarmBoost = 1f;
+            holdBoost = 1f;
+            if (lastAttempt == null || lastAttempt.Won || lastAttempt.TotalWaveEnemies <= 0)
+            {
+                return;
+            }
+
+            var overallKillRatio = lastAttempt.Kills / (float)lastAttempt.TotalWaveEnemies;
+            if (lastAttempt.TotalWaveHeavies > 0)
+            {
+                var heavyKillRatio = lastAttempt.HeavyKills / (float)lastAttempt.TotalWaveHeavies;
+                if (lastAttempt.HeavyEscaped > 0 || heavyKillRatio + 0.15f < overallKillRatio)
+                {
+                    heavyBoost = 1.35f;
+                }
+                else if (overallKillRatio < 0.85f)
+                {
+                    swarmBoost = 1.25f;
+                }
+            }
+            else if (overallKillRatio < 0.90f)
+            {
+                swarmBoost = 1.20f;
+            }
+
+            if (lastAttempt.WallBroken && lastAttempt.GameSeconds > 10f && lastAttempt.WallBreakSeconds < lastAttempt.GameSeconds * 0.72f)
+            {
+                holdBoost = 1.40f;
+            }
+        }
+
+        private string GetSmartFocusArchetype()
+        {
+            if (!string.IsNullOrEmpty(devBestBotBuildOverride) && devBestBotBuildOverride != "auto")
+            {
+                devBestBotSmartFocusArchetype = devBestBotBuildOverride;
+                return devBestBotSmartFocusArchetype;
+            }
+
+            // Existing unlocked Level 2+ tower always defines the focused build.
+            if (progression.GetEffectTotal(UpgradeEffectType.UnlockTower, "spear_thrower") > 0f)
+            {
+                devBestBotSmartFocusArchetype = "spear_thrower";
+                return devBestBotSmartFocusArchetype;
+            }
+
+            if (progression.GetEffectTotal(UpgradeEffectType.UnlockTower, "cave") > 0f)
+            {
+                devBestBotSmartFocusArchetype = "cave";
+                return devBestBotSmartFocusArchetype;
+            }
+
+            if (progression.GetEffectTotal(UpgradeEffectType.UnlockTower, "mammoth") > 0f)
+            {
+                devBestBotSmartFocusArchetype = "mammoth";
+                return devBestBotSmartFocusArchetype;
+            }
+
+            if (!string.IsNullOrEmpty(devBestBotSmartFocusArchetype))
+            {
+                return devBestBotSmartFocusArchetype;
+            }
+
+            if (level != null && level.id == "level_01")
+            {
+                return "slingers";
+            }
+
+            if (DevBestBotOnlyTowers != null)
+            {
+                foreach (var allowed in DevBestBotOnlyTowers)
+                {
+                    if (allowed == "spear_thrower" || allowed == "cave" || allowed == "mammoth")
+                    {
+                        devBestBotSmartFocusArchetype = allowed;
+                        return devBestBotSmartFocusArchetype;
+                    }
+                }
+
+                return "slingers";
+            }
+
+            if (profile.GetCurrency(CurrencyType.VictorySigil) > 0)
+            {
+                GetSmartLevelEnemyProfile(out _, out _, out var heavyShare);
+                devBestBotSmartFocusArchetype = heavyShare > 0.05f ? "spear_thrower" : "mammoth";
+                return devBestBotSmartFocusArchetype;
+            }
+
+            return "slingers";
+        }
+
+        private float GetSmartArchetypeMultiplier(SkillNodeDefinition node, string focus)
+        {
+            if (node == null || string.IsNullOrEmpty(focus))
+            {
+                return 1f;
+            }
+
+            var hasExplicitOverride = !string.IsNullOrEmpty(devBestBotBuildOverride) && devBestBotBuildOverride != "auto";
+            if (!hasExplicitOverride && level != null && level.id == "level_01")
+            {
+                return 1f;
+            }
+
+            var id = node.id ?? string.Empty;
+            var isFocused = false;
+            var isOffFocus = false;
+
+            if (focus == "active")
+            {
+                isFocused = id.StartsWith("rock_") || id.StartsWith("spear_heavy") || id.StartsWith("spear_volley") || id.StartsWith("spear_precise") || id == "spear_auto";
+                isOffFocus = id.StartsWith("cave_") || id.StartsWith("mammoth_") || (id.StartsWith("spear_") && !isFocused);
+            }
+            else if (focus == "spear_thrower")
+            {
+                isFocused = id.StartsWith("spear_") && !id.StartsWith("spear_auto") && !id.StartsWith("spear_heavy") && !id.StartsWith("spear_volley") && !id.StartsWith("spear_precise");
+                isOffFocus = id.StartsWith("cave_") || id.StartsWith("mammoth_");
+            }
+            else if (focus == "cave")
+            {
+                isFocused = id.StartsWith("cave_");
+                isOffFocus = id.StartsWith("mammoth_") || (id.StartsWith("spear_") && !id.StartsWith("spear_heavy") && !id.StartsWith("spear_volley") && !id.StartsWith("spear_precise") && !id.StartsWith("spear_auto"));
+            }
+            else if (focus == "mammoth")
+            {
+                isFocused = id.StartsWith("mammoth_");
+                isOffFocus = id.StartsWith("cave_") || (id.StartsWith("spear_") && !id.StartsWith("spear_heavy") && !id.StartsWith("spear_volley") && !id.StartsWith("spear_precise") && !id.StartsWith("spear_auto"));
+            }
+            else
+            {
+                isFocused = id.StartsWith("slingers_") || id.StartsWith("spear_heavy") || id.StartsWith("spear_volley") || id.StartsWith("spear_precise") || id.StartsWith("rock_");
+            }
+
+            // Synergistic Challenge Sigil pairs per archetype get an extra pull so the bot does not scatter sigils.
+            var isSigilSynergy = focus switch
+            {
+                "active" => id == "spear_heavy" || id == "spear_volley" || id == "spear_precise" || id == "spear_auto",
+                "spear_thrower" => id == "spear_big_game" || id == "spear_pierce" || id == "spear_poison" || id == "spear_crew",
+                "cave" => id == "cave_shields" || id == "cave_torches" || id == "cave_chief",
+                "mammoth" => id == "mammoth_slam" || id == "mammoth_riders" || id == "mammoth_armor",
+                _ => id == "slingers_stun" || id == "spear_heavy" || id == "slingers_shrapnel" || id == "slingers_ricochet"
+            };
+
+            if (isSigilSynergy)
+            {
+                return hasExplicitOverride ? 2.10f : 1.55f;
+            }
+
+            if (isFocused)
+            {
+                return hasExplicitOverride ? 1.75f : 1.32f;
+            }
+
+            if (isOffFocus)
+            {
+                return hasExplicitOverride ? 0.45f : 0.72f;
+            }
+
+            return 1f;
+        }
+
         // About how many more kills a run one more rank of this node brings.
         private float SmartNodeValue(SkillNodeDefinition node)
         {
-            const float runSeconds = 30f;
+            var lastAttempt = GetLastSmartAttemptForCurrentLevel();
+            var runSeconds = GetSmartRunSeconds(lastAttempt);
+            GetSmartLossAdaptation(lastAttempt, out var heavyBoost, out var swarmBoost, out var holdBoost);
             GetSmartLevelEnemyProfile(out var minEnemyHealth, out var maxEnemyHealth, out var heavyShare);
             var avgEnemyHealth = Mathf.Max(1f, (minEnemyHealth + maxEnemyHealth) * 0.5f);
             var hasHeavies = heavyShare > 0f || (level != null && level.id != "level_01");
@@ -2762,13 +3092,13 @@ namespace TowerDefense.Runtime
                     }
                     case UpgradeEffectType.PerTypeTowerLimitFlat when effect.targetId == "slingers" && unlocked:
                         // An extra tower also multiplies future damage/speed/special upgrades and adds road coverage.
-                        value += SmartTowerKillRate(1, damage, interval, minEnemyHealth, maxEnemyHealth) * runSeconds * 1.65f;
+                        value += SmartTowerKillRate(1, damage, interval, minEnemyHealth, maxEnemyHealth) * runSeconds * 1.65f * swarmBoost;
                         break;
                     case UpgradeEffectType.PerTypeTowerLimitFlat when effect.targetId == "spear_thrower" && throwerUnlocked && spearThrower != null:
-                        value += (1f / Mathf.Max(0.05f, throwerInterval)) * (throwerDamage / avgEnemyHealth) * (1f + spearThrower.pierce * spearThrower.pierceDamageKeep) * runSeconds * 1.35f;
+                        value += (1f / Mathf.Max(0.05f, throwerInterval)) * (throwerDamage / avgEnemyHealth) * (1f + spearThrower.pierce * spearThrower.pierceDamageKeep) * runSeconds * 1.35f * heavyBoost;
                         break;
                     case UpgradeEffectType.PerTypeTowerLimitFlat when effect.targetId == "mammoth" && mammothUnlocked && mammoth != null:
-                        value += mammoth.damage / Mathf.Max(0.05f, mammoth.fireInterval) * 14f * effect.value;
+                        value += mammoth.damage / Mathf.Max(0.05f, mammoth.fireInterval) * 14f * effect.value * swarmBoost;
                         break;
                     case UpgradeEffectType.TowerDamagePercent when effect.targetId == "slingers":
                         value += (SmartTowerKillRate(towerCount, damage + baseDamage * effect.value / 100f, interval, minEnemyHealth, maxEnemyHealth) - towerRate) * runSeconds;
@@ -2777,7 +3107,7 @@ namespace TowerDefense.Runtime
                     {
                         var rate = 1f / Mathf.Max(0.05f, interval) + baseRate * effect.value / 100f;
                         // Faster throws waste less overkill and trigger specials more reliably.
-                        value += (SmartTowerKillRate(towerCount, damage, 1f / rate, minEnemyHealth, maxEnemyHealth) - towerRate) * runSeconds * 1.35f;
+                        value += (SmartTowerKillRate(towerCount, damage, 1f / rate, minEnemyHealth, maxEnemyHealth) - towerRate) * runSeconds * 1.35f * swarmBoost;
                         break;
                     }
                     case UpgradeEffectType.TowerRangeFlat when effect.targetId == "slingers":
@@ -2786,17 +3116,23 @@ namespace TowerDefense.Runtime
                         break;
                     case UpgradeEffectType.ActiveWeaponDamagePercent:
                         var bruteBonus = hasHeavies ? (0.25f + heavyShare) * (effect.value / 100f) * spearRate * runSeconds : 0f;
-                        value += (SmartSpearKillRate(activeWeapon.Damage + SpearDamage * effect.value / 100f, activeWeapon.CooldownSeconds, minEnemyHealth, maxEnemyHealth) - spearRate) * runSeconds + bruteBonus;
+                        value += ((SmartSpearKillRate(activeWeapon.Damage + SpearDamage * effect.value / 100f, activeWeapon.CooldownSeconds, minEnemyHealth, maxEnemyHealth) - spearRate) * runSeconds + bruteBonus) * heavyBoost;
                         break;
                     case UpgradeEffectType.ActiveWeaponCooldownPercent:
                         // Quick Hands scales every active spear throw (and its focus-fire/specials) throughout the run.
                         value += (SmartSpearKillRate(activeWeapon.Damage, Mathf.Max(0.1f, activeWeapon.CooldownSeconds - SpearCooldown * effect.value / 100f), minEnemyHealth, maxEnemyHealth) - spearRate) * runSeconds * 2.8f;
                         break;
                     case UpgradeEffectType.WallHealthFlat when progression.GetEffectTotal(UpgradeEffectType.UnlockWall) > 0f:
-                        // The horde piles up fast at the wall; DPS outvalues extra wall ranks.
-                        value += (towerRate + throwerRate + spearRate) * effect.value / 12f;
+                        // The horde piles up fast at the wall; DPS outvalues extra wall ranks unless the wall broke early.
+                        value += (towerRate + throwerRate + spearRate) * effect.value / 12f * holdBoost;
                         break;
                     case UpgradeEffectType.LevelEndKillEssenceFlat:
+                        // Skip extra economy ranks when already on the doorstep of winning the target level.
+                        if (IsSmartNearWin(lastAttempt) && devBestBotCurrentLevelIndex >= devBestBotTargetLevelIndex)
+                        {
+                            break;
+                        }
+
                         // Kill Essence later on: 10 kills each, worth half of that now.
                         value += effect.value * 5f;
                         break;
@@ -2853,10 +3189,10 @@ namespace TowerDefense.Runtime
                         value += throwerThrowsPerSec * (throwerDamage / avgEnemyHealth) * Mathf.Max(1, spearThrower.pierce) * (-effect.value / 100f) * runSeconds;
                         break;
                     case UpgradeEffectType.TowerHeavyDamagePercent when effect.targetId == "spear_thrower" && throwerUnlocked:
-                        value += throwerRate * (hasHeavies ? 0.35f + heavyShare : 0.15f) * (effect.value / 100f) * runSeconds;
+                        value += throwerRate * (hasHeavies ? 0.35f + heavyShare : 0.15f) * (effect.value / 100f) * runSeconds * heavyBoost;
                         break;
-                    case UpgradeEffectType.TowerArmorBreakSecondsFlat when effect.targetId == "spear_thrower" && throwerUnlocked:
-                        value += throwerRate * (hasHeavies ? 0.45f : 0.12f) * effect.value * runSeconds;
+                    case UpgradeEffectType.TowerArmorDamagePercent when effect.targetId == "spear_thrower" && throwerUnlocked:
+                        value += throwerRate * (hasHeavies ? 0.45f : 0.05f) * (effect.value / 100f) * runSeconds * heavyBoost;
                         break;
                     case UpgradeEffectType.TowerPoisonDamagePerSecondFlat when effect.targetId == "spear_thrower" && throwerUnlocked:
                     case UpgradeEffectType.TowerPoisonSecondsFlat when effect.targetId == "spear_thrower" && throwerUnlocked:
@@ -2931,6 +3267,9 @@ namespace TowerDefense.Runtime
                     case UpgradeEffectType.TowerBeastSlamTargetsFlat when effect.targetId == "mammoth" && mammothUnlocked:
                         value += mammothCount * 2.5f * effect.value;
                         break;
+                    case UpgradeEffectType.TowerBeastSlamStunSecondsFlat when effect.targetId == "mammoth" && mammothUnlocked:
+                        value += mammothCount * 15f * effect.value;
+                        break;
                     case UpgradeEffectType.TowerBeastSlamRadiusFlat when effect.targetId == "mammoth" && mammothUnlocked:
                         value += mammothCount * 12f * effect.value;
                         break;
@@ -2988,6 +3327,33 @@ namespace TowerDefense.Runtime
                 }
             }
 
+            if (value > 0f)
+            {
+                value *= GetSmartArchetypeMultiplier(node, GetSmartFocusArchetype());
+
+                // Look 1 step ahead: small bonus if buying this rank unlocks a major follow-up node.
+                if (skillTree?.nodes != null && progression.GetPurchasedRank(node.id) == 0)
+                {
+                    for (var i = 0; i < skillTree.nodes.Length; i++)
+                    {
+                        var child = skillTree.nodes[i];
+                        if (child?.prerequisiteNodeIds == null)
+                        {
+                            continue;
+                        }
+
+                        for (var j = 0; j < child.prerequisiteNodeIds.Length; j++)
+                        {
+                            if (child.prerequisiteNodeIds[j] == node.id)
+                            {
+                                value *= child.isMajorUnlock ? 1.12f : 1.04f;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+
             return value;
         }
 
@@ -2999,7 +3365,7 @@ namespace TowerDefense.Runtime
 
         private bool SmartCanEverBuy(SkillNodeDefinition node)
         {
-            if (node == null || !AreUpgradePrerequisitesMet(node) ||
+            if (node == null || !IsUpgradeNodeAvailable(node) || !AreUpgradePrerequisitesMet(node) ||
                 progression.GetPurchasedRank(node.id) >= progression.GetMaxRank(node.id))
             {
                 return false;
@@ -3092,13 +3458,97 @@ namespace TowerDefense.Runtime
                 return bestAffordable;
             }
 
-            // Saves up for the best one, unless something affordable now is nearly as good.
+            // User-selected Spend All override or automatic All-in when near a win.
+            var lastAttempt = GetLastSmartAttemptForCurrentLevel();
+            if (devBestBotSpendOverride == 2 || (devBestBotSpendOverride == 0 && IsSmartNearWin(lastAttempt)))
+            {
+                return bestAffordable;
+            }
+
+            var currentKe = profile.GetCurrency(CurrencyType.KillEssence);
+            var maxSaveKe = GetSmartMaxUpgradeKeCost(nodes);
+
+            // User-selected Save override waits strictly for the single highest-value upgrade,
+            // never saving more than the most expensive upgrade currently in the game.
+            if (devBestBotSpendOverride == 1)
+            {
+                if (best != null && progression.CanPurchase(best.id))
+                {
+                    return best;
+                }
+
+                return maxSaveKe > 0 && currentKe >= maxSaveKe ? bestAffordable : null;
+            }
+
+            // Far from winning: save up for the strongest value-per-cost spike unless an affordable
+            // upgrade is nearly as good (at least 78% as efficient), we have already saved up to the
+            // most expensive upgrade in the game, or the target is too far away (> ~1.5 runs).
             if (best != null && progression.CanPurchase(best.id))
             {
                 return best;
             }
 
-            return bestAffordable != null && bestAffordableRatio >= bestRatio * 0.7f ? bestAffordable : null;
+            if (bestAffordable != null)
+            {
+                if (bestAffordableRatio >= bestRatio * 0.78f || (maxSaveKe > 0 && currentKe >= maxSaveKe))
+                {
+                    return bestAffordable;
+                }
+
+                var bestKeCost = 0;
+                if (best != null)
+                {
+                    foreach (var cost in progression.GetCurrentCosts(best.id))
+                    {
+                        if (cost.currency == CurrencyType.KillEssence)
+                        {
+                            bestKeCost = cost.amount;
+                            break;
+                        }
+                    }
+                }
+
+                var expectedRunKe = lastAttempt != null
+                    ? Mathf.Max(40f, (lastAttempt.Kills - lastAttempt.HeavyKills) * 0.1f + lastAttempt.HeavyKills * 0.3f + progression.GetEffectTotal(UpgradeEffectType.LevelEndKillEssenceFlat) + 15f)
+                    : 60f;
+                var tooFarToSave = bestKeCost > currentKe + expectedRunKe * 1.5f;
+                if (tooFarToSave && bestAffordableRatio >= bestRatio * 0.35f)
+                {
+                    return bestAffordable;
+                }
+            }
+
+            return null;
+        }
+
+        private int GetSmartMaxUpgradeKeCost(SkillNodeDefinition[] nodes)
+        {
+            var maxKeCost = 0;
+            if (nodes == null)
+            {
+                return 0;
+            }
+
+            for (var i = 0; i < nodes.Length; i++)
+            {
+                var node = nodes[i];
+                if (node == null ||
+                    !IsUpgradeNodeAvailable(node) ||
+                    progression.GetPurchasedRank(node.id) >= progression.GetMaxRank(node.id))
+                {
+                    continue;
+                }
+
+                foreach (var cost in progression.GetCurrentCosts(node.id))
+                {
+                    if (cost.currency == CurrencyType.KillEssence && cost.amount > maxKeCost)
+                    {
+                        maxKeCost = cost.amount;
+                    }
+                }
+            }
+
+            return maxKeCost;
         }
 
         private static SkillNodeDefinition FindSmartNode(SkillNodeDefinition[] nodes, string id)
@@ -3129,17 +3579,33 @@ namespace TowerDefense.Runtime
                 // Each purchase changes the numbers the next choice is rated on.
                 towers.SetAvailableTowers(GetUnlockedTowers());
                 ApplyProgressionStats();
+                var rank = progression.GetPurchasedRank(node.id);
+                var maxRank = progression.GetMaxRank(node.id);
+                var effectSummary = FormatBestBotUpgradeEffects(node);
+                devBestBotLastPurchases.Add($"{node.displayName} ({rank}/{maxRank}) — {effectSummary}");
                 if (!InChallenge) devBestBotPurchases.Add(new BestBotPurchaseRecord
                 {
                     LevelId = level.id,
                     LevelName = level.displayName,
                     Attempt = devBestBotAttemptCount + 1,
                     DisplayName = node.displayName,
-                    Rank = progression.GetPurchasedRank(node.id),
-                    MaxRank = progression.GetMaxRank(node.id),
-                    EffectSummary = FormatBestBotUpgradeEffects(node)
+                    Rank = rank,
+                    MaxRank = maxRank,
+                    EffectSummary = effectSummary
                 });
             }
+
+            var lastAttempt = GetLastSmartAttemptForCurrentLevel();
+            GetSmartLossAdaptation(lastAttempt, out var heavyBoost, out var swarmBoost, out var holdBoost);
+            var adaptNote = heavyBoost > 1.05f ? "Heavy pressure"
+                : holdBoost > 1.05f ? "Wall fell early"
+                : swarmBoost > 1.05f ? "Swarm pressure"
+                : "Balanced";
+            var modeNote = devBestBotSpendOverride == 2 ? "Spend All"
+                : devBestBotSpendOverride == 1 ? "Strict Save"
+                : IsSmartNearWin(lastAttempt) ? "ALL-IN (near win)"
+                : "Smart Save";
+            devBestBotLastDecisionNote = $"{modeNote} | Focus: {GetSmartFocusArchetype()} | {adaptNote}";
 
             if (bought > 0)
             {
@@ -3147,6 +3613,58 @@ namespace TowerDefense.Runtime
             }
 
             return bought;
+        }
+
+        private static int GetSmartBotTowerPlacementPriority(TowerDefinition definition)
+        {
+            if (definition == null)
+            {
+                return 99;
+            }
+
+            if (definition.behavior == TowerBehavior.Barrier || definition.behavior == TowerBehavior.Barracks)
+            {
+                return 0;
+            }
+
+            if (definition.behavior == TowerBehavior.Charge || definition.id == "spear_thrower")
+            {
+                return 1;
+            }
+
+            return 2;
+        }
+
+        private void ApplySmartBotTowerTargeting()
+        {
+            if (towers?.Towers == null)
+            {
+                return;
+            }
+
+            GetSmartLevelEnemyProfile(out _, out _, out var heavyShare);
+            var hasHeavies = heavyShare > 0f || (level != null && level.id != "level_01");
+            var spearAntiHeavy = hasHeavies ||
+                                 progression.GetEffectTotal(UpgradeEffectType.TowerHeavyDamagePercent, "spear_thrower") > 0f ||
+                                 progression.GetEffectTotal(UpgradeEffectType.TowerArmorDamagePercent, "spear_thrower") > 0f;
+
+            for (var i = 0; i < towers.Towers.Count; i++)
+            {
+                var tower = towers.Towers[i];
+                if (tower?.Definition == null || !tower.CanChangeTargeting)
+                {
+                    continue;
+                }
+
+                if (tower.Definition.id == "spear_thrower" && spearAntiHeavy)
+                {
+                    tower.SetTargetingMode(TowerTargetingMode.Heaviest);
+                }
+                else if (tower.Definition.id == "slingers")
+                {
+                    tower.SetTargetingMode(TowerTargetingMode.First);
+                }
+            }
         }
 
         // Where a tower covers the most road that counts: where the road turns (the horde piles up
@@ -3161,21 +3679,27 @@ namespace TowerDefense.Runtime
             const float step = 0.5f;
             var samples = Mathf.CeilToInt(path.TotalLength / step);
             var roadPoints = new Vector3[samples + 1];
+            var roadTangents = new Vector3[samples + 1];
             var roadWeights = new float[samples + 1];
             var wallDistance = LevelWall.Active != null && LevelWall.Active.IsBuilt
                 ? path.TotalLength - level.wallDistanceFromEnd
                 : path.TotalLength;
             var isBarracks = definition.behavior == TowerBehavior.Barracks;
             var isCharge = definition.behavior == TowerBehavior.Charge;
-            var wallZone = isBarracks ? 10f : 6f;
+            var isPiercing = definition.behavior == TowerBehavior.Projectile && (definition.pierce > 0 || definition.id == "spear_thrower");
+            var wallZone = isBarracks ? 10f : 6.5f;
             for (var i = 0; i <= samples; i++)
             {
                 var distance = Mathf.Min(path.TotalLength, i * step);
                 roadPoints[i] = path.Sample(distance);
-                var weight = 1f + 2f * GetPathTurnStrength(distance / path.TotalLength);
+                roadTangents[i] = GetPathTangent(distance);
+                var turnStrength = GetPathTurnStrength(distance / path.TotalLength);
+                var weight = isCharge
+                    ? 1f + 0.8f * turnStrength + (distance <= wallDistance && distance > wallDistance - 12f ? 0.6f * (1f - turnStrength) : 0f)
+                    : 1f + 2f * turnStrength;
                 if (distance <= wallDistance && distance > wallDistance - wallZone)
                 {
-                    weight += isBarracks ? 3f : 2f;
+                    weight += isBarracks ? 3.2f : 2.2f;
                 }
 
                 // Ranged towers love shooting where caves already stall the horde.
@@ -3186,9 +3710,9 @@ namespace TowerDefense.Runtime
                         var placed = towers.Towers[t];
                         if (placed?.Definition != null &&
                             placed.Definition.behavior == TowerBehavior.Barracks &&
-                            (placed.transform.position - roadPoints[i]).sqrMagnitude <= 25f)
+                            (placed.transform.position - roadPoints[i]).sqrMagnitude <= 30.25f)
                         {
-                            weight += 1.5f;
+                            weight += 2.2f;
                             break;
                         }
                     }
@@ -3224,22 +3748,32 @@ namespace TowerDefense.Runtime
                     var score = 0f;
                     for (var i = 0; i <= samples; i++)
                     {
-                        if ((roadPoints[i] - center).sqrMagnitude <= rangeSq)
+                        var delta = roadPoints[i] - center;
+                        if (delta.sqrMagnitude <= rangeSq)
                         {
-                            score += roadWeights[i];
+                            var sampleScore = roadWeights[i];
+                            // Piercing towers shoot down the length of the road so one spear skewers a whole line.
+                            if (isPiercing && delta.sqrMagnitude > 0.25f)
+                            {
+                                var alignment = Mathf.Abs(Vector3.Dot(delta.normalized, roadTangents[i]));
+                                sampleScore *= 1f + 0.85f * alignment * alignment;
+                            }
+
+                            score += sampleScore;
                         }
                     }
 
                     // Spread caves and mammoths slightly so they hold staggered choke points.
                     if ((isBarracks || isCharge) && towers.Towers != null)
                     {
+                        var desiredSpacing = isBarracks ? 7.5f : 6f;
                         for (var t = 0; t < towers.Towers.Count; t++)
                         {
                             var placed = towers.Towers[t];
                             if (placed?.Definition != null && placed.Definition.id == definition.id)
                             {
                                 var dist = Vector3.Distance(placed.transform.position, candidate);
-                                score -= Mathf.Max(0f, 5f - dist) * 2.5f;
+                                score -= Mathf.Max(0f, desiredSpacing - dist) * 2.8f;
                             }
                         }
                     }

@@ -17,6 +17,11 @@ namespace TowerDefense.Runtime
         /// <summary>Starts a tremor `strength` strong (share of the camera's height) for `duration` seconds.</summary>
         public static void Shake(float shakeStrength, float duration)
         {
+            if (EffectsQuality.SkipAnimations)
+            {
+                return;
+            }
+
             start = Time.time;
             seconds = Mathf.Max(0.05f, duration);
             strength = shakeStrength;

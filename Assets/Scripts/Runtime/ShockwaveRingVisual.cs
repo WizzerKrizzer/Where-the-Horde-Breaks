@@ -35,7 +35,7 @@ namespace TowerDefense.Runtime
             Vector3 boundaryCenter,
             float boundaryRadius)
         {
-            if (maximumRadius <= initialRadius || speed <= 0f)
+            if (maximumRadius <= initialRadius || speed <= 0f || EffectsQuality.SkipAnimations)
             {
                 return;
             }

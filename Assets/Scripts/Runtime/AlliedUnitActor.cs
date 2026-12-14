@@ -17,14 +17,15 @@ namespace TowerDefense.Runtime
         private float health;
         private float maxHealth;
         private float attackCooldown;
+        private float stepDeltaTime;
         private Transform healthFill;
         // Testing only: the recordings give the cavemen this many times their health.
         internal static float TestHealthMultiplier = 1f;
         // Testing only: how many blows the cavemen struck.
         internal static int TestStrikes;
 
-        public Vector3 Position => transform.position;
-        public bool IsAlive => health > 0f && gameObject.activeSelf;
+        public Vector3 Position => this != null ? transform.position : Vector3.zero;
+        public bool IsAlive => this != null && health > 0f && gameObject.activeSelf;
         public CombatTargetKind TargetKind => CombatTargetKind.AlliedUnit;
         public float CombatRadius => definition != null && definition.barracksUnitType == AlliedUnitType.Paladin ? 0.72f : 0.55f;
         public float BlockCapacity => IsRangedArcher ? 0f : definition != null ? Mathf.Max(0f, definition.alliedUnitBlockCapacity) * (IsChief ? ChiefBlockFactor : 1f) : 0f;
@@ -225,18 +226,35 @@ namespace TowerDefense.Runtime
                 return;
             }
 
-            movedThisFrame = false;
-            UpdateBehaviour();
-            if (IsCaveman && !movedThisFrame)
+            var remaining = Time.deltaTime;
+            if (remaining <= 0f)
             {
-                Coast();
+                return;
+            }
+
+            const float maxStep = 0.05f;
+            var steps = Mathf.Clamp(Mathf.CeilToInt(remaining / maxStep), 1, 40);
+            stepDeltaTime = remaining / steps;
+            for (var i = 0; i < steps; i++)
+            {
+                if (!IsAlive)
+                {
+                    return;
+                }
+
+                movedThisFrame = false;
+                UpdateBehaviour();
+                if (IsCaveman && !movedThisFrame)
+                {
+                    Coast();
+                }
             }
         }
 
         private void UpdateBehaviour()
         {
-            attackCooldown -= Time.deltaTime;
-            retargetTimer -= Time.deltaTime;
+            attackCooldown -= stepDeltaTime;
+            retargetTimer -= stepDeltaTime;
             HasFacingTarget = false;
             InStrikeRange = false;
             if (IsRangedArcher && enemies.TryGetHordeTargetPosition(transform.position, Mathf.Max(definition.alliedUnitAggroRange, definition.alliedUnitRange), definition.alliedUnitCanHitFlying, TowerTargetingMode.Closest, out var hordeTarget))
@@ -483,7 +501,8 @@ namespace TowerDefense.Runtime
             }
 
             FireArrow(target);
-            attackCooldown = Mathf.Max(0.1f, definition.alliedUnitAttackInterval);
+            var interval = Mathf.Max(0.1f, definition.alliedUnitAttackInterval);
+            attackCooldown = Mathf.Max(attackCooldown, -interval) + interval;
         }
 
         private void UpdateArcherHordeCombat(Vector3 targetPosition)
@@ -514,7 +533,8 @@ namespace TowerDefense.Runtime
             }
             owner?.RecordDamage(definition.alliedUnitDamage);
             FireArrowVisual(targetPosition);
-            attackCooldown = Mathf.Max(0.1f, definition.alliedUnitAttackInterval);
+            var interval = Mathf.Max(0.1f, definition.alliedUnitAttackInterval);
+            attackCooldown = Mathf.Max(attackCooldown, -interval) + interval;
         }
 
         private void FireArrow(EnemyActor target)
@@ -530,6 +550,11 @@ namespace TowerDefense.Runtime
 
         private void FireArrowVisual(Vector3 targetPosition)
         {
+            if (EffectsQuality.SkipAnimations)
+            {
+                return;
+            }
+
             var start = transform.position + Vector3.up * 0.65f;
             var end = targetPosition + Vector3.up * 0.45f;
             var duration = Mathf.Clamp(Vector3.Distance(start, end) / 16f, 0.06f, 0.24f);
@@ -643,8 +668,8 @@ namespace TowerDefense.Runtime
                 to.y = 0f;
                 var distance = to.magnitude;
                 var desired = distance > 0.08f ? to / distance * Mathf.Min(maxSpeed, distance * 2f) : Vector3.zero;
-                smoothVelocity = Vector3.MoveTowards(smoothVelocity, desired, CavemanAcceleration * Time.deltaTime);
-                transform.position = HoldOnRoad(current + smoothVelocity * Time.deltaTime);
+                smoothVelocity = Vector3.MoveTowards(smoothVelocity, desired, CavemanAcceleration * stepDeltaTime);
+                transform.position = HoldOnRoad(current + smoothVelocity * stepDeltaTime);
                 movedThisFrame = true;
                 return;
             }
@@ -654,7 +679,7 @@ namespace TowerDefense.Runtime
                 return;
             }
 
-            transform.position = Vector3.MoveTowards(current, destination, maxSpeed * Time.deltaTime);
+            transform.position = Vector3.MoveTowards(current, destination, maxSpeed * stepDeltaTime);
         }
 
         // A caveman who did not walk this frame slows to a stop instead of halting dead.
@@ -666,8 +691,8 @@ namespace TowerDefense.Runtime
                 return;
             }
 
-            smoothVelocity = Vector3.MoveTowards(smoothVelocity, Vector3.zero, CavemanAcceleration * 1.5f * Time.deltaTime);
-            transform.position = HoldOnRoad(transform.position + smoothVelocity * Time.deltaTime);
+            smoothVelocity = Vector3.MoveTowards(smoothVelocity, Vector3.zero, CavemanAcceleration * 1.5f * stepDeltaTime);
+            transform.position = HoldOnRoad(transform.position + smoothVelocity * stepDeltaTime);
         }
 
         // Kept on the road by his post once he has got there; on his way out of the cave he walks free
@@ -729,7 +754,7 @@ namespace TowerDefense.Runtime
                 return;
             }
 
-            patrolPause -= Time.deltaTime;
+            patrolPause -= stepDeltaTime;
             if (patrolPause > 0f)
             {
                 return;

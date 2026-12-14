@@ -1,7 +1,7 @@
-"""Automated 5 Reference Archetypes Gatekeeper ("Traffic Light") for Level 2 (and future levels).
+"""Automated Reference Archetypes Gatekeeper ("Traffic Light") for Level 2.
 
-Runs fixed control builds in parallel and checks each against its pass/fail attempt corridor
-before any manual playtest or Unity bot run.
+Uses the player's real Level 2 starting checkpoint (l2_player_start.json: 39 ranks, 39 KE, 6 CS)
+and checks each focused archetype against the 8-20 tries target corridor (with Mono-Slingers gated >=25).
 
 Usage:
     python Tools/Balance/archetypes.py [--seeds 4] [--max 35]
@@ -10,7 +10,7 @@ import argparse
 import time
 from dataclasses import dataclass
 from multiprocessing import Pool
-from campaign import play, LEVEL1, LEVEL2
+from campaign import play, LEVEL2, load_l2_player_start
 from sim import TUNING
 from specials import TOWER_UNLOCK
 
@@ -20,45 +20,41 @@ class Archetype:
     code: str
     name: str
     tower: str          # None, "cave", "spear", "mammoth"
-    plan: tuple
-    extra_ke: int       # carry-over KE on top of Level 1 clear
+    plan: tuple         # Challenge Sigil specials (up to 6 CS, or 2 CS for Mammoth which costs 4 CS)
     min_tries: int      # lower bound (inclusive)
     max_tries: int      # upper bound (inclusive), or None for "must fail / >= min_tries"
 
 
 LEVEL2_ARCHETYPES = [
-    # Build 0: Role-Violation (user's exact exploit test: 6 Slingers + Stun + Ricochet + Shrapnel + 97 KE)
-    Archetype("B0", "Mono-Slingers (Stun+Rico+Shrap, +97 KE)", None,
-              ("slingers_stun", "slingers_ricochet", "slingers_shrapnel"), 97, 25, None),
-    # Build 1: Casual / Zero-Challenge (1 new tower, 0 CS, +20 KE)
-    Archetype("B1-Cave", "Casual: Cave (0 CS, +20 KE)", "cave", (), 20, 8, 18),
-    Archetype("B1-Spear", "Casual: Spear Throwers (0 CS, +20 KE)", "spear", (), 20, 8, 18),
-    # Build 2: Standard Player (1 new tower, 3 CS, +40 KE)
-    Archetype("B2-Cave", "Standard: Cave + Rico + Shields (3 CS)", "cave",
-              ("slingers_ricochet", "cave_shields"), 40, 5, 12),
-    Archetype("B2-Spear", "Standard: Spear + BigGame + Rico (3 CS)", "spear",
-              ("spear_big_game", "slingers_ricochet"), 40, 5, 12),
-    Archetype("B2-Mam", "Standard: Mammoth (3 CS unlock)", "mammoth", (), 40, 5, 12),
-    # Build 3: Synergy / Completionist (1 new tower, 6 CS, +80 KE)
-    Archetype("B3-Cave", "Synergy: Cave + Rico + Chief + Shields", "cave",
-              ("slingers_ricochet", "cave_chief", "cave_shields"), 80, 3, 7),
-    Archetype("B3-Spear", "Synergy: Spear + BigGame + Rico + Poison", "spear",
-              ("spear_big_game", "slingers_ricochet", "spear_poison"), 80, 3, 7),
-    Archetype("B3-Mam", "Synergy: Mammoth + Rico + Armour", "mammoth",
-              ("slingers_ricochet", "mammoth_armor"), 80, 3, 7),
-    # Build 4: Sub-optimal build with new tower (must still be winnable, no >40 dead ends)
-    Archetype("B4-Cave", "Sub-optimal: Cave + Stun + Torches", "cave",
-              ("slingers_stun", "cave_torches"), 40, 8, 22),
-    Archetype("B4-Spear", "Sub-optimal: Spear + Stun + Pierce", "spear",
-              ("slingers_stun", "spear_pierce"), 40, 8, 22),
-    Archetype("B4-Mam", "Sub-optimal: Mammoth + Rage + Armour", "mammoth",
-              ("mammoth_rage", "mammoth_armor"), 40, 6, 20),
+    # Role-violation checks: trying to beat Level 2 with Level 1 Slingers only (no Victory Sigil tower)
+    Archetype("B0-Sling", "Mono-Slingers (Stun+Rico+Shrap, 6 CS)", None,
+              ("slingers_stun", "slingers_ricochet", "slingers_shrapnel"), 25, None),
+    Archetype("B0-Crew", "Mono-Slingers (2 Extra Slinger, 4 CS)", None,
+              ("slingers_crew", "slingers_crew"), 18, None),
+    # Focused Cave builds (6 CS)
+    Archetype("Cave-Chf", "Cave + Chief + Shields + Stun (6 CS)", "cave",
+              ("cave_chief", "cave_shields", "slingers_stun"), 8, 20),
+    Archetype("Cave-Trc", "Cave + Torches + Shields + Rico (6 CS)", "cave",
+              ("cave_torches", "cave_shields", "slingers_ricochet"), 8, 20),
+    # Focused Spear Throwers builds (6 CS)
+    Archetype("Spear-BG", "Spear + BigGame + Poison + Rico (6 CS)", "spear",
+              ("spear_big_game", "spear_poison", "slingers_ricochet"), 8, 20),
+    Archetype("Spear-Prc", "Spear + Pierce + Stun (user build, 5 CS)", "spear",
+              ("spear_pierce", "slingers_stun"), 8, 20),
+    # Focused Mammoth builds (4 CS unlock + 2 CS special = 6 CS)
+    Archetype("Mam-Arm", "Mammoth + Armour (6 CS)", "mammoth",
+              ("mammoth_armor",), 8, 20),
+    Archetype("Mam-Rage", "Mammoth + Rage (6 CS)", "mammoth",
+              ("mammoth_rage",), 8, 20),
+    Archetype("Mam-Ride", "Mammoth + Riders (6 CS)", "mammoth",
+              ("mammoth_riders",), 8, 20),
+    # Active Heavy Spear build (6 CS)
+    Archetype("HvySpear", "Cave + Heavy Spear + Rico (6 CS)", "cave",
+              ("spear_heavy", "slingers_ricochet"), 8, 20),
+    # Zero-challenge casual checks (0 CS)
+    Archetype("Cas-Cave", "Casual: Cave only (0 CS)", "cave", (), 12, 25),
+    Archetype("Cas-Spear", "Casual: Spear Throwers only (0 CS)", "spear", (), 12, 25),
 ]
-
-
-def _run_level1(seed):
-    _, r, ke, _ = play(LEVEL1, {}, 0, seed, buy_seeds=1)
-    return r, ke
 
 
 def _run_archetype(args):
@@ -66,10 +62,19 @@ def _run_archetype(args):
     r = dict(base_r)
     if arch.tower:
         r[TOWER_UNLOCK[arch.tower]] = 1
+    crew_cap = 0
+    spear_crew_cap = 0
     for nid in arch.plan:
-        r[nid] = r.get(nid, 0) + 1
-    ke = base_ke + arch.extra_ke
-    tries, _, _, log = play(LEVEL2, r, ke, seed, max_runs=max_runs, buy_seeds=1)
+        if nid == "slingers_crew":
+            crew_cap += 1
+        elif nid == "spear_crew":
+            spear_crew_cap += 1
+        else:
+            r[nid] = r.get(nid, 0) + 1
+    tries, _, _, log = play(
+        LEVEL2, r, base_ke, seed, max_runs=max_runs, buy_seeds=1,
+        crew_cap=crew_cap, spear_crew_cap=spear_crew_cap
+    )
     best_kills = max((x[2] for x in log), default=0)
     return arch.code, seed, tries, best_kills
 
@@ -77,7 +82,6 @@ def _run_archetype(args):
 def _evaluate(arch, tries_list, max_runs):
     won = sorted(t for t in tries_list if t is not None)
     if arch.max_tries is None:
-        # Role-violation build: MUST fail or take >= min_tries on median.
         effective = sorted(t if t is not None else max_runs + 1 for t in tries_list)
         median = effective[len(effective) // 2]
         ok = median >= arch.min_tries
@@ -100,20 +104,20 @@ def main():
     args = ap.parse_args()
 
     t0 = time.time()
+    base_r, base_ke = load_l2_player_start()
     l2 = TUNING["level2"]
     tw = TUNING["towers"]
-    print(f"BalanceTuning: Brute HP {l2['bruteHpMin']:.0f}-{l2['bruteHpMax']:.0f}, "
-          f"Armor {l2['bruteArmor']}, SlowRes {l2['bruteSlowResistance']:.0%}, "
-          f"RewardMass {l2['bruteRewardMass']}, StunImmunity {TUNING['stunImmunitySeconds']}s | "
-          f"SpearBasePierce {tw['spearBasePierce']}, Rico {tw['ricochetBaseDamagePercent']}%+{tw['ricochetStepDamagePercent']}%")
+    print(f"Start: real Level 2 checkpoint ({sum(base_r.values())} ranks, {base_ke} KE, 6 CS)")
+    print(f"Tuning: {l2['runners']} runners + {l2['brutes']} brutes (HP {l2['bruteHpMin']:.0f}-{l2['bruteHpMax']:.0f}, "
+          f"Armor {l2['bruteArmor']:.0f}) | SpearInt {tw['spearBaseFireInterval']}s | Caveman {tw['cavemanBaseHp']:.0f}HP/{tw['cavemanBaseDamage']:.1f}dmg | "
+          f"Mam {tw['mammothBaseHealth']:.0f}HP/{tw['mammothBaseDamage']:.1f}dmg")
 
+    jobs = [
+        (arch, base_r, base_ke, s, args.max)
+        for arch in LEVEL2_ARCHETYPES
+        for s in range(args.seeds)
+    ]
     with Pool() as pool:
-        starts = pool.map(_run_level1, range(args.seeds))
-        jobs = [
-            (arch, base_r, base_ke, s, args.max)
-            for arch in LEVEL2_ARCHETYPES
-            for s, (base_r, base_ke) in enumerate(starts)
-        ]
         results = pool.map(_run_archetype, jobs, chunksize=1)
 
     grouped = {}
@@ -121,7 +125,7 @@ def main():
         grouped.setdefault(code, []).append((tries, best_kills))
 
     print()
-    print(f"{'Code':10s} {'Archetype':44s} {'Target':10s} {'Median':8s} {'Seeds':18s} {'Status'}")
+    print(f"{'Code':10s} {'Archetype':42s} {'Target':10s} {'Median':8s} {'Seeds':18s} {'Status'}")
     print("-" * 112)
     passed = 0
     for arch in LEVEL2_ARCHETYPES:
@@ -132,7 +136,7 @@ def main():
         target = f">={arch.min_tries}/fail" if arch.max_tries is None else f"{arch.min_tries}-{arch.max_tries}"
         med_str = f">{args.max}" if (median is None or median > args.max) else str(median)
         seeds_str = ", ".join(str(t) if t is not None else "-" for t in tries_list)
-        print(f"{arch.code:10s} {arch.name:44s} {target:10s} {med_str:8s} {seeds_str:18s} {status}")
+        print(f"{arch.code:10s} {arch.name:42s} {target:10s} {med_str:8s} {seeds_str:18s} {status}")
 
     print("-" * 112)
     print(f"Result: {passed}/{len(LEVEL2_ARCHETYPES)} GREEN ({time.time() - t0:.1f}s)")

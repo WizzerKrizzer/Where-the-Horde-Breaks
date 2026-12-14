@@ -99,28 +99,32 @@ namespace TowerDefense.Runtime
                 return;
             }
 
-            var previousPosition = transform.position;
-            var step = speed * Time.deltaTime;
-            ApplyAimAssist(step);
-            transform.position += directDirection * step;
-            directTravelDistance += step;
-
-            var hit = FindDirectHit(previousPosition, transform.position);
-            if (hit != null)
+            var remainingStep = speed * Time.deltaTime;
+            var substeps = Mathf.Clamp(Mathf.CeilToInt(remainingStep / 0.5f), 1, 24);
+            var step = remainingStep / substeps;
+            for (var i = 0; i < substeps; i++)
             {
-                ApplyDirectHit(hit);
-                if (!active)
+                var previousPosition = transform.position;
+                ApplyAimAssist(step);
+                transform.position += directDirection * step;
+                directTravelDistance += step;
+
+                var hit = FindDirectHit(previousPosition, transform.position);
+                if (hit != null)
                 {
+                    ApplyDirectHit(hit);
+                    if (!active)
+                    {
+                        return;
+                    }
+                }
+
+                if (directTravelDistance >= directMaxDistance)
+                {
+                    Deactivate();
                     return;
                 }
             }
-
-            if (directTravelDistance < directMaxDistance)
-            {
-                return;
-            }
-
-            Deactivate();
         }
 
         private void ApplyAimAssist(float step)

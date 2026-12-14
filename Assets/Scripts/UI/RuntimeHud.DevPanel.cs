@@ -226,7 +226,9 @@ namespace TowerDefense.UI
                 session.ToggleDevAutoActive();
                 UpdateDevSpeedButtons();
             });
-            CreateButton("DevStopRun", content.transform, "STOP RUN", new Vector2(0f, -242f), new Vector2(178f, 24f), 11)
+            CreateButton("DevBotControl", content.transform, "BOT CONTROL (B)", new Vector2(0f, -242f), new Vector2(178f, 24f), 11)
+                .onClick.AddListener(ToggleBotControlPanel);
+            CreateButton("DevStopRun", content.transform, "STOP RUN", new Vector2(0f, -270f), new Vector2(178f, 24f), 11)
                 .onClick.AddListener(() =>
                 {
                     if (session.DevBestBotRunning)
@@ -239,16 +241,16 @@ namespace TowerDefense.UI
                     }
                 });
 
-            devLevelMapsButton = CreateButton("DevLevelMaps", content.transform, "LEVEL MAPS", new Vector2(0f, -270f), new Vector2(178f, 24f), 11);
+            devLevelMapsButton = CreateButton("DevLevelMaps", content.transform, "LEVEL MAPS", new Vector2(0f, -298f), new Vector2(178f, 24f), 11);
             devLevelMapsButton.onClick.AddListener(() => SetDevLevelMapsDropdownVisible(!devLevelMapsDropdownVisible));
 
-            CreateButton("RefundUpgrades", content.transform, "RESET UPGRADES", new Vector2(0f, -306f), new Vector2(178f, 24f), 12)
+            CreateButton("RefundUpgrades", content.transform, "RESET UPGRADES", new Vector2(0f, -334f), new Vector2(178f, 24f), 12)
                 .onClick.AddListener(() => session.RefundAndResetUpgrades());
-            CreateButton("ClearCurrencies", content.transform, "CLEAR CURRENCIES", new Vector2(0f, -334f), new Vector2(178f, 24f), 12)
+            CreateButton("ClearCurrencies", content.transform, "CLEAR CURRENCIES", new Vector2(0f, -362f), new Vector2(178f, 24f), 12)
                 .onClick.AddListener(() => session.ClearCurrencies());
-            CreateButton("ResetRewardProgress", content.transform, "RESET CLEAR REWARDS", new Vector2(0f, -362f), new Vector2(178f, 24f), 11)
+            CreateButton("ResetRewardProgress", content.transform, "RESET CLEAR REWARDS", new Vector2(0f, -390f), new Vector2(178f, 24f), 11)
                 .onClick.AddListener(() => session.ClearLevelRewardProgress());
-            contentRect.sizeDelta = new Vector2(214f, 384f);
+            contentRect.sizeDelta = new Vector2(214f, 412f);
             // Last, so the open list draws over the buttons under it.
             CreateDevLevelMapsDropdown(content.transform);
 
@@ -311,7 +313,7 @@ namespace TowerDefense.UI
             devLevelMapsDropdown = CreatePanel(
                 "DevLevelMapsDropdown",
                 parent,
-                new Vector2(0f, -286f),
+                new Vector2(0f, -314f),
                 new Vector2(194f, height),
                 new Vector2(0.5f, 1f),
                 new Vector2(0.5f, 1f));

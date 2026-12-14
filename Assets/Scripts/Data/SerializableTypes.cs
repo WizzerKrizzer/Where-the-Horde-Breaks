@@ -22,6 +22,8 @@ namespace TowerDefense.Data
         public UpgradeEffectType type;
         public string targetId;
         public float value;
+        // Optional value for the 1st rank when it differs from later ranks (value).
+        public float firstRankValue;
     }
 
     [Serializable]

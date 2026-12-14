@@ -131,6 +131,7 @@ namespace TowerDefense.UI
             CreateModalBackdrop(parent);
             CreateCodexPanel(parent);
             CreateDevPanel(parent);
+            CreateBotControlPanel(parent);
             CreatePlaytestPanel(parent);
             CreateTopRightToggles(parent);
             currentProcess = System.Diagnostics.Process.GetCurrentProcess();
@@ -156,6 +157,7 @@ namespace TowerDefense.UI
             UpdateSelectedTowerPanel();
             UpdateActiveWeaponSlot();
             UpdateDevSpeedButtons();
+            UpdateBotControlPanel();
             UpdateResultPanel();
             UpdateDevAutoPurchasePanel();
             UpdateDevBestBotReportPanel();
@@ -370,6 +372,11 @@ namespace TowerDefense.UI
             {
                 ToggleDevPanel();
             }
+
+            if (UnityEngine.Input.GetKeyDown(KeyCode.B))
+            {
+                ToggleBotControlPanel();
+            }
         }
 
         private bool CloseCurrentOverlay()
@@ -383,6 +390,16 @@ namespace TowerDefense.UI
             if (pausePanelVisible)
             {
                 SetPausePanelVisible(false);
+                return true;
+            }
+
+            if (botControlPanelVisible)
+            {
+                botControlPanelVisible = false;
+                if (botControlPanel != null)
+                {
+                    botControlPanel.SetActive(false);
+                }
                 return true;
             }
 
@@ -934,6 +951,14 @@ namespace TowerDefense.UI
             button.transition = Selectable.Transition.None;
             button.onClick.AddListener(() =>
             {
+                if (botControlPanelVisible)
+                {
+                    botControlPanelVisible = false;
+                    if (botControlPanel != null)
+                    {
+                        botControlPanel.SetActive(false);
+                    }
+                }
                 if (playtestPanelVisible)
                 {
                     SetPlaytestPanelVisible(false);

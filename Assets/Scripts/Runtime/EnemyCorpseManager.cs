@@ -13,7 +13,7 @@ namespace TowerDefense.Runtime
 
         public void SpawnCorpse(EnemyActor enemy)
         {
-            if (enemy == null || enemy.Definition == null)
+            if (enemy == null || enemy.Definition == null || EffectsQuality.SkipAnimations)
             {
                 return;
             }

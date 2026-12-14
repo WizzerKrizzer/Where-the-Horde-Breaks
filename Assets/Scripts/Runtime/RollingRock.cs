@@ -238,14 +238,36 @@ namespace TowerDefense.Runtime
             return pivot;
         }
 
+        private float stepDeltaTime;
+
         private void Update()
+        {
+            var remaining = Time.deltaTime;
+            if (remaining <= 0f)
+            {
+                return;
+            }
+
+            const float maxStep = 0.05f;
+            var steps = Mathf.Clamp(Mathf.CeilToInt(remaining / maxStep), 1, 40);
+            stepDeltaTime = remaining / steps;
+            for (var i = 0; i < steps; i++)
+            {
+                if (!StepSimulation())
+                {
+                    return;
+                }
+            }
+        }
+
+        private bool StepSimulation()
         {
             UpdateTrail();
             UpdateShards();
             switch (state)
             {
                 case State.Falling:
-                    timer += Time.deltaTime;
+                    timer += stepDeltaTime;
                     var t = Mathf.Clamp01(timer / FallSeconds);
                     ball.position = dropPoint + Vector3.up * (BallRadius + (FallHeight - BallRadius) * (1f - t * t));
                     if (t >= 1f)
@@ -258,15 +280,18 @@ namespace TowerDefense.Runtime
                     Roll();
                     break;
                 case State.Fading:
-                    timer += Time.deltaTime;
+                    timer += stepDeltaTime;
                     ball.localScale = Vector3.one * BallRadius * 2f * Mathf.Clamp01(1f - timer / FadeSeconds);
                     if (timer >= FadeSeconds && trail.Count == 0 && shards.Count == 0)
                     {
                         Destroy(gameObject);
+                        return false;
                     }
 
                     break;
             }
+
+            return true;
         }
 
         private void Impact()
@@ -300,7 +325,7 @@ namespace TowerDefense.Runtime
 
         private void Roll()
         {
-            var step = settings.RollSpeed * Time.deltaTime;
+            var step = settings.RollSpeed * stepDeltaTime;
             var previous = ball.position;
             distance += direction * step;
             rolled += step;
@@ -316,15 +341,18 @@ namespace TowerDefense.Runtime
             }
             position.y = BallRadius;
             ball.position = position;
-            var moved = position - previous;
-            moved.y = 0f;
-            if (moved.sqrMagnitude > 0.000001f)
+            if (!EffectsQuality.SkipAnimations)
             {
-                var axis = Vector3.Cross(Vector3.up, moved.normalized);
-                ball.Rotate(axis, moved.magnitude / BallRadius * Mathf.Rad2Deg, Space.World);
+                var moved = position - previous;
+                moved.y = 0f;
+                if (moved.sqrMagnitude > 0.000001f)
+                {
+                    var axis = Vector3.Cross(Vector3.up, moved.normalized);
+                    ball.Rotate(axis, moved.magnitude / BallRadius * Mathf.Rad2Deg, Space.World);
+                }
             }
 
-            hitTimer -= Time.deltaTime;
+            hitTimer -= stepDeltaTime;
             if (hitTimer <= 0f)
             {
                 hitTimer += HitStepSeconds;
@@ -415,7 +443,7 @@ namespace TowerDefense.Runtime
                 {
                     From = center + Vector3.up * BallRadius,
                     To = center + new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * reach,
-                    Visual = SpecialEffectVisuals.CreateRockChip(transform, ShardRadius * 1.4f),
+                    Visual = EffectsQuality.SkipAnimations ? null : SpecialEffectVisuals.CreateRockChip(transform, ShardRadius * 1.4f),
                     Spin = UnityEngine.Random.onUnitSphere * UnityEngine.Random.Range(360f, 900f)
                 });
             }
@@ -428,12 +456,15 @@ namespace TowerDefense.Runtime
             for (var i = shards.Count - 1; i >= 0; i--)
             {
                 var shard = shards[i];
-                shard.Age += Time.deltaTime;
+                shard.Age += stepDeltaTime;
                 var t = Mathf.Clamp01(shard.Age / ShardFlightSeconds);
-                var position = Vector3.Lerp(shard.From, shard.To, t);
-                position.y = Mathf.Lerp(shard.From.y, ShardRadius, t) + 4f * 0.8f * t * (1f - t);
-                shard.Visual.position = position;
-                shard.Visual.Rotate(shard.Spin * Time.deltaTime, Space.World);
+                if (shard.Visual != null)
+                {
+                    var position = Vector3.Lerp(shard.From, shard.To, t);
+                    position.y = Mathf.Lerp(shard.From.y, ShardRadius, t) + 4f * 0.8f * t * (1f - t);
+                    shard.Visual.position = position;
+                    shard.Visual.Rotate(shard.Spin * stepDeltaTime, Space.World);
+                }
                 if (t >= 1f)
                 {
                     SpecialEffectVisuals.SpawnPuff(shard.To, 1.3f);
@@ -442,7 +473,10 @@ namespace TowerDefense.Runtime
                             ShardMaxTargets, out _)
                         : 0f;
                     reportDamage?.Invoke(dealt);
-                    Destroy(shard.Visual.gameObject);
+                    if (shard.Visual != null)
+                    {
+                        Destroy(shard.Visual.gameObject);
+                    }
                     shards.RemoveAt(i);
                     continue;
                 }
@@ -465,7 +499,7 @@ namespace TowerDefense.Runtime
                 return;
             }
 
-            trailTimer -= Time.deltaTime;
+            trailTimer -= stepDeltaTime;
             var burn = trailTimer <= 0f;
             if (burn)
             {
@@ -475,7 +509,7 @@ namespace TowerDefense.Runtime
             for (var i = trail.Count - 1; i >= 0; i--)
             {
                 var patch = trail[i];
-                patch.Age += Time.deltaTime;
+                patch.Age += stepDeltaTime;
                 if (patch.Age >= TrailSeconds)
                 {
                     if (patch.Visual != null)

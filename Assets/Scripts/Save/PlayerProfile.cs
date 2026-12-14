@@ -12,6 +12,8 @@ namespace TowerDefense.Save
         public List<string> clearedLevelIds = new();
         public List<string> encounteredEnemyIds = new();
         public List<string> purchasedUpgradeIds = new();
+        // Order and try number of each bought rank, e.g. "level_02 try 3: Quick Hands [rock_cooldown] 2/8".
+        public List<string> purchaseLog = new();
         // Level challenges won, as "levelId/challengeId" (user, 2026-11-19); each pays once.
         public List<string> completedChallengeIds = new();
         public List<LevelTowerLayout> towerLayouts = new();

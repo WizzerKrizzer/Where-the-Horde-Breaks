@@ -34,16 +34,16 @@
       "currency": "CS",
       "costs": [
         1,
-        2,
-        3
+        3,
+        6
       ],
       "needs": "slingers_unlock",
       "needs_max": false,
       "extra_currency": "KE",
       "extra_costs": [
-        100,
         200,
-        300
+        500,
+        1000
       ]
     },
     {
@@ -256,14 +256,14 @@
       "currency": "CS",
       "costs": [
         1,
-        2,
-        3
+        3,
+        6
       ],
       "extra_currency": "KE",
       "extra_costs": [
-        100,
         200,
-        300
+        500,
+        1000
       ],
       "needs": "spear_unlock",
       "needs_max": false
@@ -275,8 +275,8 @@
       "growth": 1.0,
       "currency": "KE",
       "costs": [
-        168,
-        412
+        140,
+        340
       ],
       "needs": "spear_unlock",
       "needs_max": false
@@ -284,8 +284,8 @@
     {
       "id": "spear_damage",
       "ranks": 10,
-      "cost": 6,
-      "growth": 1.2,
+      "cost": 5,
+      "growth": 1.18,
       "currency": "KE",
       "costs": [],
       "needs": "spear_unlock",
@@ -294,8 +294,8 @@
     {
       "id": "spear_speed",
       "ranks": 8,
-      "cost": 6,
-      "growth": 1.2,
+      "cost": 5,
+      "growth": 1.18,
       "currency": "KE",
       "costs": [],
       "needs": "spear_unlock",
@@ -304,8 +304,8 @@
     {
       "id": "spear_range",
       "ranks": 5,
-      "cost": 8,
-      "growth": 1.3,
+      "cost": 6,
+      "growth": 1.25,
       "currency": "KE",
       "costs": [],
       "needs": "spear_unlock",
@@ -313,36 +313,6 @@
     },
     {
       "id": "spear_poison",
-      "ranks": 1,
-      "cost": 3,
-      "growth": 1.2,
-      "currency": "CS",
-      "costs": [],
-      "needs": "spear_unlock",
-      "needs_max": false
-    },
-    {
-      "id": "spear_poison_damage",
-      "ranks": 5,
-      "cost": 6,
-      "growth": 1.25,
-      "currency": "KE",
-      "costs": [],
-      "needs": "spear_poison",
-      "needs_max": false
-    },
-    {
-      "id": "spear_poison_time",
-      "ranks": 5,
-      "cost": 6,
-      "growth": 1.25,
-      "currency": "KE",
-      "costs": [],
-      "needs": "spear_poison",
-      "needs_max": false
-    },
-    {
-      "id": "spear_pierce",
       "ranks": 1,
       "cost": 2,
       "growth": 1.2,
@@ -352,10 +322,40 @@
       "needs_max": false
     },
     {
+      "id": "spear_poison_damage",
+      "ranks": 5,
+      "cost": 8,
+      "growth": 1.53,
+      "currency": "KE",
+      "costs": [],
+      "needs": "spear_poison",
+      "needs_max": false
+    },
+    {
+      "id": "spear_poison_time",
+      "ranks": 5,
+      "cost": 8,
+      "growth": 1.53,
+      "currency": "KE",
+      "costs": [],
+      "needs": "spear_poison",
+      "needs_max": false
+    },
+    {
+      "id": "spear_pierce",
+      "ranks": 1,
+      "cost": 3,
+      "growth": 1.2,
+      "currency": "CS",
+      "costs": [],
+      "needs": "spear_unlock",
+      "needs_max": false
+    },
+    {
       "id": "spear_pierce_count",
       "ranks": 5,
-      "cost": 6,
-      "growth": 2.1,
+      "cost": 12,
+      "growth": 1.53,
       "currency": "KE",
       "costs": [],
       "needs": "spear_pierce",
@@ -365,7 +365,7 @@
       "id": "spear_pierce_keep",
       "ranks": 5,
       "cost": 12,
-      "growth": 1.6,
+      "growth": 1.53,
       "currency": "KE",
       "costs": [],
       "needs": "spear_pierce",
@@ -384,8 +384,8 @@
     {
       "id": "spear_big_game_damage",
       "ranks": 5,
-      "cost": 6,
-      "growth": 1.25,
+      "cost": 8,
+      "growth": 1.53,
       "currency": "KE",
       "costs": [],
       "needs": "spear_big_game",
@@ -394,10 +394,10 @@
     {
       "id": "spear_big_game_weight",
       "ranks": 5,
-      "cost": 6,
-      "growth": 1.25,
+      "cost": 8,
+      "growth": 1.2,
       "currency": "KE",
-      "costs": [],
+      "costs": [8, 17, 26, 35, 44],
       "needs": "spear_big_game",
       "needs_max": false
     },
@@ -619,7 +619,7 @@
     {
       "id": "spear_heavy",
       "ranks": 1,
-      "cost": 3,
+      "cost": 4,
       "growth": 1.2,
       "currency": "CS",
       "costs": [],
@@ -629,8 +629,8 @@
     {
       "id": "spear_heavy_reach",
       "ranks": 5,
-      "cost": 8,
-      "growth": 1.6,
+      "cost": 20,
+      "growth": 1.85,
       "currency": "KE",
       "costs": [],
       "needs": "spear_heavy",
@@ -639,8 +639,8 @@
     {
       "id": "spear_heavy_power",
       "ranks": 5,
-      "cost": 8,
-      "growth": 1.6,
+      "cost": 20,
+      "growth": 1.85,
       "currency": "KE",
       "costs": [],
       "needs": "spear_heavy_reach",
@@ -649,8 +649,8 @@
     {
       "id": "spear_heavy_targets",
       "ranks": 6,
-      "cost": 8,
-      "growth": 1.5,
+      "cost": 18,
+      "growth": 1.75,
       "currency": "KE",
       "costs": [],
       "needs": "spear_heavy",
@@ -714,13 +714,15 @@
       "currency": "VS",
       "costs": [],
       "needs": "",
-      "needs_max": false
+      "needs_max": false,
+      "extra_currency": "CS",
+      "extra_cost": 4
     },
     {
       "id": "mammoth_damage",
       "ranks": 10,
-      "cost": 3,
-      "growth": 1.3,
+      "cost": 6,
+      "growth": 1.4,
       "currency": "KE",
       "costs": [],
       "needs": "mammoth_unlock",
@@ -739,11 +741,51 @@
     {
       "id": "mammoth_herd",
       "ranks": 5,
-      "cost": 4,
-      "growth": 1.3,
+      "cost": 9,
+      "growth": 1.4,
       "currency": "KE",
       "costs": [],
       "needs": "mammoth_unlock",
+      "needs_max": false
+    },
+    {
+      "id": "mammoth_extra_pen",
+      "ranks": 1,
+      "cost": 180,
+      "growth": 1.2,
+      "currency": "KE",
+      "costs": [],
+      "needs": "mammoth_unlock",
+      "needs_max": false
+    },
+    {
+      "id": "mammoth_melee_damage",
+      "ranks": 8,
+      "cost": 6,
+      "growth": 1.36,
+      "currency": "KE",
+      "costs": [6, 10, 14, 20, 26, 34, 42, 52],
+      "needs": "mammoth_unlock",
+      "needs_max": false
+    },
+    {
+      "id": "mammoth_herd_second",
+      "ranks": 1,
+      "cost": 168,
+      "growth": 1.2,
+      "currency": "KE",
+      "costs": [],
+      "needs": "mammoth_herd",
+      "needs_max": false
+    },
+    {
+      "id": "mammoth_herd_third",
+      "ranks": 1,
+      "cost": 412,
+      "growth": 1.2,
+      "currency": "KE",
+      "costs": [],
+      "needs": "mammoth_herd_second",
       "needs_max": false
     },
     {
@@ -799,7 +841,7 @@
     {
       "id": "mammoth_armor",
       "ranks": 1,
-      "cost": 1,
+      "cost": 2,
       "growth": 1.2,
       "currency": "CS",
       "costs": [],
@@ -839,7 +881,7 @@
     {
       "id": "mammoth_slam",
       "ranks": 1,
-      "cost": 2,
+      "cost": 3,
       "growth": 1.2,
       "currency": "CS",
       "costs": [],
@@ -859,6 +901,16 @@
     {
       "id": "mammoth_slam_wide",
       "ranks": 4,
+      "cost": 6,
+      "growth": 1.25,
+      "currency": "KE",
+      "costs": [],
+      "needs": "mammoth_slam",
+      "needs_max": false
+    },
+    {
+      "id": "mammoth_slam_stun",
+      "ranks": 5,
       "cost": 6,
       "growth": 1.25,
       "currency": "KE",

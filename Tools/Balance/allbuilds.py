@@ -9,6 +9,7 @@ import time
 from multiprocessing import Pool
 from campaign import play, LEVEL1, LEVEL2, all_plans
 from specials import TOWER_UNLOCK
+from tree import NODES
 
 SIGILS = 6
 TOWERS = {None: "none", "cave": "Cave", "spear": "Spear Throwers", "mammoth": "Mammoth"}
@@ -24,9 +25,16 @@ def level2(args):
     r = dict(r)
     if tower:
         r[TOWER_UNLOCK[tower]] = 1
+    crew_cap = 0
+    spear_crew_cap = 0
     for nid in plan:
-        r[nid] = r.get(nid, 0) + 1
-    tries, r, ke, log = play(LEVEL2, r, ke, seed, max_runs=max_runs, buy_seeds=1)
+        if nid == "slingers_crew":
+            crew_cap += 1
+        elif nid == "spear_crew":
+            spear_crew_cap += 1
+        else:
+            r[nid] = r.get(nid, 0) + 1
+    tries, r, ke, log = play(LEVEL2, r, ke, seed, max_runs=max_runs, buy_seeds=1, crew_cap=crew_cap, spear_crew_cap=spear_crew_cap)
     return tower, label, tries
 
 
@@ -38,8 +46,9 @@ def main():
     start = time.time()
     builds = []
     for tower in TOWERS:
-        # The Mammoth costs 3 of the Challenge Sigils as well as the Victory Sigil.
-        for label, plan in all_plans(tower, SIGILS - (3 if tower == "mammoth" else 0)):
+        # The Mammoth costs Challenge Sigils as well as the Victory Sigil.
+        extra_cs = int(NODES["mammoth_unlock"].extra_cost) if tower == "mammoth" else 0
+        for label, plan in all_plans(tower, SIGILS - extra_cs):
             builds.append((tower, label or "-", plan))
     with Pool() as pool:
         starts = pool.map(level1, range(a.seeds))

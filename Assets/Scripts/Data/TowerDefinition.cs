@@ -47,8 +47,8 @@ namespace TowerDefense.Data
         public float pierceDamageKeep = 1f;
         // Damage times this against heavy enemies (Orc Brutes, the boss).
         public float heavyDamageMultiplier = 1f;
-        // Heavier Spears: shatters enemy armour for this many seconds on hit.
-        public float armorBreakSeconds;
+        // Heavier Spears: bonus damage share (e.g. 0.40 = +40%) against enemy armour.
+        public float armorDamageBonus;
         public float poisonDamagePerSecond;
         public float poisonSeconds;
         // Goblins around the one hit the poison cloud reaches (2026-11-28).
@@ -57,6 +57,10 @@ namespace TowerDefense.Data
         public float beastArmor;
         // Bonus damage share (e.g. 0.28 = +28%) that lasts only while the mammoth still has armour.
         public float beastArmorDamageBonus;
+        // Bonus melee damage share (e.g. 0.12 = +12% per rank) while fighting after the charge.
+        public float beastMeleeDamageBonus;
+        // How many mammoths from this pen can be active at once (1 by default, up to 3).
+        public int beastMaxActive = 1;
         public float beastExtraHealth;
         public float beastBaseDamage;
         // Share (0-0.9) of the slowdown a crowd causes that the charge ignores.
@@ -65,6 +69,7 @@ namespace TowerDefense.Data
         // Rearing Slam: goblins hit and metres ahead as a charge ends (0 = none).
         public int slamTargets;
         public float slamRadius;
+        public float slamStunSeconds;
         public float slamDamageMultiplier = 1f;
         public float riderDamage;
         // Rage: stomps this much faster and harder (0.3 = 30%) below this share of its health.

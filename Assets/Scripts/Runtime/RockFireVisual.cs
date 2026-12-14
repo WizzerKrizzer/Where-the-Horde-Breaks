@@ -167,7 +167,7 @@ namespace TowerDefense.Runtime
 
         private void LateUpdate()
         {
-            if (ball == null)
+            if (ball == null || EffectsQuality.SkipAnimations)
             {
                 return;
             }

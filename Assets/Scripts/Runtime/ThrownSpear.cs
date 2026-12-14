@@ -117,6 +117,17 @@ namespace TowerDefense.Runtime
             spear.click = point;
             spear.Pick();
 
+            if (EffectsQuality.SkipAnimations)
+            {
+                go.transform.position = spear.target;
+                spear.flight = Vector3.forward;
+                Thrown++;
+                spear.Land();
+                go.SetActive(false);
+                Destroy(go);
+                return spear;
+            }
+
             spear.target.y = 0f;
             // From the left or the right of the screen and a little from below it, so the flight
             // crosses the view and the spear in the ground leans sideways, seen at its full length
@@ -140,10 +151,16 @@ namespace TowerDefense.Runtime
             Thrown++;
             Spears.RemoveAll(item => item == null);
             Spears.Add(spear);
+            // Only cap stuck spears so flying spears are never destroyed before they land.
             while (Spears.Count > MaximumSpears)
             {
-                var oldest = Spears[0];
-                Spears.RemoveAt(0);
+                var removeIndex = Spears.FindIndex(item => item != null && item.stuck);
+                if (removeIndex < 0)
+                {
+                    break;
+                }
+                var oldest = Spears[removeIndex];
+                Spears.RemoveAt(removeIndex);
                 if (oldest != null)
                 {
                     Destroy(oldest.gameObject);
@@ -289,7 +306,8 @@ namespace TowerDefense.Runtime
                 {
                     var crit = WasCrit;
                     var at = target;
-                    enemies.DamageInRadius(target, FallbackRadius, damage, 1, out _, onDealt: amount => Hit(amount, crit, at));
+                    var fallbackRadius = EffectsQuality.SkipAnimations ? PickRadius : FallbackRadius;
+                    enemies.DamageInRadius(target, fallbackRadius, damage, 1, out _, onDealt: amount => Hit(amount, crit, at));
                 }
             }
 
@@ -316,6 +334,13 @@ namespace TowerDefense.Runtime
                     enemies.DamageInRadius(target, settings.SplashRadius, settings.Damage * settings.SplashFraction, settings.SplashTargets, out _, hordeIndex,
                         amount => onDamage?.Invoke(amount));
                 }
+            }
+
+            if (EffectsQuality.SkipAnimations)
+            {
+                stuck = true;
+                Stuck++;
+                return;
             }
 
             // Into the ground where the goblin stood, leaning back the way it came.
@@ -350,6 +375,12 @@ namespace TowerDefense.Runtime
         // Stands, then slides down into the ground along its shaft and is gone.
         private void UpdateStuck()
         {
+            if (model == null)
+            {
+                Destroy(gameObject);
+                return;
+            }
+
             stuckElapsed += Time.deltaTime;
             // A short shudder as it bites in.
             var shake = stuckElapsed < 0.25f ? Mathf.Sin(stuckElapsed * 70f) * (0.25f - stuckElapsed) * 14f : 0f;

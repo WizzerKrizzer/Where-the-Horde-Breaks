@@ -403,6 +403,12 @@ namespace TowerDefense.Runtime
                 return;
             }
 
+            if (EffectsQuality.SkipAnimations)
+            {
+                lastPosition = transform.position;
+                return;
+            }
+
             var dt = Time.deltaTime;
             var position = transform.position;
             var moved = position - lastPosition;

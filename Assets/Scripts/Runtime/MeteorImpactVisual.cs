@@ -25,6 +25,11 @@ namespace TowerDefense.Runtime
 
         public static void Spawn(Vector3 position, float impactRadius)
         {
+            if (EffectsQuality.SkipAnimations)
+            {
+                return;
+            }
+
             var go = new GameObject("MeteorImpactVisual");
             go.transform.position = position;
             var visual = go.AddComponent<MeteorImpactVisual>();

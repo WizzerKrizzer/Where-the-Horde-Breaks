@@ -22,8 +22,19 @@ MODEL = _load_model()
 TOWER_UNLOCKS = {"slingers_unlock", "spear_unlock", "cave_unlock", "mammoth_unlock"}
 
 
-def can_buy(r, nid, allowed_unlocks):
+def node_ke_price(nid, rank):
     n = NODES[nid]
+    return int(n.extra_price(rank)) if n.currency == "CS" else int(n.price(rank))
+
+
+def can_buy(r, nid, allowed_unlocks, crew_cap=0, spear_crew_cap=0, level_name=None):
+    n = NODES[nid]
+    if nid == "slingers_crew":
+        return r.get(nid, 0) < min(n.ranks, crew_cap) and bool(r.get("slingers_unlock"))
+    if nid == "spear_crew":
+        return r.get(nid, 0) < min(n.ranks, spear_crew_cap) and bool(r.get("spear_unlock"))
+    if nid == "wall_health_more" and level_name == "Level 1":
+        return False
     if n.currency != "KE" or r.get(nid, 0) >= n.ranks:
         return False
     if n.needs and not r.get(n.needs):
@@ -64,17 +75,26 @@ def _value(level, r, seeds):
     total = level.runners + level.brutes
     v = 0.0
     for s in seeds:
-        won, mass, kills, sec = run(level, stats(r), MODEL, s)
+        won, mass, kills, sec = run(level, stats(r), MODEL, s, smooth=True)
         v += mass + (0.3 * total * 6 if won else 0)
     return v / len(seeds)
 
 
-def buy(level, r, ke, seeds, runs_left=10):
+def load_l2_player_start():
+    """Loads the real player's Level 2 entry checkpoint (after Level 1 + 3 challenges: 39 ranks, 39 KE, 6 CS)."""
+    import json, os
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "l2_player_start.json")
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+    return dict(data["ranks"]), int(data["kill_essence"])
+
+
+def buy(level, r, ke, seeds, runs_left=10, crew_cap=0, spear_crew_cap=0):
     """The Smart bot's way: its opening, then the best value per Kill Essence; it saves up for the
     best one when it cannot pay for it yet."""
     for nid, upto in (("slingers_unlock", 1), ("wall_unlock", 1), ("essence_gatherers", 3)):
         while r.get(nid, 0) < upto:
-            price = NODES[nid].price(r.get(nid, 0))
+            price = node_ke_price(nid, r.get(nid, 0))
             if price > ke:
                 return ke
             ke -= price
@@ -82,9 +102,9 @@ def buy(level, r, ke, seeds, runs_left=10):
     base = value(level, r, seeds)
     ranked = []
     for nid in NODES:
-        if not can_buy(r, nid, None) or nid in TOWER_UNLOCKS:
+        if not can_buy(r, nid, None, crew_cap, spear_crew_cap, level.name) or nid in TOWER_UNLOCKS:
             continue
-        price = NODES[nid].price(r.get(nid, 0))
+        price = node_ke_price(nid, r.get(nid, 0))
         if nid == "essence_gatherers":
             gain = 3 * 10 * 0.5 * min(5, runs_left)
         else:
@@ -94,31 +114,59 @@ def buy(level, r, ke, seeds, runs_left=10):
         ranked.append((gain / price, nid))
     ranked.sort(reverse=True)
     bought = False
+    best_ratio = ranked[0][0] if ranked else 0.0
+    est_run_ke = max(30, int((level.runners + level.brutes * 3) * 0.08) + 3 * r.get("essence_gatherers", 0))
+    max_upgrade_ke = max(
+        (node_ke_price(nid, r.get(nid, 0)) for nid in NODES
+         if can_buy(r, nid, None, crew_cap, spear_crew_cap, level.name) and nid not in TOWER_UNLOCKS),
+        default=0,
+    )
     for ratio, nid in ranked:
         if ratio <= 0:
             break
-        price = NODES[nid].price(r.get(nid, 0))
-        if price > ke:
+        price = node_ke_price(nid, r.get(nid, 0))
+        if price <= ke:
+            ke -= price
+            r[nid] = r.get(nid, 0) + 1
+            bought = True
+            continue
+        # Save up only if the better upgrade is reachable within ~1.5 runs and below the most expensive upgrade.
+        if price <= ke + est_run_ke * 1.5 and ke < max_upgrade_ke:
+            min_ratio = best_ratio * 0.78
+            for r2, nid2 in ranked:
+                if r2 < min_ratio or r2 <= 0:
+                    break
+                if not can_buy(r, nid2, None, crew_cap, spear_crew_cap, level.name):
+                    continue
+                p2 = node_ke_price(nid2, r.get(nid2, 0))
+                if p2 <= ke:
+                    ke -= p2
+                    r[nid2] = r.get(nid2, 0) + 1
+                    bought = True
             break
-        ke -= price
-        r[nid] = r.get(nid, 0) + 1
-        bought = True
+        if ke < max_upgrade_ke and ratio < best_ratio * 0.35:
+            break
     if not bought and ranked and ranked[0][0] <= 0:
         # Near a win every trial run already kills almost all, so no upgrade shows a gain; a player
         # still spends: the cheapest one left (2026-12-01: it used to stop buying at ~1050 of 1063).
-        cheapest = min((NODES[n].price(r.get(n, 0)), n) for _, n in ranked)
-        if cheapest[0] <= ke:
+        for _ in range(len(NODES)):
+            avail = [(node_ke_price(n, r.get(n, 0)), n) for n in NODES if can_buy(r, n, None, crew_cap, spear_crew_cap, level.name) and n not in TOWER_UNLOCKS]
+            if not avail:
+                break
+            cheapest = min(avail)
+            if cheapest[0] > ke:
+                break
             ke -= cheapest[0]
             r[cheapest[1]] = r.get(cheapest[1], 0) + 1
     return ke
 
 
-def play(level, r, ke, seed, max_runs=40, buy_seeds=2):
+def play(level, r, ke, seed, max_runs=40, buy_seeds=2, crew_cap=0, spear_crew_cap=0):
     """Runs until the first win. Returns (tries or None, ranks, Kill Essence left, log).
     buy_seeds: trial runs the buyer weighs each upgrade on (1 is about twice as fast)."""
     log = []
     for attempt in range(1, max_runs + 1):
-        ke = buy(level, r, ke, (seed * 100 + 1, seed * 100 + 2)[:buy_seeds])
+        ke = buy(level, r, ke, (seed * 100 + 1, seed * 100 + 2)[:buy_seeds], runs_left=max(1, max_runs - attempt), crew_cap=crew_cap, spear_crew_cap=spear_crew_cap)
         won, mass, kills, sec = run(level, stats(r), MODEL, seed * 1000 + attempt)
         log.append((attempt, won, kills, round(sec)))
         ke += int(mass // 10) + 3 * r.get("essence_gatherers", 0)
@@ -195,9 +243,9 @@ def main():
 
 GENERAL = {"slingers_stun": 2, "slingers_ricochet": 2, "slingers_shrapnel": 2, "spear_auto": 1,
            "spear_heavy": 4, "spear_volley": 4, "spear_precise": 3}
-OWN = {None: {}, "cave": {"cave_shields": 1, "cave_chief": 3, "cave_torches": 2},
-       "spear": {"spear_poison": 3, "spear_pierce": 2, "spear_big_game": 2},
-       "mammoth": {"mammoth_rage": 2, "mammoth_riders": 2, "mammoth_armor": 1, "mammoth_slam": 2}}
+OWN = {None: {}, "cave": {"cave_shields": 1, "cave_chief": 3, "cave_torches": 3},
+       "spear": {"spear_poison": 2, "spear_pierce": 3, "spear_big_game": 2},
+       "mammoth": {"mammoth_rage": 2, "mammoth_riders": 2, "mammoth_armor": 2, "mammoth_slam": 3}}
 SHORT = {"slingers_stun": "Stun", "slingers_ricochet": "Ricochet", "slingers_shrapnel": "Shrapnel",
          "spear_auto": "Auto Throw", "spear_heavy": "Heavy Spear", "spear_volley": "Volley",
          "spear_precise": "Precise", "cave_shields": "Shields", "cave_chief": "Chief", "cave_torches": "Torches",
@@ -208,21 +256,31 @@ SHORT = {"slingers_stun": "Stun", "slingers_ricochet": "Ricochet", "slingers_shr
 def all_plans(tower, sigils=6):
     """Every way to spend all the sigils (nothing left that one more special or slinger could take)."""
     from itertools import combinations
+    from tree import NODES
     specials = {**GENERAL, **OWN[tower]}
     names = list(specials)
+    crew_costs = NODES["slingers_crew"].costs
+    spear_crew_costs = NODES["spear_crew"].costs if tower == "spear" else ()
     plans = []
     for n in range(0, 4):
         for chosen in combinations(names, n):
             cost = sum(specials[x] for x in chosen)
-            for crew in range(0, 4):
-                from tree import KNOBS, NODES; crew_costs = NODES["slingers_crew"].costs
-                total = cost + (sum(crew_costs[:crew]) if KNOBS["crew_price"] == crew_costs[0] else sum(KNOBS["crew_price"] + 2 * i for i in range(crew)))
-                left = sigils - total
-                next_crew = (crew_costs[crew] if KNOBS["crew_price"] == crew_costs[0] else KNOBS["crew_price"] + 2 * crew) if crew < len(crew_costs) else 999
-                if left < 0 or any(specials[x] <= left for x in names if x not in chosen) or next_crew <= left:
-                    continue
-                label = " + ".join([SHORT[x] for x in chosen] + ([f"{crew} Extra Slinger"] if crew else []))
-                plans.append((label, list(chosen) + ["slingers_crew"] * crew))
+            for crew in range(0, len(crew_costs) + 1):
+                crew_cost = sum(crew_costs[:crew])
+                next_crew = crew_costs[crew] if crew < len(crew_costs) else 999
+                for sc in range(0, len(spear_crew_costs) + 1):
+                    total = cost + crew_cost + sum(spear_crew_costs[:sc])
+                    left = sigils - total
+                    next_sc = spear_crew_costs[sc] if sc < len(spear_crew_costs) else 999
+                    if left < 0 or any(specials[x] <= left for x in names if x not in chosen) or next_crew <= left or next_sc <= left:
+                        continue
+                    parts = [SHORT[x] for x in chosen]
+                    if crew:
+                        parts.append(f"{crew} Extra Slinger")
+                    if sc:
+                        parts.append(f"{sc} Extra Spear")
+                    label = " + ".join(parts)
+                    plans.append((label, list(chosen) + ["slingers_crew"] * crew + ["spear_crew"] * sc))
     return plans
 
 

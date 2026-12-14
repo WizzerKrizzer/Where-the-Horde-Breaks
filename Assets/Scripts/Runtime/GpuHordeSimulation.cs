@@ -18,8 +18,8 @@ namespace TowerDefense.Runtime
         private const int ThreadGroupSize = 64;
         private const int CellCapacity = 96;
         private const int MaxTargetQueries = 512;
-        private const int MaxAreaCommands = 256;
-        private const int MaxProjectileCommands = 256;
+        private const int MaxAreaCommands = 1024;
+        private const int MaxProjectileCommands = 1024;
         private const int TrackedProjectileCapacity = 2048;
         private const int MaxDynamicTargets = 256;
         private const int DynamicTargetCellCapacity = 8;
@@ -270,7 +270,7 @@ namespace TowerDefense.Runtime
             public Vector2 Padding;
             // Bit 0: the burn it sets is poison (drawn green).
             public uint MarkFlags;
-            public float ArmorBreakSeconds;
+            public float ArmorDamageBonus;
         }
 
         private readonly struct TargetQueryKey : IEquatable<TargetQueryKey>
@@ -568,6 +568,10 @@ namespace TowerDefense.Runtime
         private readonly Dictionary<TargetQueryKey, CachedTarget> cachedTargets = new();
         private readonly TargetQuery[] targetQueryUpload = new TargetQuery[MaxTargetQueries];
         private readonly TargetQueryKey[] inFlightTargetKeys = new TargetQueryKey[MaxTargetQueries];
+        private readonly TargetResult[] targetResultSyncBuffer = new TargetResult[MaxTargetQueries];
+        private readonly TargetResult[] singleTargetResultSync = new TargetResult[1];
+        private readonly uint[] eventCountSyncBuffer = new uint[1];
+        private HordeEvent[] eventDataSyncBuffer = new HordeEvent[1024];
         private readonly Dictionary<int, float> queuedDamage = new();
         // Where each queued blow came from (x, z), so a kill falls away from it.
         private readonly Dictionary<int, Vector2> queuedDamageFrom = new();
@@ -1767,7 +1771,7 @@ namespace TowerDefense.Runtime
                 for (var i = 0; i < targets.Count; i++)
                 {
                     var target = targets[i];
-                    if (target == null || !target.IsAlive || !seenDynamicTargets.Add(target))
+                    if (!IsLiveTarget(target) || !target.IsAlive || !seenDynamicTargets.Add(target))
                     {
                         continue;
                     }
@@ -1800,7 +1804,7 @@ namespace TowerDefense.Runtime
             staleDynamicTargets.Clear();
             foreach (var pair in dynamicTargetSlots)
             {
-                if (!seenDynamicTargets.Contains(pair.Key) || pair.Key == null || !pair.Key.IsAlive)
+                if (!seenDynamicTargets.Contains(pair.Key) || !IsLiveTarget(pair.Key) || !pair.Key.IsAlive)
                 {
                     staleDynamicTargets.Add(pair.Key);
                 }
@@ -1813,11 +1817,16 @@ namespace TowerDefense.Runtime
                 {
                     continue;
                 }
-                QueueDynamicTargetCommand(target, slot, dynamicTargetGenerations[slot], 3u);
+                QueueDynamicTargetCommand(null, slot, dynamicTargetGenerations[slot], 3u);
                 dynamicTargetSlots.Remove(target);
                 dynamicTargetOwners[slot] = null;
                 freeDynamicTargetSlots.Enqueue(slot);
             }
+        }
+
+        private static bool IsLiveTarget(ICombatTarget target)
+        {
+            return target != null && (!(target is UnityEngine.Object unityObject) || unityObject != null);
         }
 
         public bool TryGetDynamicTarget(int slot, uint generation, out ICombatTarget target)
@@ -1839,6 +1848,10 @@ namespace TowerDefense.Runtime
                 return;
             }
 
+            if (operation == 3u || !IsLiveTarget(target))
+            {
+                target = null;
+            }
             var position = target != null ? target.Position : Vector3.zero;
             var radius = target != null ? Mathf.Max(0.05f, target.CombatRadius) : 0.05f;
             var axis = Vector2.zero;
@@ -1861,7 +1874,7 @@ namespace TowerDefense.Runtime
                 Slot = (uint)slot,
                 Generation = generation,
                 Operation = operation,
-                Kind = target != null ? (uint)target.TargetKind : 0u,
+                Kind = target is BeastCharge ? 2u : (target != null ? (uint)target.TargetKind : 0u),
                 Position = new Vector2(position.x, position.z),
                 Health = target != null ? Mathf.Max(0f, target.CurrentHealth) : 0f,
                 MaxHealth = target != null ? Mathf.Max(1f, target.MaximumHealth) : 1f,
@@ -1944,7 +1957,10 @@ namespace TowerDefense.Runtime
             AdvanceShockwaves(Mathf.Min(deltaTime, 0.1f));
             AdvanceBombWaves(Mathf.Min(deltaTime, 0.1f));
             DispatchAreaEffects();
-            DispatchTargetQueries();
+            if (updatePresentation)
+            {
+                DispatchTargetQueries();
+            }
             ProfileMarkForTests?.Invoke("projectiles, area effects, queries");
             // Queries observe the pre-movement state. Bound the cached answer by
             // every fixed-tick displacement before CPU consumption.
@@ -2097,7 +2113,7 @@ namespace TowerDefense.Runtime
             float hitDamageKeep = 1f,
             float heavyDamageMultiplier = 1f,
             bool poison = false,
-            float armorBreakSeconds = 0f)
+            float armorDamageBonus = 0f)
         {
             if (disposed || queuedProjectiles.Count >= MaxProjectileCommands || damage <= 0f)
             {
@@ -2128,7 +2144,7 @@ namespace TowerDefense.Runtime
                 // x: share of the damage each next goblin takes; y: multiplier on heavy goblins.
                 Padding = new Vector2(Mathf.Clamp(hitDamageKeep, 0.01f, 1f), Mathf.Max(1f, heavyDamageMultiplier)),
                 MarkFlags = poison ? 1u : 0u,
-                ArmorBreakSeconds = Mathf.Max(0f, armorBreakSeconds)
+                ArmorDamageBonus = Mathf.Max(0f, armorDamageBonus)
             });
             return true;
         }
@@ -2238,8 +2254,9 @@ namespace TowerDefense.Runtime
                 : Mathf.Max(0.05f, range);
             var key = new TargetQueryKey(position, queryRange, targetingMode, canHitFlying, excludedIndex);
             var hasFreshResult = cachedTargets.TryGetValue(key, out var cached) && IsFreshTarget(cached);
+            var refreshFrameGap = Time.timeScale > 2f ? 1 : 2;
             if (!queuedTargetKeys.Contains(key) && pendingTargetQueries.Count < MaxTargetQueries &&
-                (!hasFreshResult || Time.frameCount - cached.Frame >= 2))
+                (!hasFreshResult || Time.frameCount - cached.Frame >= refreshFrameGap))
             {
                 pendingTargetQueries.Add(new PendingTargetQuery(key, new TargetQuery
                 {
@@ -2266,6 +2283,103 @@ namespace TowerDefense.Runtime
         public void InvalidateTargetCache()
         {
             cachedTargets.Clear();
+        }
+
+        public void InvalidateTargetCacheKey(
+            Vector3 position,
+            float range,
+            bool canHitFlying,
+            TowerTargetingMode targetingMode,
+            int excludedIndex = -1)
+        {
+            if (disposed)
+            {
+                return;
+            }
+
+            var queryRange = float.IsInfinity(range)
+                ? gridDiagonal + Vector2.Distance(new Vector2(position.x, position.z), gridCenter)
+                : Mathf.Max(0.05f, range);
+            var key = new TargetQueryKey(position, queryRange, targetingMode, canHitFlying, excludedIndex);
+            cachedTargets.Remove(key);
+            if (!queuedTargetKeys.Contains(key) && pendingTargetQueries.Count < MaxTargetQueries)
+            {
+                pendingTargetQueries.Add(new PendingTargetQuery(key, new TargetQuery
+                {
+                    Position = new Vector2(position.x, position.z),
+                    Range = queryRange,
+                    Mode = ToGpuTargetingMode(targetingMode),
+                    CanHitFlying = canHitFlying ? 1u : 0u,
+                    ExcludedIndex = excludedIndex
+                }));
+                queuedTargetKeys.Add(key);
+            }
+        }
+
+        public bool TryQueryTargetImmediate(
+            Vector3 position,
+            float range,
+            bool canHitFlying,
+            TowerTargetingMode targetingMode,
+            out int index,
+            out Vector3 targetPosition,
+            out Vector3 targetVelocity,
+            int excludedIndex = -1)
+        {
+            index = -1;
+            targetPosition = Vector3.zero;
+            targetVelocity = Vector3.zero;
+            if (disposed || targetReadbackPending || activeHighWaterMark <= 0)
+            {
+                return false;
+            }
+
+            var queryRange = float.IsInfinity(range)
+                ? gridDiagonal + Vector2.Distance(new Vector2(position.x, position.z), gridCenter)
+                : Mathf.Max(0.05f, range);
+            var key = new TargetQueryKey(position, queryRange, targetingMode, canHitFlying, excludedIndex);
+            if (cachedTargets.TryGetValue(key, out var existing) && existing.Frame == Time.frameCount && existing.Index < 0)
+            {
+                return false;
+            }
+
+            if (queuedDamage.Count > 0)
+            {
+                compute.SetInt("_AgentCount", Mathf.Min(activeHighWaterMark, capacity));
+                DispatchDamageCommands();
+            }
+            targetQueryUpload[0] = new TargetQuery
+            {
+                Position = new Vector2(position.x, position.z),
+                Range = queryRange,
+                Mode = ToGpuTargetingMode(targetingMode),
+                CanHitFlying = canHitFlying ? 1u : 0u,
+                ExcludedIndex = excludedIndex
+            };
+            targetQueries.SetData(targetQueryUpload, 0, 0, 1);
+            compute.SetInt("_QueryCount", 1);
+            compute.SetBuffer(targetQueryKernel, "_StatesInput", readStates);
+            var queryFrame = Time.frameCount;
+            var queryTime = Time.unscaledTime;
+            var queryTravelBudget = motionTravelBudget;
+            compute.Dispatch(targetQueryKernel, 1, 1, 1);
+            targetResults.GetData(singleTargetResultSync, 0, 0, 1);
+            var result = singleTargetResultSync[0];
+            cachedTargets[key] = new CachedTarget(
+                result.Index,
+                queryFrame,
+                queryTime,
+                result.Position,
+                result.Velocity,
+                result.SecondIndex,
+                result.SecondPosition,
+                result.SecondVelocity,
+                queryTravelBudget);
+
+            index = result.Index;
+            targetPosition = new Vector3(result.Position.x, 0f, result.Position.y);
+            targetVelocity = new Vector3(result.Velocity.x, 0f, result.Velocity.y);
+            return index >= 0;
         }
 
         public bool TryGetCachedSecondaryTarget(
@@ -2477,8 +2591,10 @@ namespace TowerDefense.Runtime
                 return;
             }
 
+            var skipAnimations = EffectsQuality.SkipAnimations;
             material.SetFloat("_PresentationAlpha", presentationAlpha);
             material.SetFloat("_PresentationLag", (1f - presentationAlpha) * lastSimulationDelta);
+            material.SetFloat("_DisableAnimations", skipAnimations ? 1f : 0f);
             if (airShadowMaterial != null)
             {
                 airShadowMaterial.SetFloat("_PresentationAlpha", presentationAlpha);
@@ -2499,7 +2615,7 @@ namespace TowerDefense.Runtime
             variantTinyShadowProperties.SetBuffer("_AgentStates", readStates);
             variantTinyProperties.SetBuffer("_VisibleIndices", visibleIndices);
             variantTinyShadowProperties.SetBuffer("_VisibleIndices", visibleIndices);
-            if (corpseMaterial != null)
+            if (!skipAnimations && corpseMaterial != null)
             {
                 corpseMaterial.SetFloat("_CorpseClock", corpseClock - (1f - presentationAlpha) * lastSimulationDelta);
                 if (stunMarkMaterial != null)
@@ -3128,6 +3244,31 @@ namespace TowerDefense.Runtime
                 return;
             }
 
+            if (EffectsQuality.SkipAnimations)
+            {
+                eventCount.GetData(eventCountSyncBuffer, 0, 0, 1);
+                var availableCount = Math.Min(eventCountSyncBuffer[0], (uint)eventCapacity);
+                if (availableCount <= processedEventCount)
+                {
+                    return;
+                }
+
+                var newCount = (int)(availableCount - processedEventCount);
+                if (eventDataSyncBuffer.Length < newCount)
+                {
+                    eventDataSyncBuffer = new HordeEvent[Math.Max(newCount, eventDataSyncBuffer.Length * 2)];
+                }
+
+                hordeEvents.GetData(eventDataSyncBuffer, 0, (int)processedEventCount, newCount);
+                for (var i = 0; i < newCount; i++)
+                {
+                    receivedEvents.Enqueue(eventDataSyncBuffer[i]);
+                }
+
+                processedEventCount += (uint)newCount;
+                return;
+            }
+
             eventCountReadbackPending = true;
             AsyncGPUReadback.Request(eventCount, request =>
             {
@@ -3203,6 +3344,28 @@ namespace TowerDefense.Runtime
             var queryTime = Time.unscaledTime;
             var queryTravelBudget = motionTravelBudget;
             compute.Dispatch(targetQueryKernel, DivideRoundUp(queryCount, ThreadGroupSize), 1, 1);
+            if (EffectsQuality.SkipAnimations)
+            {
+                targetResults.GetData(targetResultSyncBuffer, 0, 0, queryCount);
+                for (var i = 0; i < queryCount; i++)
+                {
+                    var key = inFlightTargetKeys[i];
+                    cachedTargets[key] = new CachedTarget(
+                        targetResultSyncBuffer[i].Index,
+                        queryFrame,
+                        queryTime,
+                        targetResultSyncBuffer[i].Position,
+                        targetResultSyncBuffer[i].Velocity,
+                        targetResultSyncBuffer[i].SecondIndex,
+                        targetResultSyncBuffer[i].SecondPosition,
+                        targetResultSyncBuffer[i].SecondVelocity,
+                        queryTravelBudget);
+                    queuedTargetKeys.Remove(key);
+                }
+
+                return;
+            }
+
             targetReadbackPending = true;
             AsyncGPUReadback.Request(targetResults, queryCount * Marshal.SizeOf<TargetResult>(), 0, request =>
             {

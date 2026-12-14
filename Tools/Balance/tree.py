@@ -16,11 +16,19 @@ class Node:
     costs: tuple = None
     needs: str = None            # prerequisite node
     needs_max: bool = False      # the prerequisite must have all its ranks (a second window)
+    extra_currency: str = None
+    extra_cost: float = 0.0
+    extra_costs: tuple = None
 
     def price(self, rank):
         if self.costs:
             return self.costs[rank]
         return max(1, math.ceil(self.cost * self.growth ** rank - 1e-9))
+
+    def extra_price(self, rank):
+        if self.extra_costs:
+            return self.extra_costs[rank]
+        return self.extra_cost
 
 
 import json as _json
@@ -33,6 +41,7 @@ def _load_shared_nodes():
     out = []
     for e in data["nodes"]:
         costs = tuple(e["costs"]) if e.get("costs") else None
+        extra_costs = tuple(e["extra_costs"]) if e.get("extra_costs") else None
         needs = e.get("needs") or None
         out.append(Node(
             e["id"],
@@ -43,6 +52,9 @@ def _load_shared_nodes():
             costs=costs,
             needs=needs,
             needs_max=bool(e.get("needs_max", False)),
+            extra_currency=e.get("extra_currency") or None,
+            extra_cost=float(e.get("extra_cost", 0.0)),
+            extra_costs=extra_costs,
         ))
     return out
 
@@ -57,19 +69,21 @@ TOWER_NODES = {"slingers_unlock", "slingers_towers", "cave_more"}
 # the numbers that give every special the same power per sigil.
 KNOBS = dict(
     mam_base_dmg=float(TUNING["towers"].get("mammothBaseDamage", 3.15)),
-    mam_block=3,             # goblins a fighting mammoth holds
-    slam_targets=22,         # Rearing Slam: goblins it hits as a charge ends
+    mam_block=12,            # goblins a fighting mammoth holds
+    slam_targets=14,         # Rearing Slam: goblins it hits as a charge ends
     slam_more=4,             # more a rank
-    slam_radius=4.0,         # metres ahead
-    slam_mult=2.8,           # times the mammoth's damage
+    slam_radius=2.0,         # metres ahead
+    slam_mult=2.0,           # times the mammoth's damage
+    slam_stun=0.2,           # base stun seconds
+    slam_stun_step=0.16,     # +0.16 s per rank up to 1.0 s
     mam_base_hp=float(TUNING["towers"].get("mammothBaseHealth", 50.0)),          # its own health
     mam_base_cd=float(TUNING["towers"].get("mammothBaseCooldown", 13.8)),        # seconds until the next mammoth
     rider_base=2.0,          # Slingers on its Back: damage of a stone
     rider_step=0.8,          # Riders' Stones: more a rank
     rider_targets=2,         # goblins a rider's stone hits
-    armor_dmg=28,            # Armoured Mammoth: % harder hits
+    armor_dmg=0,             # Armoured Mammoth: no bonus damage (pure defense/ram)
     armor_hp=20,             # Armoured Mammoth: base armour
-    crew_price=3,            # Extra Slinger: (3, 5, 7) Sigils
+    crew_price=1,            # Extra Slinger: (1, 3, 6) Sigils
     ricochet_frac=float(TUNING["towers"]["ricochetBaseDamagePercent"]),
     ricochet_chance=12,      # % per stone; Lucky Bounce +5% chance a rank, up to 37%
     ricochet_step_chance=5,  # Lucky Bounce: +% bounce chance a rank
@@ -80,7 +94,7 @@ KNOBS = dict(
     shrapnel_more_dmg=6,     # Cracked Flint: +% pebble damage a rank
     volley_price=4,          # Sigils for Volley
     volley_chance=12,        # deterministic cadence % (about every 8th spear at base)
-    pierce_keep=60,          # % of the damage the next goblin takes (up to 85%)
+    pierce_keep=30,          # % of the damage the next goblin takes (up to 55%)
     pierce_count=2,          # goblins a spear passes through
     heavy_frac=6,            # % of the spear's damage the shake deals
     stun_chance=12,          # % per stone
@@ -93,8 +107,8 @@ KNOBS = dict(
     torch_dps=2.5,
     shield_pct=25,           # % less damage taken
     chief_aura=20,           # % harder hits near the chief
-    chief_targets=5,         # goblins a blow of the chief hits (2026-11-28: he comes out at once)
-    chief_mult=1.35,         # his blow, times a caveman's
+    chief_targets=4,         # goblins a blow of the chief hits (2026-11-28: he comes out at once)
+    chief_mult=1.3,          # his blow, times a caveman's
     chief_speed=1.2,         # his blows a second, times a caveman's
     chief_opt=None,          # tuning: (targets, mult, speed) at once
     # Group versions (trial 2026-11-28); group=0 keeps the single-target specials of the game.
@@ -115,7 +129,7 @@ def stats(r, extra=None):
     extra = extra or {}
     s = Stats()
     s.slingers = g("slingers_unlock") + g("slingers_towers")
-    crew = min(8, 2 + g("slingers_crew"))
+    crew = min(8, 2 + 2 * g("slingers_crew"))
     s.stone = 6.0 * (1 + 0.12 * g("slingers_damage"))
     s.sling_interval = (1 / 1.15 ** 2) / (1 + 0.08 * g("slingers_speed")) * 2 / crew
     s.sling_range_bonus = 0.4 * g("slingers_range")
@@ -136,9 +150,10 @@ def stats(r, extra=None):
         s.shrapnel = 1 + g("slingers_shrapnel_count")
         s.shrapnel_frac = (KNOBS["shrapnel_frac"] + KNOBS["shrapnel_more_dmg"] * g("slingers_shrapnel_chance_more")) / 100
         s.shrapnel_chance = (KNOBS["shrapnel_chance"] + 3 * g("slingers_shrapnel_damage") + KNOBS["shrapnel_more_chance"] * g("slingers_shrapnel_chance_more")) / 100
-    s.throwers = g("spear_unlock") + extra.get("throwers", 0)
+    s.throwers = (g("spear_unlock") + g("spear_more") if g("spear_unlock") else 0) + extra.get("throwers", 0)
     s.thrower_damage = 15.5 * (1 + 0.08 * g("spear_damage"))
-    s.thrower_interval = float(TUNING["towers"].get("spearBaseFireInterval", 1.38)) / (1 + 0.08 * g("spear_speed"))
+    spear_crew = min(8, 1 + g("spear_crew"))
+    s.thrower_interval = float(TUNING["towers"].get("spearBaseFireInterval", 1.38)) / (1 + 0.08 * g("spear_speed")) / spear_crew
     s.thrower_range_bonus = 0.5 * g("spear_range")
     base_spear_pierce = int(TUNING["towers"].get("spearBasePierce", 0))
     s.pierce = base_spear_pierce
@@ -148,12 +163,14 @@ def stats(r, extra=None):
     s.heavy_mult = float(TUNING["towers"].get("spearBaseHeavyMult", 1.0))
     if g("spear_big_game"):
         s.heavy_mult = KNOBS["big_game_mult"] + 0.25 * g("spear_big_game_damage")
+        w = g("spear_big_game_weight")
+        s.armor_damage_bonus = (0.40 + 0.05 * (w - 1)) if w > 0 else 0.0
         if KNOBS["group"]:
             s.stagger_seconds = KNOBS["stagger_seconds"]
             s.stagger_group = KNOBS["stagger_group"]
     if g("spear_poison"):
-        s.poison_dps = KNOBS["poison_dps"] + g("spear_poison_damage")
-        s.poison_seconds = 3 + g("spear_poison_time")
+        s.poison_dps = KNOBS["poison_dps"] + 0.4 * g("spear_poison_damage")
+        s.poison_seconds = 3.0 + 0.4 * g("spear_poison_time")
         if KNOBS["group"]:
             s.poison_cloud = KNOBS["poison_cloud"]
     s.caves = (g("cave_unlock") + g("cave_more") if g("cave_unlock") else 0) + extra.get("caves", 0)
@@ -177,8 +194,8 @@ def stats(r, extra=None):
         if KNOBS["group"]:
             s.shield_block = KNOBS["shield_block"]
     if g("cave_torches"):
-        s.torch_dps = KNOBS["torch_dps"] + g("cave_torches_hot")
-        s.torch_seconds = 3 + g("cave_torches_long")
+        s.torch_dps = KNOBS["torch_dps"] + 0.25 * g("cave_torches_hot")
+        s.torch_seconds = 3.0 + 0.5 * g("cave_torches_long")
         if KNOBS["group"]:
             s.torch_targets = KNOBS["torch_targets"]
     s.spear = 12 * (1 + 0.10 * g("rock_damage"))
@@ -196,20 +213,25 @@ def stats(r, extra=None):
     # Auto Throw: the spear throws itself as fast as the fastest clicking would (user, 2026-11-28:
     # a comfort for the player, not a power).
     s.auto = bool(g("spear_auto"))
-    s.wall = (20 + 5 * (g("wall_health") + g("wall_health_more"))) if g("wall_unlock") else 0
+    s.wall = (20 + 5 * g("wall_health") + 10 * g("wall_health_more")) if g("wall_unlock") else 0
     if g("mammoth_unlock"):
-        s.mammoths = 1
+        s.mammoths = 1 + g("mammoth_extra_pen")
+        s.mam_max_active = 1 + g("mammoth_herd_second") + g("mammoth_herd_third")
         s.mam_base = KNOBS["mam_base_dmg"]
+        s.mam_melee_damage = KNOBS["mam_base_dmg"] * (1 + 0.12 * g("mammoth_melee_damage"))
         s.mam_block = KNOBS["mam_block"]
         armor = g("mammoth_armor")
-        s.mam_damage = KNOBS["mam_base_dmg"] * (1 + 0.08 * g("mammoth_damage") + KNOBS["armor_dmg"] / 100 * armor)
+        s.mam_damage = KNOBS["mam_base_dmg"] * (1 + 0.19 * g("mammoth_damage") + KNOBS["armor_dmg"] / 100 * armor)
         s.mam_hp = KNOBS["mam_base_hp"] + 6 * g("mammoth_health") + (KNOBS["armor_hp"] + 10 * g("mammoth_armor_thick")) * armor
+        s.mam_armor = (KNOBS["armor_hp"] + 10 * g("mammoth_armor_thick")) * armor
+        s.mam_armor_dr = min(0.9, (0.20 + 0.01 * g("mammoth_armor_reduce")) * armor)
         s.mam_cooldown = KNOBS["mam_base_cd"] / (1 + 0.08 * g("mammoth_herd"))
         s.mam_push_brutes = True   # the base mammoth throws brutes (user, 2026-12-02)
         if g("mammoth_slam"):
             s.slam_targets = KNOBS["slam_targets"] + KNOBS["slam_more"] * g("mammoth_slam_more")
             s.slam_radius = KNOBS["slam_radius"] + 0.5 * g("mammoth_slam_wide")
             s.slam_mult = KNOBS["slam_mult"]
+            s.slam_stun = KNOBS["slam_stun"] + KNOBS["slam_stun_step"] * g("mammoth_slam_stun")
         s.mam_crowd_res = min(0.9, (0.25 + 0.10 * g("mammoth_armor_ram")) * armor)
         if g("mammoth_rage"):
             s.mam_rage_bonus = (20 + 6 * g("mammoth_rage_power")) / 100

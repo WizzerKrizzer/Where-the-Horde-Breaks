@@ -406,6 +406,20 @@ namespace TowerDefense.Runtime
                 return;
             }
 
+            if (EffectsQuality.SkipAnimations)
+            {
+                if (unit == null || !unit.isActiveAndEnabled)
+                {
+                    Destroy(gameObject);
+                    return;
+                }
+
+                var pos = unit.Position;
+                lastPosition = pos;
+                transform.position = pos;
+                return;
+            }
+
             var dt = Time.deltaTime;
             if (unit == null || !unit.isActiveAndEnabled)
             {

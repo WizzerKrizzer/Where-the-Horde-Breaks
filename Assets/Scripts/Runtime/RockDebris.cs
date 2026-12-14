@@ -40,6 +40,11 @@ namespace TowerDefense.Runtime
         /// <summary>Bursts a rock of `radius` at `center` into chips drawn with `material`.</summary>
         public static void Burst(Vector3 center, float radius, Material material)
         {
+            if (EffectsQuality.SkipAnimations)
+            {
+                return;
+            }
+
             BurstsShown++;
             SpecialEffectVisuals.SpawnShatterBurst(new Vector3(center.x, 0f, center.z));
             var count = EffectsQuality.Pieces(Pieces);

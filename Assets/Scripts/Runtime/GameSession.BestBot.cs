@@ -35,6 +35,45 @@ namespace TowerDefense.Runtime
 
         private int devBestBotLastBaseDamage;
 
+        private int devBestBotAttemptHeavyKills;
+
+        private int devBestBotAttemptHeavyEscaped;
+
+        private bool devBestBotAttemptWallBroken;
+
+        private float devBestBotAttemptWallBreakSeconds;
+
+        private string devBestBotSmartFocusArchetype = string.Empty;
+
+        private bool devBestBotOriginalAutoSmartAim;
+
+        private string devBestBotBuildOverride = "auto";
+
+        private int devBestBotSpendOverride; // 0 = Auto, 1 = Save, 2 = Spend All
+
+        private bool devBestBotPauseAfterBuy;
+
+        private bool devBestBotWaitingForContinue;
+
+        private string devBestBotLiveFeed = string.Empty;
+
+        private string devBestBotLastDecisionNote = string.Empty;
+
+        private readonly List<string> devBestBotLastPurchases = new();
+
+        private static readonly string[] DevBestBotBuildOptions =
+        {
+            "auto",
+            "slingers",
+            "spear_thrower",
+            "cave",
+            "mammoth",
+            "active"
+        };
+
+        // Maps 5 user-facing intelligence levels (1..5) onto the 5 human-like bot profiles.
+        private static readonly int[] DevBestBotIntelligenceProfileIndices = { 4, 3, 2, 1, 5 };
+
         private string devBestBotStatus = "Ready";
 
         private string devBestBotReport = string.Empty;
@@ -138,6 +177,107 @@ namespace TowerDefense.Runtime
 
         public string DevBestBotTargetLevelName => DevBestBotRunning && devBestBotTargetLevel != null ? devBestBotTargetLevel.displayName : level?.displayName ?? "Unknown";
 
+        public bool DevBestBotPauseAfterBuy => devBestBotPauseAfterBuy;
+
+        public bool DevBestBotWaitingForContinue => devBestBotRunning && devBestBotWaitingForContinue;
+
+        public string DevBestBotLiveFeed => devBestBotLiveFeed;
+
+        public string DevBestBotBuildFocusLabel => devBestBotBuildOverride switch
+        {
+            "slingers" => "SLINGERS",
+            "spear_thrower" => "SPEAR THROWER",
+            "cave" => "CAVE",
+            "mammoth" => "MAMMOTH",
+            "active" => "ACTIVE WEAPON",
+            _ => "AUTO"
+        };
+
+        public string DevBestBotSpendModeLabel => devBestBotSpendOverride switch
+        {
+            1 => "SAVE",
+            2 => "SPEND ALL",
+            _ => "AUTO"
+        };
+
+        public int DevBestBotIntelligenceLevel
+        {
+            get
+            {
+                for (var i = 0; i < DevBestBotIntelligenceProfileIndices.Length; i++)
+                {
+                    if (DevBestBotIntelligenceProfileIndices[i] == devBestBotSelectedProfileIndex)
+                    {
+                        return i + 1;
+                    }
+                }
+
+                return 5;
+            }
+        }
+
+        public string DevBestBotIntelligenceLabel => DevBestBotIntelligenceLevel switch
+        {
+            1 => "1 - NOVICE",
+            2 => "2 - CASUAL",
+            3 => "3 - AVERAGE",
+            4 => "4 - SKILLED",
+            _ => "5 - SMART"
+        };
+
+        public void SetDevBestBotIntelligenceLevel(int level1To5)
+        {
+            if (devBestBotRunning || devBestBotPendingNextProfile)
+            {
+                return;
+            }
+
+            var clamped = Mathf.Clamp(level1To5, 1, DevBestBotIntelligenceProfileIndices.Length);
+            devBestBotSelectedProfileIndex = DevBestBotIntelligenceProfileIndices[clamped - 1];
+        }
+
+        public void CycleDevBestBotBuildFocus()
+        {
+            var current = Array.IndexOf(DevBestBotBuildOptions, devBestBotBuildOverride);
+            devBestBotBuildOverride = DevBestBotBuildOptions[(current + 1) % DevBestBotBuildOptions.Length];
+            devBestBotSmartFocusArchetype = string.Empty;
+            if (devBestBotRunning)
+            {
+                RefreshDevBestBotLiveFeed();
+            }
+        }
+
+        public void CycleDevBestBotSpendMode()
+        {
+            devBestBotSpendOverride = (devBestBotSpendOverride + 1) % 3;
+            if (devBestBotRunning)
+            {
+                RefreshDevBestBotLiveFeed();
+            }
+        }
+
+        public void ToggleDevBestBotPauseAfterBuy()
+        {
+            devBestBotPauseAfterBuy = !devBestBotPauseAfterBuy;
+            if (!devBestBotPauseAfterBuy && devBestBotWaitingForContinue)
+            {
+                ContinueDevBestBot();
+            }
+        }
+
+        public void ContinueDevBestBot()
+        {
+            if (!devBestBotRunning || !devBestBotWaitingForContinue)
+            {
+                return;
+            }
+
+            devBestBotWaitingForContinue = false;
+            devBestBotStartTimer = 0.05f;
+            Time.timeScale = devBestBotSelectedTimeScale;
+            RefreshDevBestBotLiveFeed();
+        }
+
         public void ToggleDevBestBot()
         {
             if (devBestBotRunning)
@@ -167,9 +307,10 @@ namespace TowerDefense.Runtime
 
         public void SetDevBestBotTimeScale(float speed)
         {
-            if (!devBestBotRunning && !devBestBotPendingNextProfile)
+            devBestBotSelectedTimeScale = Mathf.Clamp(speed, 1f, 50f);
+            if (devBestBotRunning && !devBestBotWaitingForContinue)
             {
-                devBestBotSelectedTimeScale = Mathf.Clamp(speed, 20f, 50f);
+                Time.timeScale = devBestBotSelectedTimeScale;
             }
         }
 
@@ -237,20 +378,37 @@ namespace TowerDefense.Runtime
             }
 
             PlayerProfile snapshotProfile = null;
-            if (devBestBotRunMode == DevBestBotRunMode.Snapshot && requestedTargetIndex > 0)
+            if (devBestBotRunMode == DevBestBotRunMode.Snapshot)
             {
-                var previousLevel = allLevels[requestedTargetIndex - 1];
-                if (!profileStore.TryLoadBalanceBotSnapshot(DevBestBotSkillProfiles[devBestBotSelectedProfileIndex].Name, previousLevel.id, out snapshotProfile))
+                if (requestedTargetIndex > 0)
                 {
-                    devBestBotStatus = $"Missing {DevBestBotSkillProfiles[devBestBotSelectedProfileIndex].Name} snapshot after {previousLevel.displayName}. Run Campaign first.";
-                    if (devBestBotComparisons.Count > 0)
+                    var previousLevel = allLevels[requestedTargetIndex - 1];
+                    if (!profileStore.TryLoadBalanceBotSnapshot(DevBestBotSkillProfiles[devBestBotSelectedProfileIndex].Name, previousLevel.id, out snapshotProfile))
                     {
-                        devBestBotReport = BuildDevBestBotComparisonReport();
-                        devBestBotPurchaseHistory = BuildDevBestBotComparisonPurchaseHistory();
+                        if (devBestBotRunAll)
+                        {
+                            devBestBotStatus = $"Missing {DevBestBotSkillProfiles[devBestBotSelectedProfileIndex].Name} snapshot after {previousLevel.displayName}. Run Campaign first.";
+                            if (devBestBotComparisons.Count > 0)
+                            {
+                                devBestBotReport = BuildDevBestBotComparisonReport();
+                                devBestBotPurchaseHistory = BuildDevBestBotComparisonPurchaseHistory();
+                            }
+                            devBestBotRunAll = false;
+                            devBestBotPendingNextProfile = false;
+                            return;
+                        }
+
+                        // Clone the player's current profile so they can test any bot on this level right away.
+                        snapshotProfile = profile != null
+                            ? JsonUtility.FromJson<PlayerProfile>(JsonUtility.ToJson(profile))
+                            : new PlayerProfile();
                     }
-                    devBestBotRunAll = false;
-                    devBestBotPendingNextProfile = false;
-                    return;
+                }
+                else
+                {
+                    snapshotProfile = profile != null
+                        ? JsonUtility.FromJson<PlayerProfile>(JsonUtility.ToJson(profile))
+                        : new PlayerProfile();
                 }
             }
 
@@ -275,6 +433,7 @@ namespace TowerDefense.Runtime
             devBestBotOriginalTimeScale = Mathf.Approximately(Time.timeScale, 0f) ? 1f : Time.timeScale;
             devBestBotOriginalAutoActive = activeWeapon.DevAutoActiveEnabled;
             devBestBotOriginalAutoEfficiency = activeWeapon.DevAutoEfficiency;
+            devBestBotOriginalAutoSmartAim = activeWeapon.DevAutoSmartAim;
             devBestBotOriginalRewardMultiplier = rewardTestMultiplier;
             devBestBotRunningProfileIndex = devBestBotSelectedProfileIndex;
             devBestBotTargetLevel = requestedTarget;
@@ -309,6 +468,7 @@ namespace TowerDefense.Runtime
             activeWeapon.CanFire = false;
             activeWeapon.DevAutoActiveEnabled = true;
             activeWeapon.DevAutoEfficiency = RunningDevBestBotProfile.ActiveWeaponEfficiency;
+            activeWeapon.DevAutoSmartAim = RunningDevBestBotProfile.Smart;
             rewardTestMultiplier = 1;
             devAutoTestLoopEnabled = false;
             lastRunCurrencyDeltas.Clear();
@@ -322,6 +482,11 @@ namespace TowerDefense.Runtime
             devBestBotCurrentAttemptSeconds = 0f;
             devBestBotCurrentSeed = 0;
             devBestBotLastBaseDamage = 0;
+            devBestBotAttemptHeavyKills = 0;
+            devBestBotAttemptHeavyEscaped = 0;
+            devBestBotAttemptWallBroken = false;
+            devBestBotAttemptWallBreakSeconds = 0f;
+            devBestBotSmartFocusArchetype = string.Empty;
             devBestBotChallengeIndex = -1;
             devBestBotChallengeAttemptCount = 0;
             DevSmartJitter = 0f;
@@ -334,18 +499,27 @@ namespace TowerDefense.Runtime
             devBestBotOtherUpgradeSpend = 0f;
             devBestBotReport = string.Empty;
             devBestBotPurchaseHistory = string.Empty;
+            devBestBotWaitingForContinue = false;
+            devBestBotLastDecisionNote = "Starting bot run";
+            devBestBotLastPurchases.Clear();
             devBestBotRunning = true;
             devBestBotWaitingToStart = true;
             devBestBotStartTimer = DevBestBotPlanningDelay;
             if (snapshotProfile != null)
             {
-                TryBuyBestBotUpgrades();
+                var initialBought = TryBuyBestBotUpgrades();
                 RebuildBestBotTowerLayout();
+                if (devBestBotPauseAfterBuy && initialBought > 0)
+                {
+                    devBestBotWaitingForContinue = true;
+                }
             }
+
+            RefreshDevBestBotLiveFeed();
             devBestBotStatus = devBestBotRunMode == DevBestBotRunMode.Campaign
                 ? $"Preparing {RunningDevBestBotProfile.Name} campaign to {devBestBotTargetLevel.displayName}"
                 : $"Preparing {RunningDevBestBotProfile.Name} snapshot on {devBestBotTargetLevel.displayName}";
-            Time.timeScale = devBestBotSelectedTimeScale;
+            Time.timeScale = devBestBotWaitingForContinue ? 1f : devBestBotSelectedTimeScale;
         }
 
         private void UpdateDevBestBot()
@@ -357,6 +531,12 @@ namespace TowerDefense.Runtime
                 devBestBotGameSeconds += Time.deltaTime;
                 devBestBotLevelGameSeconds += Time.deltaTime;
                 devBestBotCurrentAttemptSeconds += Time.deltaTime;
+                if (!devBestBotAttemptWallBroken && LevelWall.Active != null && LevelWall.Active.IsBuilt && !LevelWall.Active.IsAlive)
+                {
+                    devBestBotAttemptWallBroken = true;
+                    devBestBotAttemptWallBreakSeconds = devBestBotCurrentAttemptSeconds;
+                }
+
                 devBestBotStatus = $"{level.displayName} | attempt {devBestBotAttemptCount} | {FormatBotDuration(devBestBotCurrentAttemptSeconds)} | seed {devBestBotCurrentSeed}";
                 return;
             }
@@ -381,6 +561,13 @@ namespace TowerDefense.Runtime
                 RebuildBestBotTowerLayout();
                 devBestBotWaitingToStart = true;
                 devBestBotStartTimer = DevBestBotPlanningDelay;
+                if (devBestBotPauseAfterBuy)
+                {
+                    devBestBotWaitingForContinue = true;
+                    Time.timeScale = 1f;
+                }
+
+                RefreshDevBestBotLiveFeed();
                 devBestBotStatus = purchaseCount > 0
                     ? $"Planning attempt {devBestBotAttemptCount + 1} | bought {purchaseCount} rank(s)"
                     : $"Planning attempt {devBestBotAttemptCount + 1} | no affordable upgrades";
@@ -388,6 +575,11 @@ namespace TowerDefense.Runtime
             }
 
             if (!IsPlanning)
+            {
+                return;
+            }
+
+            if (devBestBotWaitingForContinue)
             {
                 return;
             }
@@ -407,6 +599,10 @@ namespace TowerDefense.Runtime
             devBestBotWaitingToStart = false;
             devBestBotAttemptCount++;
             devBestBotCurrentAttemptSeconds = 0f;
+            devBestBotAttemptHeavyKills = 0;
+            devBestBotAttemptHeavyEscaped = 0;
+            devBestBotAttemptWallBroken = false;
+            devBestBotAttemptWallBreakSeconds = 0f;
             devBestBotCurrentSeed = DevBestBotSeedBase + DevBestBotSeedOffset * 1000003 + devBestBotCurrentLevelIndex * 104729 + devBestBotAttemptCount * 7919;
             UnityEngine.Random.InitState(devBestBotCurrentSeed);
             StartLevel();
@@ -659,6 +855,11 @@ namespace TowerDefense.Runtime
             devBestBotCurrentAttemptSeconds = 0f;
             devBestBotCurrentSeed = 0;
             devBestBotLastBaseDamage = 0;
+            devBestBotAttemptHeavyKills = 0;
+            devBestBotAttemptHeavyEscaped = 0;
+            devBestBotAttemptWallBroken = false;
+            devBestBotAttemptWallBreakSeconds = 0f;
+            devBestBotSmartFocusArchetype = string.Empty;
             devBestBotChallengeIndex = -1;
             devBestBotChallengeAttemptCount = 0;
             DevSmartJitter = 0f;
@@ -763,6 +964,7 @@ namespace TowerDefense.Runtime
 
         private int TryBuyBestBotUpgrades()
         {
+            devBestBotLastPurchases.Clear();
             if (RunningDevBestBotProfile.Smart)
             {
                 return TryBuySmartBotUpgrades();
@@ -850,15 +1052,19 @@ namespace TowerDefense.Runtime
                 }
 
                 bought++;
+                var purchasedRank = progression.GetPurchasedRank(bestNode.id);
+                var purchasedMaxRank = progression.GetMaxRank(bestNode.id);
+                var effectSummary = FormatBestBotUpgradeEffects(bestNode);
+                devBestBotLastPurchases.Add($"{bestNode.displayName} ({purchasedRank}/{purchasedMaxRank}) — {effectSummary}");
                 if (!InChallenge) devBestBotPurchases.Add(new BestBotPurchaseRecord
                 {
                     LevelId = level.id,
                     LevelName = level.displayName,
                     Attempt = devBestBotAttemptCount + 1,
                     DisplayName = bestNode.displayName,
-                    Rank = progression.GetPurchasedRank(bestNode.id),
-                    MaxRank = progression.GetMaxRank(bestNode.id),
-                    EffectSummary = FormatBestBotUpgradeEffects(bestNode)
+                    Rank = purchasedRank,
+                    MaxRank = purchasedMaxRank,
+                    EffectSummary = effectSummary
                 });
             }
 
@@ -868,9 +1074,88 @@ namespace TowerDefense.Runtime
                 towers.SetAvailableTowers(GetUnlockedTowers());
                 ApplyProgressionStats();
                 profileStore.Save(profile);
+                devBestBotLastDecisionNote = $"Bought {bought} upgrade(s)";
+            }
+            else
+            {
+                devBestBotLastDecisionNote = "Saving / no affordable upgrades";
             }
 
             return bought;
+        }
+
+        private void RefreshDevBestBotLiveFeed()
+        {
+            var sb = new StringBuilder();
+            var profileName = RunningDevBestBotProfile.Name;
+            var levelName = level != null ? level.displayName : "Unknown";
+            sb.AppendLine($"{profileName.ToUpperInvariant()} BOT  |  {levelName}  |  Attempt #{devBestBotAttemptCount + (running ? 0 : 1)}  |  {devBestBotSelectedTimeScale:0.#}x");
+            sb.AppendLine($"Build: {DevBestBotBuildFocusLabel}   Spend: {DevBestBotSpendModeLabel}   KE: {profile.GetCurrency(CurrencyType.KillEssence)}");
+
+            var lastAttempt = GetLastSmartAttemptForCurrentLevel();
+            if (lastAttempt != null)
+            {
+                var pct = lastAttempt.TotalWaveEnemies > 0
+                    ? Mathf.RoundToInt(100f * lastAttempt.Kills / lastAttempt.TotalWaveEnemies)
+                    : 0;
+                sb.AppendLine($"Last run: {lastAttempt.Kills}/{lastAttempt.TotalWaveEnemies} kills ({pct}%) in {lastAttempt.GameSeconds:0.0}s");
+            }
+
+            if (!string.IsNullOrEmpty(devBestBotLastDecisionNote))
+            {
+                sb.AppendLine($"Decision: {devBestBotLastDecisionNote}");
+            }
+
+            if (devBestBotLastPurchases.Count > 0)
+            {
+                sb.AppendLine("Bought:");
+                var limit = Mathf.Min(devBestBotLastPurchases.Count, 6);
+                for (var i = 0; i < limit; i++)
+                {
+                    sb.AppendLine($"  + {devBestBotLastPurchases[i]}");
+                }
+
+                if (devBestBotLastPurchases.Count > limit)
+                {
+                    sb.AppendLine($"  ... +{devBestBotLastPurchases.Count - limit} more");
+                }
+            }
+            else
+            {
+                sb.AppendLine("Bought: (none — saving currency)");
+            }
+
+            if (towers?.Towers != null && towers.Towers.Count > 0)
+            {
+                var counts = new Dictionary<string, int>();
+                var modes = new Dictionary<string, TowerTargetingMode>();
+                for (var i = 0; i < towers.Towers.Count; i++)
+                {
+                    var t = towers.Towers[i];
+                    if (t?.Definition == null)
+                    {
+                        continue;
+                    }
+
+                    var name = t.Definition.displayName;
+                    counts.TryGetValue(name, out var c);
+                    counts[name] = c + 1;
+                    if (t.CanChangeTargeting && !modes.ContainsKey(name))
+                    {
+                        modes[name] = t.TargetingMode;
+                    }
+                }
+
+                var parts = new List<string>();
+                foreach (var kv in counts)
+                {
+                    parts.Add(modes.TryGetValue(kv.Key, out var mode) ? $"{kv.Value}x {kv.Key} [{mode}]" : $"{kv.Value}x {kv.Key}");
+                }
+
+                sb.Append("Towers: ").Append(string.Join(", ", parts));
+            }
+
+            devBestBotLiveFeed = sb.ToString();
         }
 
         private SkillNodeDefinition SelectBalancedBestBotCombatUpgrade(
@@ -1013,10 +1298,16 @@ namespace TowerDefense.Runtime
                     return $"+{effect.value:0} {target} slam goblins";
                 case UpgradeEffectType.TowerBeastSlamRadiusFlat:
                     return $"+{effect.value:0.#} m {target} slam reach";
-                case UpgradeEffectType.TowerArmorBreakSecondsFlat:
-                    return $"+{effect.value:0.#} s {target} armour break";
+                case UpgradeEffectType.TowerBeastSlamStunSecondsFlat:
+                    return $"+{effect.value:0.##} s {target} slam stun";
+                case UpgradeEffectType.TowerArmorDamagePercent:
+                    return $"+{effect.value:0.#}% {target} armoured damage";
                 case UpgradeEffectType.TowerBeastArmorDamagePercent:
                     return $"+{effect.value:0.#}% {target} armoured damage";
+                case UpgradeEffectType.TowerBeastMeleeDamagePercent:
+                    return $"+{effect.value:0.#}% {target} melee damage";
+                case UpgradeEffectType.TowerBeastMaxActiveFlat:
+                    return $"+{effect.value:0} active {target} per pen";
                 case UpgradeEffectType.TowerPushesHeavy:
                     return $"{target} also throws heavy enemies";
                 case UpgradeEffectType.ActiveWeaponRollDistanceFlat:
@@ -1127,6 +1418,11 @@ namespace TowerDefense.Runtime
             }
 
             var valuePerCost = score / Mathf.Max(1f, weightedCost);
+            if (!string.IsNullOrEmpty(devBestBotBuildOverride) && devBestBotBuildOverride != "auto")
+            {
+                valuePerCost *= GetSmartArchetypeMultiplier(node, devBestBotBuildOverride);
+            }
+
             var decisionQuality = RunningDevBestBotProfile.DecisionQuality;
             var noise = 0.15f + DeterministicBestBotNoise(node.id, progression.GetPurchasedRank(node.id)) * 1.7f;
             return valuePerCost * Mathf.Lerp(noise, 1f, decisionQuality);
@@ -1226,7 +1522,20 @@ namespace TowerDefense.Runtime
         {
             towers.RemoveAll();
             var available = new List<TowerDefinition>(towers.AvailableTowers ?? Array.Empty<TowerDefinition>());
-            available.Sort((left, right) => ScoreBestBotTowerDefinition(right).CompareTo(ScoreBestBotTowerDefinition(left)));
+            if (RunningDevBestBotProfile.Smart)
+            {
+                // Place stalling/frontline towers first so ranged towers can stack around their kill zones.
+                available.Sort((left, right) =>
+                {
+                    var orderDiff = GetSmartBotTowerPlacementPriority(left).CompareTo(GetSmartBotTowerPlacementPriority(right));
+                    return orderDiff != 0 ? orderDiff : ScoreBestBotTowerDefinition(right).CompareTo(ScoreBestBotTowerDefinition(left));
+                });
+            }
+            else
+            {
+                available.Sort((left, right) => ScoreBestBotTowerDefinition(right).CompareTo(ScoreBestBotTowerDefinition(left)));
+            }
+
             for (var i = 0; i < available.Count; i++)
             {
                 var definition = available[i];
@@ -1238,6 +1547,11 @@ namespace TowerDefense.Runtime
                         break;
                     }
                 }
+            }
+
+            if (RunningDevBestBotProfile.Smart)
+            {
+                ApplySmartBotTowerTargeting();
             }
 
             SaveLayout();
@@ -1377,14 +1691,22 @@ namespace TowerDefense.Runtime
                 totalTowerDamage += tower.DamageDealt;
             }
 
+            GetSmartWaveTotals(out var totalWaveEnemies, out var totalWaveHeavies);
             devBestBotLastBaseDamage = Mathf.Max(0, maxLivesForRun - lives);
             devBestBotAttempts.Add(new BestBotAttemptRecord
             {
+                LevelId = level != null ? level.id : string.Empty,
                 Attempt = devBestBotAttemptCount,
                 Seed = devBestBotCurrentSeed,
                 Won = won,
                 GameSeconds = devBestBotCurrentAttemptSeconds,
                 Kills = enemiesKilled,
+                TotalWaveEnemies = totalWaveEnemies,
+                TotalWaveHeavies = totalWaveHeavies,
+                HeavyKills = devBestBotAttemptHeavyKills,
+                HeavyEscaped = devBestBotAttemptHeavyEscaped,
+                WallBroken = devBestBotAttemptWallBroken,
+                WallBreakSeconds = devBestBotAttemptWallBreakSeconds,
                 LivesRemaining = lives,
                 BaseDamage = devBestBotLastBaseDamage,
                 TowerCount = towers.TowerCount,
@@ -1581,12 +1903,15 @@ namespace TowerDefense.Runtime
             activeWeapon.CanFire = false;
             activeWeapon.DevAutoActiveEnabled = devBestBotOriginalAutoActive;
             activeWeapon.DevAutoEfficiency = devBestBotOriginalAutoEfficiency;
+            activeWeapon.DevAutoSmartAim = devBestBotOriginalAutoSmartAim;
             lastRunCurrencyDeltas.Clear();
             CaptureRunStartCurrencies();
             UnityEngine.Random.state = devBestBotOriginalRandomState;
             Time.timeScale = devBestBotOriginalTimeScale;
             devBestBotRunning = false;
             devBestBotWaitingToStart = false;
+            devBestBotWaitingForContinue = false;
+            devBestBotLiveFeed = string.Empty;
             devBestBotStatus = "Finished — report ready";
             devBestBotOriginalProfileStore = null;
             devBestBotOriginalProfile = null;
@@ -1595,11 +1920,18 @@ namespace TowerDefense.Runtime
 
         private sealed class BestBotAttemptRecord
         {
+            public string LevelId;
             public int Attempt;
             public int Seed;
             public bool Won;
             public float GameSeconds;
             public int Kills;
+            public int TotalWaveEnemies;
+            public int TotalWaveHeavies;
+            public int HeavyKills;
+            public int HeavyEscaped;
+            public bool WallBroken;
+            public float WallBreakSeconds;
             public int LivesRemaining;
             public int BaseDamage;
             public int TowerCount;

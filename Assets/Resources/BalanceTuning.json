@@ -1,29 +1,29 @@
 {
   "stunImmunitySeconds": 2.0,
   "level2": {
-    "runners": 543,
-    "brutes": 55,
+    "runners": 680,
+    "brutes": 80,
     "seconds": 31.0,
     "phase1BruteShare": 0.7,
     "phase1RunnerShare": 0.3,
-    "bruteHpMin": 65.0,
-    "bruteHpMax": 85.0,
-    "bruteArmor": 8.0,
+    "bruteHpMin": 105.0,
+    "bruteHpMax": 135.0,
+    "bruteArmor": 110.0,
     "bruteSlowResistance": 0.75,
-    "bruteRewardMass": 5.0,
+    "bruteRewardMass": 3.0,
     "bruteWallDamage": 5.0
   },
   "towers": {
     "spearBasePierce": 1,
-    "spearBaseFireInterval": 1.15,
+    "spearBaseFireInterval": 1.0,
     "ricochetBaseDamagePercent": 25.0,
     "ricochetStepDamagePercent": 5.0,
     "spearBaseHeavyMult": 3.2,
     "cavemanBaseHp": 84.0,
     "cavemanBaseDamage": 12.6,
-    "mammothBaseDamage": 7.333,
+    "mammothBaseDamage": 4.6,
     "mammothBaseHealth": 60.0,
-    "mammothBaseCooldown": 10.2,
-    "spearBigGameMult": 4.2
+    "mammothBaseCooldown": 13.0,
+    "spearBigGameMult": 4.8
   }
 }

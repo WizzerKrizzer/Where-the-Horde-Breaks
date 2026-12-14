@@ -77,9 +77,19 @@ namespace TowerDefense.Runtime
             };
         }
 
+        public const float FastForwardNoAnimationThreshold = 10f;
+
+        /// <summary>Above 10x speed (testing fast-forward): disable animations and decorative effects.</summary>
+        public static bool SkipAnimations => Time.timeScale > FastForwardNoAnimationThreshold;
+
         /// <summary>How many pieces of a decorative effect to make: all, about half, or none.</summary>
         public static int Pieces(int full, bool keepOneAtMinimal = false)
         {
+            if (SkipAnimations)
+            {
+                return 0;
+            }
+
             return Current switch
             {
                 Level.Reduced => Mathf.Max(1, Mathf.RoundToInt(full * 0.5f)),

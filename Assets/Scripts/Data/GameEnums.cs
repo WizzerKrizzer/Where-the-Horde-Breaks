@@ -205,10 +205,15 @@ namespace TowerDefense.Data
         // goblins within this many metres ahead.
         TowerBeastSlamTargetsFlat,
         TowerBeastSlamRadiusFlat,
-        // Heavier Spears (under Big-Game Hunters): shatters enemy armour for this many seconds.
-        TowerArmorBreakSecondsFlat,
+        TowerBeastSlamStunSecondsFlat,
+        // Heavier Spears (under Big-Game Hunters): bonus damage (%) against enemy armour.
+        TowerArmorDamagePercent,
         // Armoured Mammoth: bonus damage (%) that lasts only while the mammoth still has armour.
-        TowerBeastArmorDamagePercent
+        TowerBeastArmorDamagePercent,
+        // Heavy Tusks: bonus melee damage (%) for the mammoth while fighting after its charge.
+        TowerBeastMeleeDamagePercent,
+        // Allows extra mammoths from the same pen to be active at once.
+        TowerBeastMaxActiveFlat
     }
 
     /// <summary>The six eras of the campaign. TowerDefinition.eraIndex stores the value.</summary>

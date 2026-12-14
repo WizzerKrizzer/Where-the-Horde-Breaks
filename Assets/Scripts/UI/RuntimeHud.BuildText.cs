@@ -57,6 +57,14 @@ namespace TowerDefense.UI
             text.AppendLine($"Victory Sigil nodes: {(victory.Count > 0 ? string.Join("; ", victory) : "none")}");
             text.AppendLine($"Challenge Sigil nodes: {(sigil.Count > 0 ? string.Join("; ", sigil) : "none")}");
             text.AppendLine($"Kill Essence nodes: {(essence.Count > 0 ? string.Join("; ", essence) : "none")}");
+            if (profile.purchaseLog != null && profile.purchaseLog.Count > 0)
+            {
+                text.AppendLine("Purchase order:");
+                foreach (var entry in profile.purchaseLog)
+                {
+                    text.AppendLine($"  {entry}");
+                }
+            }
             return text.ToString();
         }
 

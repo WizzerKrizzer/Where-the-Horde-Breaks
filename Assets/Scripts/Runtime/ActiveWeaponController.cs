@@ -103,6 +103,7 @@ namespace TowerDefense.Runtime
         public bool AutoFireEnabled { get; private set; }
         public bool DevAutoActiveEnabled { get; set; }
         public float DevAutoEfficiency { get; set; } = 1f;
+        public bool DevAutoSmartAim { get; set; }
         public float CooldownRemaining => Mathf.Max(0f, cooldown);
         public float CooldownProgress => CooldownSeconds <= 0f ? 1f : 1f - Mathf.Clamp01(CooldownRemaining / CooldownSeconds);
         public bool IsReady => CanFire && CooldownRemaining <= 0f;
@@ -175,7 +176,7 @@ namespace TowerDefense.Runtime
             }
 
             var interval = Mathf.Max(0.05f, CooldownSeconds);
-            const int maxShotsPerFrame = 8;
+            const int maxShotsPerFrame = 32;
             var shots = 0;
             while (cooldown <= 0f && shots < maxShotsPerFrame)
             {
@@ -250,11 +251,31 @@ namespace TowerDefense.Runtime
             }
 
             var interval = Mathf.Max(0.05f, CooldownSeconds / Mathf.Clamp(DevAutoEfficiency, 0.1f, 1f));
-            const int maxShotsPerFrame = 8;
+            const int maxShotsPerFrame = 32;
             var shots = 0;
             while (cooldown <= 0f && shots < maxShotsPerFrame)
             {
-                if (!enemies.TryGetLeadEnemyAimPoint(Radius, out var aimPoint))
+                Vector3 aimPoint;
+                var rollDirection = Vector3.zero;
+                if (DevAutoSmartAim)
+                {
+                    var preferCluster = Rock || SpearSplashRadius > 0.05f || (SpearExtraSpears > 0 && SpearExtraSpearsChance > 0f);
+                    var preferHeavy = Spear && (!preferCluster || SpearCritChance >= 0.15f);
+                    var effectiveRadius = Spear ? Mathf.Max(1.2f, SpearSplashRadius) : Radius;
+                    var minRemainingHp = Spear ? Damage * 0.3f : 0f;
+                    if (!enemies.TryGetSmartEnemyAimPoint(
+                        effectiveRadius,
+                        preferHeavy,
+                        preferCluster,
+                        minRemainingHp,
+                        out aimPoint,
+                        out rollDirection))
+                    {
+                        cooldown = 0f;
+                        return;
+                    }
+                }
+                else if (!enemies.TryGetLeadEnemyAimPoint(Radius, out aimPoint))
                 {
                     cooldown = 0f;
                     return;
@@ -266,7 +287,7 @@ namespace TowerDefense.Runtime
                 }
                 else if (Rock)
                 {
-                    ThrowRock(aimPoint, Vector3.zero);
+                    ThrowRock(aimPoint, rollDirection);
                 }
                 else
                 {

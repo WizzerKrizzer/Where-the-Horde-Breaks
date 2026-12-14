@@ -98,6 +98,7 @@ Shader "TowerDefense/HordeIndirect"
             float4 _StunColor;
             float _LightingVariation;
             float _PresentationAlpha;
+            float _DisableAnimations;
             // The goblin model (GoblinModel): one row of vertex positions per pose.
             sampler2D _MainTex;
             float _ModelEnabled;
@@ -171,8 +172,8 @@ Shader "TowerDefense/HordeIndirect"
                 if (_ModelEnabled > 0.5)
                 {
                     localVertex = GoblinLocal(agentIndex, input.vertexID, input.held, localNormal,
-                        outline / max(state.scale, 0.01), state.animationDistance, state.locomotionSpeed, state.facing,
-                        state.scale, (state.flags & 2u) != 0u, state.attackTimer, state.attackInterval, state.flags, hidden);
+                        outline / max(state.scale, 0.01), _DisableAnimations > 0.5 ? 0.0 : state.animationDistance, _DisableAnimations > 0.5 ? 0.0 : state.locomotionSpeed, state.facing,
+                        state.scale, _DisableAnimations > 0.5 ? false : ((state.flags & 2u) != 0u), state.attackTimer, state.attackInterval, state.flags, hidden);
                 }
 
                 localVertex.xz *= _PackingScale;

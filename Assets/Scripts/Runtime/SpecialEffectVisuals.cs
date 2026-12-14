@@ -50,6 +50,11 @@ namespace TowerDefense.Runtime
         /// </summary>
         public static void SpawnQuake(Vector3 center, float radius)
         {
+            if (EffectsQuality.SkipAnimations)
+            {
+                return;
+            }
+
             QuakesShown++;
             center.y = 0f;
             var effect = Create("RockQuake", center, 1.6f);
@@ -99,6 +104,11 @@ namespace TowerDefense.Runtime
         /// </summary>
         public static GameObject SpawnFirePatch(Vector3 position, float radius, float seconds)
         {
+            if (EffectsQuality.SkipAnimations)
+            {
+                return null;
+            }
+
             FirePatchesShown++;
             position.y = 0f;
             var effect = Create("FireTrail", position, seconds);
@@ -147,6 +157,11 @@ namespace TowerDefense.Runtime
         /// <summary>The rock bursting: a cloud of dust where it stood.</summary>
         public static void SpawnShatterBurst(Vector3 center)
         {
+            if (EffectsQuality.SkipAnimations)
+            {
+                return;
+            }
+
             BurstsShown++;
             var puffs = EffectsQuality.Pieces(12);
             if (puffs <= 0)
@@ -165,6 +180,11 @@ namespace TowerDefense.Runtime
         /// </summary>
         public static void SpawnSpearShock(Vector3 center, float radius)
         {
+            if (EffectsQuality.SkipAnimations)
+            {
+                return;
+            }
+
             BurstsShown++;
             center.y = 0f;
             var effect = Create("SpearShock", center, 0.9f);
@@ -186,6 +206,11 @@ namespace TowerDefense.Runtime
         /// </summary>
         public static void SpawnCritBurst(Vector3 position)
         {
+            if (EffectsQuality.SkipAnimations)
+            {
+                return;
+            }
+
             BurstsShown++;
             position.y = 0f;
             var effect = Create("SpearCrit", position + Vector3.up * 0.45f, 0.35f);
@@ -223,6 +248,11 @@ namespace TowerDefense.Runtime
         /// <summary>A small puff where a stone or a rock chip hits the ground.</summary>
         public static void SpawnPuff(Vector3 position, float size = 1f)
         {
+            if (EffectsQuality.SkipAnimations)
+            {
+                return;
+            }
+
             BurstsShown++;
             var puffs = EffectsQuality.Pieces(7);
             if (puffs <= 0)

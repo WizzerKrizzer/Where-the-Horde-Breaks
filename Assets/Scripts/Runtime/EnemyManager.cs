@@ -391,6 +391,76 @@ namespace TowerDefense.Runtime
             return true;
         }
 
+        public bool TryGetSmartEnemyAimPoint(
+            float radius,
+            bool preferHeavy,
+            bool preferCluster,
+            float minRemainingHealth,
+            out Vector3 aimPoint,
+            out Vector3 rollDirection)
+        {
+            aimPoint = Vector3.zero;
+            rollDirection = Vector3.zero;
+            if (hordePrototype != null && hordePrototype.IsRunning)
+            {
+                return hordePrototype.TryGetSmartAimPoint(
+                    radius,
+                    preferHeavy,
+                    preferCluster,
+                    minRemainingHealth,
+                    out aimPoint,
+                    out rollDirection);
+            }
+
+            if (path == null || activeEnemies.Count == 0)
+            {
+                return false;
+            }
+
+            EnemyActor chosen = null;
+            var bestScore = float.MinValue;
+            foreach (var enemy in activeEnemies)
+            {
+                if (enemy == null || !enemy.IsAlive)
+                {
+                    continue;
+                }
+
+                var isHeavy = enemy.Definition != null &&
+                              (enemy.Definition.role == EnemyRole.Heavy || enemy.Definition.role == EnemyRole.Boss);
+                var score = enemy.PathDistance;
+                if (preferHeavy && isHeavy)
+                {
+                    score += 1000f;
+                }
+                else if (minRemainingHealth > 0f && enemy.Health <= minRemainingHealth)
+                {
+                    score -= 100f;
+                }
+
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    chosen = enemy;
+                }
+            }
+
+            if (chosen == null)
+            {
+                return false;
+            }
+
+            var targetDistance = preferCluster
+                ? Mathf.Max(0f, chosen.PathDistance - Mathf.Max(0.45f, radius * 0.65f))
+                : chosen.PathDistance;
+            aimPoint = path.Sample(targetDistance);
+            var ahead = path.Sample(Mathf.Min(path.TotalLength, targetDistance + 0.5f));
+            var tangent = ahead - aimPoint;
+            tangent.y = 0f;
+            rollDirection = tangent.sqrMagnitude > 0.0001f ? -tangent.normalized : Vector3.zero;
+            return true;
+        }
+
         public EnemyActor GetEnemyByTargetingMode(Vector3 position, float range, bool canHitFlying, TowerTargetingMode targetingMode)
         {
             if (hordePrototype != null && hordePrototype.IsRunning)
@@ -1062,7 +1132,7 @@ namespace TowerDefense.Runtime
             float hitDamageKeep = 1f,
             float heavyDamageMultiplier = 1f,
             bool poison = false,
-            float armorBreakSeconds = 0f,
+            float armorDamageBonus = 0f,
             System.Action<float> onDealt = null)
         {
             return hordePrototype != null && hordePrototype.IsRunning && hordePrototype.QueueProjectile(
@@ -1082,7 +1152,7 @@ namespace TowerDefense.Runtime
                 hitDamageKeep,
                 heavyDamageMultiplier,
                 poison,
-                armorBreakSeconds,
+                armorDamageBonus,
                 onDealt);
         }
 

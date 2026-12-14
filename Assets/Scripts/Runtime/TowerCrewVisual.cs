@@ -433,6 +433,11 @@ namespace TowerDefense.Runtime
 
         private void LateUpdate()
         {
+            if (EffectsQuality.SkipAnimations)
+            {
+                return;
+            }
+
             var dt = Time.deltaTime;
             for (var i = 0; i < crew.Count; i++)
             {
@@ -879,6 +884,11 @@ namespace TowerDefense.Runtime
 
         private void LateUpdate()
         {
+            if (EffectsQuality.SkipAnimations)
+            {
+                return;
+            }
+
             var dt = Time.deltaTime;
             foreach (var slinger in crew)
             {
