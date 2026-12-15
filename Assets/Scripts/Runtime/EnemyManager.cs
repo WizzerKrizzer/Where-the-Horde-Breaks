@@ -724,11 +724,11 @@ namespace TowerDefense.Runtime
         }
 
         /// <summary>Sets up to maxTargets horde goblins around center burning, or poisoned (2026-11-28).</summary>
-        public void BurnAround(Vector3 center, float radius, float damagePerSecond, float seconds, int maxTargets, int maxStacks, bool poison)
+        public void BurnAround(Vector3 center, float radius, float damagePerSecond, float seconds, int maxTargets, int maxStacks, bool poison, Action<float> onBurnDamage = null)
         {
             if (hordePrototype != null && hordePrototype.IsRunning)
             {
-                hordePrototype.BurnAround(center, radius, damagePerSecond, seconds, maxTargets, maxStacks, poison);
+                hordePrototype.BurnAround(center, radius, damagePerSecond, seconds, maxTargets, maxStacks, poison, onBurnDamage);
             }
         }
 
@@ -975,7 +975,8 @@ namespace TowerDefense.Runtime
                     launch,
                     reportId,
                     maxPushMass,
-                    ignoreArmor);
+                    ignoreArmor,
+                    burnSource != null ? burnSource.RecordDamage : null);
             }
 
             if (reportId != 0)

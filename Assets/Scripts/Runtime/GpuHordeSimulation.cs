@@ -83,6 +83,7 @@ namespace TowerDefense.Runtime
             public float StunImmunityTimer;
             public float CurrentArmor;
             public float ArmorBreakTimer;
+            public uint BurnSourceId;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -197,7 +198,7 @@ namespace TowerDefense.Runtime
             public float BurnDuration;
             public uint MaxBurnStacks;
             public uint BurnApplications;
-            public float Padding;
+            public uint BurnSourceId;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -229,6 +230,7 @@ namespace TowerDefense.Runtime
             public float FalloffEnd;
             // Bit 0: the burn is poison, drawn green (the poison cloud, 2026-11-28).
             public uint MarkFlags;
+            public uint BurnSourceId;
         }
 
         private struct PendingBombWave
@@ -271,6 +273,7 @@ namespace TowerDefense.Runtime
             // Bit 0: the burn it sets is poison (drawn green).
             public uint MarkFlags;
             public float ArmorDamageBonus;
+            public uint BurnSourceId;
         }
 
         private readonly struct TargetQueryKey : IEquatable<TargetQueryKey>
@@ -2113,7 +2116,8 @@ namespace TowerDefense.Runtime
             float hitDamageKeep = 1f,
             float heavyDamageMultiplier = 1f,
             bool poison = false,
-            float armorDamageBonus = 0f)
+            float armorDamageBonus = 0f,
+            uint burnSourceId = 0u)
         {
             if (disposed || queuedProjectiles.Count >= MaxProjectileCommands || damage <= 0f)
             {
@@ -2144,7 +2148,8 @@ namespace TowerDefense.Runtime
                 // x: share of the damage each next goblin takes; y: multiplier on heavy goblins.
                 Padding = new Vector2(Mathf.Clamp(hitDamageKeep, 0.01f, 1f), Mathf.Max(1f, heavyDamageMultiplier)),
                 MarkFlags = poison ? 1u : 0u,
-                ArmorDamageBonus = Mathf.Max(0f, armorDamageBonus)
+                ArmorDamageBonus = Mathf.Max(0f, armorDamageBonus),
+                BurnSourceId = burnSourceId
             });
             return true;
         }
@@ -2423,7 +2428,7 @@ namespace TowerDefense.Runtime
             }
         }
 
-        public void QueueStatus(int index, float slowMultiplier, float slowDuration, float burnDamagePerSecond, float burnDuration, int maxBurnStacks)
+        public void QueueStatus(int index, float slowMultiplier, float slowDuration, float burnDamagePerSecond, float burnDuration, int maxBurnStacks, uint burnSourceId = 0u)
         {
             if (disposed || index < 0 || index >= capacity)
             {
@@ -2446,6 +2451,10 @@ namespace TowerDefense.Runtime
                 command.BurnDuration = Mathf.Max(command.BurnDuration, burnDuration);
                 command.MaxBurnStacks = (uint)Mathf.Max(1, maxBurnStacks);
                 command.BurnApplications++;
+                if (burnSourceId != 0u)
+                {
+                    command.BurnSourceId = burnSourceId;
+                }
             }
 
             queuedStatus[index] = command;
@@ -2473,7 +2482,8 @@ namespace TowerDefense.Runtime
             float pushForward = 1f,
             bool poison = false,
             bool ignoreArmor = false,
-            bool heavySlowInsteadOfStun = false)
+            bool heavySlowInsteadOfStun = false,
+            uint burnSourceId = 0u)
         {
             if (disposed || radius <= 0f || queuedAreaEffects.Count >= MaxAreaCommands)
             {
@@ -2503,7 +2513,8 @@ namespace TowerDefense.Runtime
                 PushAxis = new Vector2(pushAxis.x, pushAxis.z).sqrMagnitude > 0.0001f
                     ? new Vector2(pushAxis.x, pushAxis.z).normalized * Mathf.Max(0.1f, pushForward)
                     : Vector2.zero,
-                MarkFlags = (poison ? 1u : 0u) | (ignoreArmor ? 2u : 0u) | (heavySlowInsteadOfStun ? 4u : 0u)
+                MarkFlags = (poison ? 1u : 0u) | (ignoreArmor ? 2u : 0u) | (heavySlowInsteadOfStun ? 4u : 0u),
+                BurnSourceId = burnSourceId
             };
             if (propagationRadius > 0f && knockback > 0f && maxTargets == 0)
             {

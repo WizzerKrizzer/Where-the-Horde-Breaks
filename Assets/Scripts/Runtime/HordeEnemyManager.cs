@@ -72,6 +72,9 @@ namespace TowerDefense.Runtime
         [NonSerialized] private readonly Dictionary<int, Action<float>> damageReports = new();
         [NonSerialized] private readonly Dictionary<uint, Action<float>> projectileDamageReports = new();
         [NonSerialized] private readonly Queue<uint> projectileDamageOrder = new();
+        [NonSerialized] private readonly Dictionary<uint, Action<float>> burnDamageReports = new();
+        [NonSerialized] private readonly Dictionary<(object target, System.Reflection.MethodInfo method), uint> burnSourceIds = new();
+        [NonSerialized] private uint nextBurnSourceId = 1u;
         [NonSerialized] private int nextDamageReportId = 1 << 24;
         // Living Shamans (agent indices) and the time to each one's next heal.
         [NonSerialized] private readonly List<int> healers = new();
@@ -1437,7 +1440,32 @@ namespace TowerDefense.Runtime
                 hitDamageKeep,
                 heavyDamageMultiplier,
                 poison,
-                armorDamageBonus);
+                armorDamageBonus,
+                burnSourceId: RegisterBurnSource(burnDamagePerSecond > 0f ? onDealt : null));
+        }
+
+        private uint RegisterBurnSource(Action<float> onBurnDamage)
+        {
+            if (onBurnDamage == null)
+            {
+                return 0u;
+            }
+
+            var key = (onBurnDamage.Target, onBurnDamage.Method);
+            if (burnSourceIds.TryGetValue(key, out var id))
+            {
+                return id;
+            }
+
+            id = nextBurnSourceId++;
+            if (nextBurnSourceId == 0u)
+            {
+                nextBurnSourceId = 1u;
+            }
+
+            burnSourceIds[key] = id;
+            burnDamageReports[id] = onBurnDamage;
+            return id;
         }
 
         public uint CreateProjectileId()
@@ -1639,14 +1667,15 @@ namespace TowerDefense.Runtime
         }
 
         /// <summary>Sets up to maxTargets goblins within radius of center burning, or poisoned (2026-11-28). GPU horde only.</summary>
-        public void BurnAround(Vector3 center, float radius, float damagePerSecond, float seconds, int maxTargets, int maxStacks, bool poison)
+        public void BurnAround(Vector3 center, float radius, float damagePerSecond, float seconds, int maxTargets, int maxStacks, bool poison, Action<float> onBurnDamage = null)
         {
             if (radius <= 0f || damagePerSecond <= 0f || seconds <= 0f || maxTargets <= 0 || activeCount <= 0)
             {
                 return;
             }
 
-            gpuSimulation?.QueueAreaEffect(center, radius, 0f, 0f, maxTargets, damagePerSecond, seconds, maxStacks, poison: poison);
+            gpuSimulation?.QueueAreaEffect(center, radius, 0f, 0f, maxTargets, damagePerSecond, seconds, maxStacks,
+                poison: poison, burnSourceId: RegisterBurnSource(onBurnDamage));
         }
 
         /// <summary>Stuns one goblin for seconds (the slingers' stunning stone).</summary>
@@ -1696,7 +1725,8 @@ namespace TowerDefense.Runtime
             float launch = 0f,
             int reportId = 0,
             float maxPushMass = 0f,
-            bool ignoreArmor = false)
+            bool ignoreArmor = false,
+            Action<float> onBurnDamage = null)
         {
             hitCount = 0;
             // A burn on its own counts too (the fire rock's trail).
@@ -1720,7 +1750,8 @@ namespace TowerDefense.Runtime
                     launch: launch,
                     reportId: reportId,
                     maxPushMass: maxPushMass,
-                    ignoreArmor: ignoreArmor))
+                    ignoreArmor: ignoreArmor,
+                    burnSourceId: RegisterBurnSource(burnDamagePerSecond > 0f ? onBurnDamage : null)))
             {
                 hitCount = maxTargets > 0 ? Mathf.Min(maxTargets, activeCount) : activeCount;
                 return damage * hitCount;
@@ -2027,6 +2058,16 @@ namespace TowerDefense.Runtime
                 out var generation,
                 out var sourceIndex))
             {
+                if (eventType == 13u)
+                {
+                    if (burnDamageReports.TryGetValue((uint)eventIndex, out var onBurnDealt) && eventValue > 0f)
+                    {
+                        onBurnDealt(eventValue);
+                    }
+
+                    continue;
+                }
+
                 if (eventType == 12u)
                 {
                     if (projectileDamageReports.TryGetValue((uint)eventIndex, out var onDealt) && eventValue > 0f)

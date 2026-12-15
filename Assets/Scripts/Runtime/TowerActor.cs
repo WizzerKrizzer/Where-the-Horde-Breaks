@@ -918,7 +918,7 @@ namespace TowerDefense.Runtime
                 if (poisoned && definition.poisonCloudTargets > 0)
                 {
                     enemies.BurnAround(predictedTarget, GroupSpecialRadius, definition.poisonDamagePerSecond, definition.poisonSeconds,
-                        definition.poisonCloudTargets + 1, 3, poison: true);
+                        definition.poisonCloudTargets + 1, 3, poison: true, onBurnDamage: RecordDamage);
                 }
                 return;
             }
@@ -951,7 +951,7 @@ namespace TowerDefense.Runtime
             }
 
             enemies.BurnAround(at, GroupSpecialRadius, definition.poisonDamagePerSecond, definition.poisonSeconds,
-                definition.poisonCloudTargets + 1, 3, poison: true);
+                definition.poisonCloudTargets + 1, 3, poison: true, onBurnDamage: RecordDamage);
         }
 
         private IEnumerator ReleaseHordeReservationAfterFlight(int targetIndex, float damage, float delay)

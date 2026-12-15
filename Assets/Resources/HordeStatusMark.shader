@@ -75,6 +75,7 @@ Shader "TowerDefense/HordeStatusMark"
                 float stunImmunityTimer;
                 float currentArmor;
                 float armorBreakTimer;
+                uint burnSourceId;
             };
 
             // Must stay at or below HordeEnemyManager.StunSpeedMultiplier plus a margin; ordinary

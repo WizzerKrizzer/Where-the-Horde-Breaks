@@ -242,9 +242,9 @@ def main():
 
 
 GENERAL = {"slingers_stun": 2, "slingers_ricochet": 2, "slingers_shrapnel": 2, "spear_auto": 1,
-           "spear_heavy": 4, "spear_volley": 4, "spear_precise": 3}
+           "spear_heavy": 4, "spear_volley": 4, "spear_precise": 2}
 OWN = {None: {}, "cave": {"cave_shields": 1, "cave_chief": 3, "cave_torches": 3},
-       "spear": {"spear_poison": 2, "spear_pierce": 3, "spear_big_game": 2},
+       "spear": {"spear_poison": 2, "spear_pierce": 3, "spear_big_game": 3},
        "mammoth": {"mammoth_rage": 2, "mammoth_riders": 2, "mammoth_armor": 2, "mammoth_slam": 3}}
 SHORT = {"slingers_stun": "Stun", "slingers_ricochet": "Ricochet", "slingers_shrapnel": "Shrapnel",
          "spear_auto": "Auto Throw", "spear_heavy": "Heavy Spear", "spear_volley": "Volley",

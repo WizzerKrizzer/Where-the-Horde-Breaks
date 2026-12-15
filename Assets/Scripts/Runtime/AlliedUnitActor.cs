@@ -433,12 +433,12 @@ namespace TowerDefense.Runtime
             if (definition.torchTargets > 0)
             {
                 enemies.BurnAround(targetPosition, 1.5f, definition.torchBurnDamagePerSecond, definition.torchBurnSeconds,
-                    definition.torchTargets, 2, poison: false);
+                    definition.torchTargets, 2, poison: false, onBurnDamage: owner != null ? owner.RecordDamage : null);
                 return;
             }
 
             const float ticksPerSecond = 2f;
-            enemies.DamageAndKnockbackInRadius(targetPosition, 0.6f, 0f, 0f, out _, null,
+            enemies.DamageAndKnockbackInRadius(targetPosition, 0.6f, 0f, 0f, out _, owner,
                 definition.torchBurnDamagePerSecond / ticksPerSecond, ticksPerSecond, definition.torchBurnSeconds, 2);
         }
 

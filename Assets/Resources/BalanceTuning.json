@@ -15,7 +15,7 @@
   },
   "towers": {
     "spearBasePierce": 1,
-    "spearBaseFireInterval": 1.0,
+    "spearBaseFireInterval": 1.26,
     "ricochetBaseDamagePercent": 25.0,
     "ricochetStepDamagePercent": 5.0,
     "spearBaseHeavyMult": 3.2,
@@ -24,6 +24,6 @@
     "mammothBaseDamage": 4.6,
     "mammothBaseHealth": 60.0,
     "mammothBaseCooldown": 13.0,
-    "spearBigGameMult": 4.8
+    "spearBigGameMult": 3.5
   }
 }

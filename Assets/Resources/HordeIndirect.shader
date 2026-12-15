@@ -78,6 +78,7 @@ Shader "TowerDefense/HordeIndirect"
                 float stunImmunityTimer;
                 float currentArmor;
                 float armorBreakTimer;
+                uint burnSourceId;
             };
 
             StructuredBuffer<AgentState> _AgentStates;

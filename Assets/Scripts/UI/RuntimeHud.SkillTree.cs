@@ -1170,6 +1170,15 @@ namespace TowerDefense.UI
                     return FormatProgressionValues(session.BaseActiveWeaponRadius + currentBonus, session.BaseActiveWeaponRadius + nextBonus, session.BaseActiveWeaponRadius + maxBonus, "radius");
                 case UpgradeEffectType.ActiveWeaponPierceFlat:
                     return FormatProgressionValues(session.BaseActiveWeaponMaxTargets + currentBonus, session.BaseActiveWeaponMaxTargets + nextBonus, session.BaseActiveWeaponMaxTargets + maxBonus, "max targets");
+                case UpgradeEffectType.ActiveWeaponCritMultiplierFlat:
+                {
+                    var spearDamage = session.BaseActiveWeaponDamage * (1f + session.GetUpgradeEffectTotal(UpgradeEffectType.ActiveWeaponDamagePercent) / 100f);
+                    return FormatProgressionValues(
+                        spearDamage * (3f + currentBonus),
+                        spearDamage * (3f + nextBonus),
+                        spearDamage * (3f + maxBonus),
+                        "total crit damage");
+                }
                 case UpgradeEffectType.ActiveWeaponAutoFireUnlock:
                     return FormatUnlockProgression(currentBonus > 0f, hasNextRank, "Auto-fire locked", "Auto-fire enabled");
                 case UpgradeEffectType.BaseLivesFlat:
@@ -1233,6 +1242,7 @@ namespace TowerDefense.UI
                 case UpgradeEffectType.TowerPoisonCloudTargetsFlat: return $"{target} Poison Cloud Goblins";
                 case UpgradeEffectType.TowerTorchTargetsFlat: return $"{target} Goblins Set Alight";
                 case UpgradeEffectType.ActiveWeaponCritPierceFlat: return "Precise Strike Pierce";
+                case UpgradeEffectType.ActiveWeaponCritMultiplierFlat: return "Precise Strike Damage";
                 case UpgradeEffectType.ActiveWeaponRollDistanceFlat: return "Rock Roll Distance";
                 case UpgradeEffectType.ActiveWeaponFireTrailUnlock: return "Fire Rock";
                 case UpgradeEffectType.ActiveWeaponFireDamagePercent: return "Rock Burn Damage %";

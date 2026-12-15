@@ -41,7 +41,7 @@
       "needs_max": false,
       "extra_currency": "KE",
       "extra_costs": [
-        200,
+        250,
         500,
         1000
       ]
@@ -146,20 +146,32 @@
     {
       "id": "slingers_stun_chance",
       "ranks": 5,
-      "cost": 6,
-      "growth": 1.25,
+      "cost": 12,
+      "growth": 1.385,
       "currency": "KE",
-      "costs": [],
+      "costs": [
+        12,
+        17,
+        23,
+        32,
+        44
+      ],
       "needs": "slingers_stun",
       "needs_max": false
     },
     {
       "id": "slingers_stun_time",
       "ranks": 5,
-      "cost": 6,
-      "growth": 1.25,
+      "cost": 10,
+      "growth": 1.295,
       "currency": "KE",
-      "costs": [],
+      "costs": [
+        10,
+        13,
+        17,
+        22,
+        28
+      ],
       "needs": "slingers_stun",
       "needs_max": false
     },
@@ -175,11 +187,14 @@
     },
     {
       "id": "slingers_ricochet_bounces",
-      "ranks": 1,
-      "cost": 28,
+      "ranks": 2,
+      "cost": 66,
       "growth": 1.5,
       "currency": "KE",
-      "costs": [],
+      "costs": [
+        66,
+        148
+      ],
       "needs": "slingers_ricochet",
       "needs_max": false
     },
@@ -261,8 +276,8 @@
       ],
       "extra_currency": "KE",
       "extra_costs": [
-        200,
-        500,
+        260,
+        560,
         1000
       ],
       "needs": "spear_unlock",
@@ -271,12 +286,12 @@
     {
       "id": "spear_more",
       "ranks": 2,
-      "cost": 0,
+      "cost": 180,
       "growth": 1.0,
       "currency": "KE",
       "costs": [
-        140,
-        340
+        180,
+        420
       ],
       "needs": "spear_unlock",
       "needs_max": false
@@ -284,8 +299,8 @@
     {
       "id": "spear_damage",
       "ranks": 10,
-      "cost": 5,
-      "growth": 1.18,
+      "cost": 8,
+      "growth": 1.22,
       "currency": "KE",
       "costs": [],
       "needs": "spear_unlock",
@@ -294,8 +309,8 @@
     {
       "id": "spear_speed",
       "ranks": 8,
-      "cost": 5,
-      "growth": 1.18,
+      "cost": 8,
+      "growth": 1.22,
       "currency": "KE",
       "costs": [],
       "needs": "spear_unlock",
@@ -354,8 +369,8 @@
     {
       "id": "spear_pierce_count",
       "ranks": 5,
-      "cost": 12,
-      "growth": 1.53,
+      "cost": 7,
+      "growth": 1.38,
       "currency": "KE",
       "costs": [],
       "needs": "spear_pierce",
@@ -364,8 +379,8 @@
     {
       "id": "spear_pierce_keep",
       "ranks": 5,
-      "cost": 12,
-      "growth": 1.53,
+      "cost": 7,
+      "growth": 1.38,
       "currency": "KE",
       "costs": [],
       "needs": "spear_pierce",
@@ -374,7 +389,7 @@
     {
       "id": "spear_big_game",
       "ranks": 1,
-      "cost": 2,
+      "cost": 3,
       "growth": 1.2,
       "currency": "CS",
       "costs": [],
@@ -384,7 +399,7 @@
     {
       "id": "spear_big_game_damage",
       "ranks": 5,
-      "cost": 8,
+      "cost": 12,
       "growth": 1.53,
       "currency": "KE",
       "costs": [],
@@ -394,10 +409,16 @@
     {
       "id": "spear_big_game_weight",
       "ranks": 5,
-      "cost": 8,
+      "cost": 12,
       "growth": 1.2,
       "currency": "KE",
-      "costs": [8, 17, 26, 35, 44],
+      "costs": [
+        12,
+        22,
+        32,
+        42,
+        52
+      ],
       "needs": "spear_big_game",
       "needs_max": false
     },
@@ -699,7 +720,7 @@
     {
       "id": "spear_precise",
       "ranks": 1,
-      "cost": 3,
+      "cost": 2,
       "growth": 1.2,
       "currency": "CS",
       "costs": [],
@@ -764,7 +785,16 @@
       "cost": 6,
       "growth": 1.36,
       "currency": "KE",
-      "costs": [6, 10, 14, 20, 26, 34, 42, 52],
+      "costs": [
+        6,
+        10,
+        14,
+        20,
+        26,
+        34,
+        42,
+        52
+      ],
       "needs": "mammoth_unlock",
       "needs_max": false
     },
@@ -930,9 +960,9 @@
     },
     {
       "id": "spear_precise_damage",
-      "ranks": 5,
-      "cost": 6,
-      "growth": 1.25,
+      "ranks": 10,
+      "cost": 8,
+      "growth": 1.22,
       "currency": "KE",
       "costs": [],
       "needs": "spear_precise",

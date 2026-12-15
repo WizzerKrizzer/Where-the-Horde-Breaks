@@ -88,6 +88,7 @@ struct AgentState
     float stunImmunityTimer;
     float currentArmor;
     float armorBreakTimer;
+    uint burnSourceId;
 };
 
 struct XpbdPair
@@ -194,7 +195,7 @@ struct StatusCommand
     float burnDuration;
     uint maxBurnStacks;
     uint burnApplications;
-    float padding;
+    uint burnSourceId;
 };
 
 struct AreaEffectCommand
@@ -236,6 +237,7 @@ struct AreaEffectCommand
     // Bit 1: ignore armor.
     // Bit 2: heavy enemies (Orc Brutes, bosses) receive a heavy slow instead of stun (Mammoth Slam).
     uint markFlags;
+    uint burnSourceId;
 };
 
 // Throws sideways off the axis, a little forward, with some scatter per body so the spread is even.
@@ -280,6 +282,7 @@ struct ProjectileCommand
     uint markFlags;
     // Extra damage multiplier against enemy armour (e.g. +0.40 to +0.60 for Spear Throwers).
     float armorDamageBonus;
+    uint burnSourceId;
 };
 
 // Bodies thrown by a blast fly in an arc. In the air they pass over the crowd without
@@ -1411,6 +1414,10 @@ void ApplyStatusCommands(uint3 id : SV_DispatchThreadID)
         uint nextStacks = min(max(1u, command.maxBurnStacks), existingStacks + command.burnApplications);
         state.burnDamagePerSecond = command.burnDamagePerSecond * nextStacks * (1.0 - saturate(state.fireResistance));
         state.burnTimer = max(state.burnTimer, command.burnDuration);
+        if (command.burnSourceId != 0u)
+        {
+            state.burnSourceId = command.burnSourceId;
+        }
         state.flags &= 0xFFFFFFF7u;
     }
 
@@ -1564,6 +1571,10 @@ void ApplyAreaEffect(uint3 id : SV_DispatchThreadID)
                         uint nextStacks = min(max(1u, command.maxBurnStacks), existingStacks + 1u);
                         state.burnDamagePerSecond = command.burnDamagePerSecond * nextStacks * (1.0 - saturate(state.fireResistance));
                         state.burnTimer = max(state.burnTimer, command.burnDuration);
+                        if (command.burnSourceId != 0u)
+                        {
+                            state.burnSourceId = command.burnSourceId;
+                        }
                         state.flags = (command.markFlags & 1u) != 0u ? (state.flags | 8u) : (state.flags & 0xFFFFFFF7u);
                     }
 
@@ -1826,6 +1837,10 @@ void ApplyUnlimitedAreaEffects(uint3 id : SV_DispatchThreadID)
             state.burnDamagePerSecond = command.burnDamagePerSecond * nextStacks *
                 (1.0 - saturate(state.fireResistance));
             state.burnTimer = max(state.burnTimer, command.burnDuration);
+            if (command.burnSourceId != 0u)
+            {
+                state.burnSourceId = command.burnSourceId;
+            }
             state.flags &= 0xFFFFFFF7u;
         }
 
@@ -1954,6 +1969,10 @@ void ApplyProjectile(uint3 id : SV_DispatchThreadID)
                             uint nextStacks = min(max(1u, command.maxBurnStacks), existingStacks + 1u);
                             state.burnDamagePerSecond = command.burnDamagePerSecond * nextStacks * (1.0 - saturate(state.fireResistance));
                             state.burnTimer = max(state.burnTimer, command.burnDuration);
+                            if (command.burnSourceId != 0u)
+                            {
+                                state.burnSourceId = command.burnSourceId;
+                            }
                             // Bit 3 of flags: the burn is poison.
                             state.flags = (command.markFlags & 1u) != 0u ? (state.flags | 8u) : (state.flags & 0xFFFFFFF7u);
                         }
@@ -2081,14 +2100,20 @@ void Simulate(uint3 id : SV_DispatchThreadID)
 
     if (state.burnTimer > 0.0 && state.burnDamagePerSecond > 0.0)
     {
-        state.health -= state.burnDamagePerSecond * simulationDelta;
+        float tickBurnDamage = min(state.health, state.burnDamagePerSecond * simulationDelta);
+        state.health -= tickBurnDamage;
         state.burnTimer -= simulationDelta;
+        if (state.burnSourceId != 0u && tickBurnDamage > 0.0)
+        {
+            EmitEvent(state.burnSourceId, 13u, tickBurnDamage);
+        }
+
         if (state.health <= 0.0)
         {
             state.health = 0.0;
             state.status = 3;
             RecordCorpse(state, float2(0.0, 0.0), 0.0);
-            EmitEvent(index, 1u, state.burnDamagePerSecond * simulationDelta);
+            EmitEvent(index, 1u, tickBurnDamage);
             _StatesWrite[index] = state;
             return;
         }
@@ -2097,6 +2122,7 @@ void Simulate(uint3 id : SV_DispatchThreadID)
         {
             state.burnTimer = 0.0;
             state.burnDamagePerSecond = 0.0;
+            state.burnSourceId = 0u;
             state.flags &= 0xFFFFFFF7u;
         }
     }
