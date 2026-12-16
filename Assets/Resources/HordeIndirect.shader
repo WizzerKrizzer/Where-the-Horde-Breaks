@@ -79,6 +79,7 @@ Shader "TowerDefense/HordeIndirect"
                 float currentArmor;
                 float armorBreakTimer;
                 uint burnSourceId;
+                float healCooldownTimer;
             };
 
             StructuredBuffer<AgentState> _AgentStates;
@@ -203,7 +204,7 @@ Shader "TowerDefense/HordeIndirect"
                 Varyings output;
                 output.position = HeldClipPos(world, input.held);
                 output.normal = localNormal;
-                output.tint = state.tint;
+                output.tint = (state.combatFlags & 32u) != 0u ? 4.5 : state.tint;
                 output.active = active;
                 output.variation = variation;
                 output.uv = input.uv;
@@ -245,6 +246,10 @@ Shader "TowerDefense/HordeIndirect"
                     float skin = saturate((albedo.g - max(albedo.r, albedo.b)) * 8.0);
                     albedo *= lerp(float3(1.0, 1.0, 1.0), shades[(uint)input.shade], skin);
                     albedo = lerp(albedo, input.paint.rgb, saturate(input.paint.a) * skin * 0.9);
+                    if (input.tint > 4.25)
+                    {
+                        albedo = lerp(albedo, float3(0.62, 0.24, 0.92), 0.72);
+                    }
                     if (input.burn > 2.5)
                     {
                         albedo = lerp(albedo, _StunColor.rgb, 0.35);
@@ -268,6 +273,10 @@ Shader "TowerDefense/HordeIndirect"
                     else enemyColor = _SpeedColor3;
                 }
                 enemyColor = lerp(enemyColor, _RareColor, input.rare);
+                if (input.tint > 4.25)
+                {
+                    enemyColor.rgb = float3(0.62, 0.24, 0.92);
+                }
                 // Status overlays are flat colour washes (fire orange, poison green).
                 if (input.burn > 2.5)
                 {

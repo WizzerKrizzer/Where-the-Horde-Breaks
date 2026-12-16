@@ -34,6 +34,9 @@ namespace TowerDefense.Runtime
         private bool showNavigationBoundary;
 
         [NonSerialized] private readonly List<EnemyDefinition> spawnSequence = new();
+        [NonSerialized] private readonly List<int> spawnEntrances = new();
+        [NonSerialized] private readonly List<float> scheduledSpawnTimes = new();
+        [NonSerialized] private bool hasScheduledSpawns;
         [NonSerialized] private readonly Matrix4x4[] matrixBatch = new Matrix4x4[InstanceBatchSize];
         [NonSerialized] private readonly Dictionary<Vector2Int, List<int>> spatialBuckets = new();
         [NonSerialized] private readonly List<int> nearbyIndices = new(192);
@@ -79,6 +82,14 @@ namespace TowerDefense.Runtime
         // Living Shamans (agent indices) and the time to each one's next heal.
         [NonSerialized] private readonly List<int> healers = new();
         [NonSerialized] private readonly List<float> healerTimers = new();
+        [NonSerialized] private readonly Dictionary<int, ShamanVisual> shamanVisuals = new();
+        [NonSerialized] private readonly Dictionary<int, (Vector3 impulse, float rise)> pendingShamanDeaths = new();
+        [NonSerialized] private readonly GpuHordeSimulation.ShamanSnapshot[] shamanSnapshotBuffer = new GpuHordeSimulation.ShamanSnapshot[64];
+        [NonSerialized] private readonly EnemyRunStats runStats = new();
+        [NonSerialized] private EnemyDefinition primaryHealerDefinition;
+        [NonSerialized] private float[] maxHealths;
+        [NonSerialized] private float pendingShamanPulseHealTotal;
+        [NonSerialized] private GpuHordeSimulation.AgentState[] debugGpuStates;
         // Mass of the bodies such effects could not push, by report id, until taken.
         [NonSerialized] private readonly Dictionary<int, float> blockedReports = new();
         [NonSerialized] private WaveDefinition wave;
@@ -256,6 +267,14 @@ namespace TowerDefense.Runtime
             var count = spawnSequence.Count;
             healers.Clear();
             healerTimers.Clear();
+            ShamanVisual.ClearAll();
+            shamanVisuals.Clear();
+            pendingShamanDeaths.Clear();
+            runStats.Reset();
+            primaryHealerDefinition = null;
+            pendingShamanPulseHealTotal = 0f;
+            CombatDebugOverlay.Bind(this);
+            CombatDebugOverlay.ClearNumbers();
             TotalHealed = 0f;
             HeavyHits = 0;
             positions = new Vector3[count];
@@ -271,8 +290,16 @@ namespace TowerDefense.Runtime
             slowTimers = new float[count];
             attackTimers = new float[count];
             spawnTimes = new float[count];
+            if (hasScheduledSpawns)
+            {
+                for (var i = 0; i < count && i < scheduledSpawnTimes.Count; i++)
+                {
+                    spawnTimes[i] = scheduledSpawnTimes[i];
+                }
+            }
             spawnLateralOffsets = new float[count];
             health = new float[count];
+            maxHealths = new float[count];
             reservedDamage = new float[count];
             pendingLethalFrame = new int[count];
             Array.Fill(pendingLethalFrame, -10);
@@ -329,7 +356,7 @@ namespace TowerDefense.Runtime
                     path.UseSquareCorners);
             }
             CreateBoundaryDebugVisual();
-            if (!wave.enforceSpawnClearance)
+            if (!wave.enforceSpawnClearance && !hasScheduledSpawns)
             {
                 var cursor = 0f;
                 var windowDuration = Mathf.Max(0.01f, wave.spawnInterval);
@@ -442,6 +469,9 @@ namespace TowerDefense.Runtime
 
         private void Clear()
         {
+            ShamanVisual.ClearAll();
+            shamanVisuals.Clear();
+            pendingShamanDeaths.Clear();
             gpuSimulation?.Dispose();
             gpuSimulation = null;
             running = false;
@@ -449,6 +479,9 @@ namespace TowerDefense.Runtime
             sandboxQueued = 0;
             wave = null;
             spawnSequence.Clear();
+            spawnEntrances.Clear();
+            scheduledSpawnTimes.Clear();
+            hasScheduledSpawns = false;
             material = null;
             slowedMaterial = null;
             positions = null;
@@ -521,6 +554,29 @@ namespace TowerDefense.Runtime
 
         /// <summary>Health the Shamans gave back to the horde in this wave.</summary>
         public float TotalHealed { get; private set; }
+        public EnemyRunStats RunStats => runStats;
+
+        public bool TryGetDebugHealthBar(int index, out Vector3 worldPos, out float hp, out float maxHp, out bool isHeavy)
+        {
+            if (index < 0 || index >= totalSpawned || alive == null || !alive[index] || health == null || positions == null)
+            {
+                worldPos = Vector3.zero;
+                hp = 0f;
+                maxHp = 1f;
+                isHeavy = false;
+                return false;
+            }
+
+            var def = definitions != null && index < definitions.Length ? definitions[index] : null;
+            isHeavy = def != null && (def.role == EnemyRole.Heavy || def.cannotBePushed);
+            var heightOffset = isHeavy ? 1.85f : (def != null && def.healsEnemies ? 1.55f : 1.15f);
+            worldPos = positions[index] + Vector3.up * heightOffset;
+            hp = Mathf.Max(0f, health[index]);
+            maxHp = maxHealths != null && index < maxHealths.Length && maxHealths[index] > 0.01f
+                ? maxHealths[index]
+                : (def != null ? Mathf.Max(1f, def.maxHealth) : 1f);
+            return true;
+        }
         // Hits on heavy goblins that the big-game hunters made stronger.
         public int HeavyHits { get; private set; }
 
@@ -551,7 +607,7 @@ namespace TowerDefense.Runtime
 
                 var definition = definitions[index];
                 healerTimers[i] += Mathf.Max(0.25f, definition.healInterval);
-                gpuSimulation.QueueAreaEffect(positions[index], definition.healRadius, 0f, 0f, 0, 0f, 0f, 1,
+                gpuSimulation.QueueAreaEffect(positions[index], definition.healRadius, 0f, 0f, 18, 0f, 0f, 1,
                     heal: definition.healAmount, skipAgent: index);
             }
         }
@@ -625,6 +681,7 @@ namespace TowerDefense.Runtime
                 // Rebuild visibility from the final camera pose, not the pose from
                 // the preceding simulation tick.
                 gpuSimulation.RefreshVisibilityForRendering();
+                SyncShamanVisuals();
                 gpuSimulation.Draw(mesh, gameObject.layer);
                 lastVisibleDrawn = (int)gpuSimulation.VisibleAgentCount;
             }
@@ -644,6 +701,11 @@ namespace TowerDefense.Runtime
                 {
                     return;
                 }
+            }
+            else if (hasScheduledSpawns)
+            {
+                // Scheduled waves (e.g. Level 3 phased waves + ambushes) release each enemy at its
+                // authored spawnTimes[i] rather than through a uniform continuous rate.
             }
             else if (wave.enforceSpawnClearance && wave.continuousSpawnRate > 0f)
             {
@@ -696,7 +758,7 @@ namespace TowerDefense.Runtime
             var occupancyFrameAtBatchStart = lastSpawnOccupancyFrame;
             var spawnWindowTarget = sandbox
                 ? sandboxQueued
-                : wave.enforceSpawnClearance
+                : (wave.enforceSpawnClearance && !hasScheduledSpawns)
                     ? spawnWindowRemaining
                     : int.MaxValue;
             var spawnDiameter = GetSpawnClearanceDiameter();
@@ -725,6 +787,7 @@ namespace TowerDefense.Runtime
                 var individualSpeed = spawnSpeed * personalSpeedFactor * speedSpread;
                 var spawnLane = -1;
                 Vector3 position;
+                var requestedEntrance = totalSpawned < spawnEntrances.Count ? spawnEntrances[totalSpawned] : 0;
                 if (wave.stationaryArena && wave.centerSeekingArena && wave.enforceSpawnClearance)
                 {
                     if (!TryFindFreeSpawnPosition(
@@ -759,7 +822,8 @@ namespace TowerDefense.Runtime
                             bypassGpuSpawnClearance,
                             occupancyFrameAtBatchStart,
                             out spawnLane,
-                            out position))
+                            out position,
+                            requestedEntrance))
                     {
                         break;
                     }
@@ -791,7 +855,18 @@ namespace TowerDefense.Runtime
                 {
                     healers.Add(totalSpawned);
                     healerTimers.Add(Mathf.Max(0.25f, definition.healInterval));
+                    primaryHealerDefinition ??= definition;
+                    if (gpuSimulation != null && gpuSimulation.HasShamanVisual)
+                    {
+                        var visual = ShamanVisual.TryCreate(totalSpawned, position);
+                        if (visual != null)
+                        {
+                            shamanVisuals[totalSpawned] = visual;
+                        }
+                    }
                 }
+                maxHealths[totalSpawned] = health[totalSpawned];
+                runStats.RecordSpawn(definition, health[totalSpawned]);
                 crowdSpeedFactors[totalSpawned] = personalSpeedFactor;
                 pathDistances[totalSpawned] = 0f;
                 speeds[totalSpawned] = individualSpeed;
@@ -855,12 +930,15 @@ namespace TowerDefense.Runtime
                 if (wave.enforceSpawnClearance)
                 {
                     spawnBatchPositions.Add(position);
-                    spawnLanePositions[spawnLane] = CreateRandomEntranceSpawnPosition();
-                    spawnLaneBlockedUntil[spawnLane] = spawnElapsed;
-                    spawnLaneLastSpawnFrame[spawnLane] = Time.frameCount;
-                    spawnLaneCursor = (spawnLane + UnityEngine.Random.Range(
-                        1,
-                        spawnLaneBlockedUntil.Length + 1)) % spawnLaneBlockedUntil.Length;
+                    if (spawnLane >= 0 && spawnLane < spawnLanePositions.Length)
+                    {
+                        spawnLanePositions[spawnLane] = CreateRandomEntranceSpawnPosition();
+                        spawnLaneBlockedUntil[spawnLane] = spawnElapsed;
+                        spawnLaneLastSpawnFrame[spawnLane] = Time.frameCount;
+                        spawnLaneCursor = (spawnLane + UnityEngine.Random.Range(
+                            1,
+                            spawnLaneBlockedUntil.Length + 1)) % spawnLaneBlockedUntil.Length;
+                    }
                 }
                 totalSpawned++;
                 activeCount++;
@@ -921,7 +999,7 @@ namespace TowerDefense.Runtime
             return probes;
         }
 
-        private Vector3 CreateRandomEntranceSpawnPosition()
+        private Vector3 CreateRandomEntranceSpawnPosition(int requestedEntrance = 0)
         {
             if (wave != null && wave.stationaryArena && wave.centerSeekingArena)
             {
@@ -961,8 +1039,22 @@ namespace TowerDefense.Runtime
             var entranceDepth = usesOpenFieldNavigation
                 ? GetSpawnClearanceDiameter() * 2.4f
                 : Mathf.Max(GetSpawnClearanceDiameter() * 1.6f, activeRoadHalfWidth * 0.75f);
-            // With two entrances (level 2) each goblin comes in at either, at random: half and half.
-            var entranceIndex = flowField.EntranceCount > 1 ? UnityEngine.Random.Range(0, flowField.EntranceCount) : 0;
+            // With multiple entrances: requestedEntrance > 0 picks a specific 1-based entrance,
+            // -1 picks randomly between A and B only, and 0 picks randomly across all entrances.
+            int entranceIndex;
+            if (requestedEntrance > 0)
+            {
+                entranceIndex = Mathf.Clamp(requestedEntrance - 1, 0, Mathf.Max(0, flowField.EntranceCount - 1));
+            }
+            else if (requestedEntrance < 0)
+            {
+                var abCount = Mathf.Min(2, flowField.EntranceCount);
+                entranceIndex = abCount > 1 ? UnityEngine.Random.Range(0, abCount) : 0;
+            }
+            else
+            {
+                entranceIndex = flowField.EntranceCount > 1 ? UnityEngine.Random.Range(0, flowField.EntranceCount) : 0;
+            }
             for (var attempt = 0; attempt < 16; attempt++)
             {
                 var entrance = flowField.GetSpawnPoint(
@@ -1033,10 +1125,39 @@ namespace TowerDefense.Runtime
             bool skipGpuClearance,
             int newerThanFrame,
             out int laneIndex,
-            out Vector3 position)
+            out Vector3 position,
+            int requestedEntrance = 0)
         {
             laneIndex = -1;
             position = Vector3.zero;
+            if (requestedEntrance != 0)
+            {
+                // Spawn directly at the requested entrance (used for phased waves & ambushes).
+                var fallback = CreateRandomEntranceSpawnPosition(requestedEntrance);
+                for (var attempt = 0; attempt < 12; attempt++)
+                {
+                    var candidate = attempt == 0 ? fallback : CreateRandomEntranceSpawnPosition(requestedEntrance);
+                    var overlapsBatch = false;
+                    for (var i = 0; i < spawnBatchPositions.Count; i++)
+                    {
+                        if ((spawnBatchPositions[i] - candidate).sqrMagnitude < spawnDiameter * spawnDiameter)
+                        {
+                            overlapsBatch = true;
+                            break;
+                        }
+                    }
+
+                    if (!overlapsBatch)
+                    {
+                        position = candidate;
+                        return true;
+                    }
+                }
+
+                position = fallback;
+                return true;
+            }
+
             if (spawnLanePositions == null || spawnLaneBlockedUntil == null ||
                 spawnLanePositions.Length == 0 || spawnLaneBlockedUntil.Length == 0)
             {
@@ -2051,6 +2172,8 @@ namespace TowerDefense.Runtime
                 return;
             }
 
+            SyncDebugAgentStatesFromGpu();
+
             while (gpuSimulation.TryDequeueEvent(
                 out var eventIndex,
                 out var eventType,
@@ -2058,6 +2181,66 @@ namespace TowerDefense.Runtime
                 out var generation,
                 out var sourceIndex))
             {
+                if (eventType == 14u)
+                {
+                    // Live Shaman position reported by GPU when a heal pulse actually healed allies.
+                    var healPos = new Vector3(eventValue, 0f, sourceIndex * 0.01f);
+                    var healRadius = 4.025f;
+                    if (eventIndex >= 0 && eventIndex < totalSpawned)
+                    {
+                        positions[eventIndex] = healPos;
+                        if (definitions[eventIndex] != null && definitions[eventIndex].healRadius > 0f)
+                        {
+                            healRadius = definitions[eventIndex].healRadius;
+                        }
+                    }
+                    if (shamanVisuals.TryGetValue(eventIndex, out var healVisual) && healVisual != null)
+                    {
+                        healVisual.TriggerHeal(healPos, healRadius);
+                    }
+                    else
+                    {
+                        SpecialEffectVisuals.SpawnHealPulse(healPos, healRadius);
+                    }
+                    if (pendingShamanPulseHealTotal > 0.5f)
+                    {
+                        CombatDebugOverlay.SpawnShamanPulseTotal(healPos, pendingShamanPulseHealTotal);
+                    }
+                    pendingShamanPulseHealTotal = 0f;
+                    continue;
+                }
+
+                if (eventType == 15u)
+                {
+                    // Shaman ranged staff attack: fire thin light-blue laser from crystal tip to target.
+                    var targetPos = new Vector3(eventValue, 0.72f, sourceIndex * 0.01f);
+                    if (shamanVisuals.TryGetValue(eventIndex, out var atkVisual) && atkVisual != null)
+                    {
+                        atkVisual.TriggerAttack(targetPos);
+                    }
+                    else if (eventIndex >= 0 && eventIndex < totalSpawned)
+                    {
+                        SpecialEffectVisuals.SpawnShamanLaser(positions[eventIndex] + Vector3.up * 1.25f, targetPos);
+                    }
+                    continue;
+                }
+
+                if (eventType == 16u)
+                {
+                    // Shaman death impulse (velocity + upward rise) for directional death & staff drop.
+                    var impulse = new Vector3(eventValue, 0f, sourceIndex * 0.01f);
+                    var rise = generation * 0.01f;
+                    if (shamanVisuals.Remove(eventIndex, out var deadVisual) && deadVisual != null)
+                    {
+                        deadVisual.TriggerDeath(impulse, rise);
+                    }
+                    else
+                    {
+                        pendingShamanDeaths[eventIndex] = (impulse, rise);
+                    }
+                    continue;
+                }
+
                 if (eventType == 13u)
                 {
                     if (burnDamageReports.TryGetValue((uint)eventIndex, out var onBurnDealt) && eventValue > 0f)
@@ -2118,20 +2301,31 @@ namespace TowerDefense.Runtime
 
                 if (eventType == 5u && eventIndex >= 0 && eventIndex < totalSpawned && alive[eventIndex])
                 {
-                    health[eventIndex] = Mathf.Max(0f, health[eventIndex] - Mathf.Max(0f, eventValue));
+                    var dmg = Mathf.Max(0f, eventValue);
+                    health[eventIndex] = Mathf.Max(0f, health[eventIndex] - dmg);
+                    if (dmg >= 0.5f)
+                    {
+                        CombatDebugOverlay.SpawnEnemyDamageTaken(positions[eventIndex], dmg);
+                    }
                     continue;
                 }
 
                 if (eventType == 9u && eventIndex >= 0 && eventIndex < totalSpawned && alive[eventIndex])
                 {
                     // A Shaman healed it.
-                    var maximum = Mathf.Max(1f, definitions[eventIndex] != null ? definitions[eventIndex].maxHealth : 1f);
-                    health[eventIndex] = Mathf.Min(maximum, health[eventIndex] + Mathf.Max(0f, eventValue));
+                    var healed = Mathf.Max(0f, eventValue);
+                    var maximum = maxHealths != null && eventIndex < maxHealths.Length && maxHealths[eventIndex] > 0.01f
+                        ? maxHealths[eventIndex]
+                        : Mathf.Max(1f, definitions[eventIndex] != null ? definitions[eventIndex].maxHealth : 1f);
+                    health[eventIndex] = Mathf.Min(maximum, health[eventIndex] + healed);
                     if (pendingLethalFrame != null && health[eventIndex] > 0.001f)
                     {
                         pendingLethalFrame[eventIndex] = -10;
                     }
-                    TotalHealed += Mathf.Max(0f, eventValue);
+                    TotalHealed += healed;
+                    pendingShamanPulseHealTotal += healed;
+                    runStats.RecordHeal(primaryHealerDefinition, definitions[eventIndex], healed);
+                    CombatDebugOverlay.SpawnIndividualHeal(positions[eventIndex], healed);
                     continue;
                 }
 
@@ -2155,7 +2349,83 @@ namespace TowerDefense.Runtime
                     var sourceDefinition = sourceIndex >= 0 && sourceIndex < definitions.Length
                         ? definitions[sourceIndex]
                         : null;
+                    var beforeHealth = target.CurrentHealth;
+                    var wasAlive = target.IsAlive;
                     target.ApplyGpuCombatState(eventValue, eventType == 4u, sourceDefinition);
+                    if (sourceDefinition != null)
+                    {
+                        var dealt = Mathf.Max(0f, beforeHealth - target.CurrentHealth);
+                        var killedTarget = wasAlive && !target.IsAlive;
+                        if (dealt > 0.0001f || killedTarget)
+                        {
+                            runStats.RecordTargetHit(sourceDefinition, target.TargetKind, dealt, killedTarget);
+                            if (dealt >= 0.5f)
+                            {
+                                CombatDebugOverlay.SpawnEnemyDamageDealt(target.Position, dealt);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        private void SyncDebugAgentStatesFromGpu()
+        {
+            if (gpuSimulation == null || totalSpawned <= 0 || positions == null || health == null || alive == null)
+            {
+                return;
+            }
+
+            if (!CombatDebugOverlay.ShowEnemyHealthBars &&
+                !CombatDebugOverlay.ShowEnemyDamageTaken &&
+                !CombatDebugOverlay.ShowShamanHealing)
+            {
+                return;
+            }
+
+            if (debugGpuStates == null || debugGpuStates.Length < totalSpawned)
+            {
+                debugGpuStates = new GpuHordeSimulation.AgentState[Mathf.Max(totalSpawned, positions.Length)];
+            }
+
+            gpuSimulation.ReadStatesSynchronous(debugGpuStates, totalSpawned);
+            for (var i = 0; i < totalSpawned; i++)
+            {
+                if (!alive[i])
+                {
+                    continue;
+                }
+
+                var s = debugGpuStates[i];
+                positions[i] = new Vector3(s.Position.x, 0f, s.Position.y);
+                health[i] = Mathf.Max(0f, s.Health);
+                if (maxHealths != null && i < maxHealths.Length && s.MaxHealth > 0.01f)
+                {
+                    maxHealths[i] = s.MaxHealth;
+                }
+            }
+        }
+
+        private void SyncShamanVisuals()
+        {
+            if (gpuSimulation == null || !gpuSimulation.HasShamanVisual || shamanVisuals.Count == 0)
+            {
+                return;
+            }
+
+            var count = gpuSimulation.CopyShamanSnapshots(shamanSnapshotBuffer);
+            for (var i = 0; i < count; i++)
+            {
+                var snap = shamanSnapshotBuffer[i];
+                var idx = (int)snap.AgentIndex;
+                var worldPos = new Vector3(snap.Position.x, 0f, snap.Position.y);
+                if (positions != null && idx >= 0 && idx < positions.Length)
+                {
+                    positions[idx] = worldPos;
+                }
+                if (shamanVisuals.TryGetValue(idx, out var visual) && visual != null)
+                {
+                    visual.SyncFromGpu(worldPos, snap.Facing, snap.AirHeight, snap.LocomotionSpeed, snap.HealCastTimer, snap.StatusFlags);
                 }
             }
         }
@@ -2167,6 +2437,29 @@ namespace TowerDefense.Runtime
                 return;
             }
 
+            if (shamanVisuals.Remove(index, out var visual) && visual != null)
+            {
+                if (killed)
+                {
+                    if (pendingShamanDeaths.Remove(index, out var deathInfo))
+                    {
+                        visual.TriggerDeath(deathInfo.impulse, deathInfo.rise);
+                    }
+                    else
+                    {
+                        visual.TriggerDeath(Vector3.zero, 0f);
+                    }
+                }
+                else
+                {
+                    Destroy(visual.gameObject);
+                }
+            }
+            else
+            {
+                pendingShamanDeaths.Remove(index);
+            }
+
             var definition = definitions[index];
             alive[index] = false;
             health[index] = 0f;
@@ -2176,10 +2469,12 @@ namespace TowerDefense.Runtime
             totalResolved++;
             if (killed)
             {
+                runStats.RecordKilled(definition);
                 EnemyKilled?.Invoke(definition);
             }
             else
             {
+                runStats.RecordEscaped(definition);
                 EnemyEscaped?.Invoke(definition);
             }
         }
@@ -2497,8 +2792,53 @@ namespace TowerDefense.Runtime
         private void BuildSpawnSequence()
         {
             spawnSequence.Clear();
+            spawnEntrances.Clear();
+            scheduledSpawnTimes.Clear();
+            hasScheduledSpawns = false;
             if (wave?.entries == null)
             {
+                return;
+            }
+
+            for (var i = 0; i < wave.entries.Length; i++)
+            {
+                if (wave.entries[i].startTime > 0f || wave.entries[i].duration > 0f)
+                {
+                    hasScheduledSpawns = true;
+                    break;
+                }
+            }
+
+            if (hasScheduledSpawns)
+            {
+                var items = new List<(EnemyDefinition enemy, int entrance, float time)>(Mathf.Max(16, wave.totalEnemyCount));
+                for (var i = 0; i < wave.entries.Length && items.Count < wave.totalEnemyCount; i++)
+                {
+                    var entry = wave.entries[i];
+                    if (entry.enemy == null || entry.count <= 0)
+                    {
+                        continue;
+                    }
+
+                    var remaining = wave.totalEnemyCount - items.Count;
+                    var count = Mathf.Min(entry.count, remaining);
+                    var span = Mathf.Max(0f, entry.duration);
+                    for (var j = 0; j < count; j++)
+                    {
+                        var fraction = count > 1 ? (j + UnityEngine.Random.Range(0.15f, 0.85f)) / count : 0f;
+                        var t = Mathf.Max(0f, entry.startTime + span * fraction);
+                        items.Add((entry.enemy, entry.entrance, t));
+                    }
+                }
+
+                items.Sort((a, b) => a.time.CompareTo(b.time));
+                for (var i = 0; i < items.Count; i++)
+                {
+                    spawnSequence.Add(items[i].enemy);
+                    spawnEntrances.Add(items[i].entrance);
+                    scheduledSpawnTimes.Add(items[i].time);
+                }
+
                 return;
             }
 
@@ -2515,6 +2855,7 @@ namespace TowerDefense.Runtime
                 for (var j = 0; j < count; j++)
                 {
                     spawnSequence.Add(entry.enemy);
+                    spawnEntrances.Add(entry.entrance);
                 }
             }
         }

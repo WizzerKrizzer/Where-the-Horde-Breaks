@@ -83,10 +83,6 @@ namespace TowerDefense.UI
         private GameObject debugSpawnPanel;
         private bool debugSpawnPanelVisible;
         private GameObject statsPanel;
-        private readonly Dictionary<TowerDefinition, Text> statsRows = new();
-        private readonly Dictionary<TowerDefinition, Button> statsRowButtons = new();
-        private Text statsEmptyTowerText;
-        private Button activeWeaponStatsButton;
         private bool statsPanelVisible;
         private GameObject modalBackdrop;
 
@@ -146,6 +142,7 @@ namespace TowerDefense.UI
                 return;
             }
 
+            ClearSelectedUiButton();
             HandleHudShortcuts();
             UpdateUpgradeHoverDelay();
             FrameTimingManager.CaptureFrameTimings();
@@ -922,6 +919,12 @@ namespace TowerDefense.UI
             if (statsPanel != null)
             {
                 statsPanel.SetActive(statsPanelVisible && !IsUpgradePanelOpen());
+                if (statsPanel.activeSelf)
+                {
+                    statsNextRefreshTime = 0f;
+                    statsBuiltEnemyVersion = -2;
+                    UpdateStatsPanel();
+                }
             }
 
             if (codexPanel != null)
@@ -949,6 +952,8 @@ namespace TowerDefense.UI
             image.raycastTarget = true;
             var button = modalBackdrop.AddComponent<Button>();
             button.transition = Selectable.Transition.None;
+            button.navigation = new Navigation { mode = Navigation.Mode.None };
+            button.onClick.AddListener(ClearSelectedUiButton);
             button.onClick.AddListener(() =>
             {
                 if (botControlPanelVisible)
@@ -1032,47 +1037,6 @@ namespace TowerDefense.UI
             }
         }
 
-        private void CreateStatsPanel(Transform parent)
-        {
-            statsPanel = CreatePanel("StatsPanel", parent, new Vector2(-8f, -36f), new Vector2(380f, 264f), new Vector2(1f, 1f), new Vector2(1f, 1f));
-            input.RegisterBlockingUiRect(statsPanel.GetComponent<RectTransform>());
-            var title = CreateText("StatsTitle", statsPanel.transform, Vector2.zero, TextAnchor.MiddleCenter, 13);
-            ConfigureCenteredRect(title.GetComponent<RectTransform>(), new Vector2(0f, -14f), new Vector2(350f, 20f), new Vector2(0.5f, 1f), new Vector2(0.5f, 0.5f));
-            title.text = "DAMAGE STATS";
-            title.fontStyle = FontStyle.Bold;
-            AddTopStripe(statsPanel, PtAccent);
-
-            statsRows.Clear();
-            var towersForStats = session.AllTowerDefinitions ?? towers.AvailableTowers;
-            for (var i = 0; i < towersForStats.Count; i++)
-            {
-                var tower = towersForStats[i];
-                var row = CreateButton($"Stats_{tower.id}", statsPanel.transform, tower.displayName, new Vector2(-96f, -60f - i * 28f), new Vector2(176f, 24f), 10);
-                statsRows[tower] = row.GetComponentInChildren<Text>();
-                statsRowButtons[tower] = row;
-            }
-
-            var towerHeader = CreateText("StatsTowerHeader", statsPanel.transform, Vector2.zero, TextAnchor.MiddleCenter, 11);
-            ConfigureCenteredRect(towerHeader.GetComponent<RectTransform>(), new Vector2(-96f, -40f), new Vector2(176f, 18f), new Vector2(0.5f, 1f), new Vector2(0.5f, 0.5f));
-            towerHeader.text = "TOWERS";
-
-            var activeHeader = CreateText("StatsActiveHeader", statsPanel.transform, Vector2.zero, TextAnchor.MiddleCenter, 11);
-            ConfigureCenteredRect(activeHeader.GetComponent<RectTransform>(), new Vector2(98f, -40f), new Vector2(150f, 18f), new Vector2(0.5f, 1f), new Vector2(0.5f, 0.5f));
-            activeHeader.text = "ACTIVE";
-            activeWeaponStatsButton = CreateButton("Stats_ActiveWeapon", statsPanel.transform, activeWeapon.DisplayName, new Vector2(98f, -60f), new Vector2(150f, 24f), 10);
-
-            statsEmptyTowerText = CreateText("StatsNoTowers", statsPanel.transform, Vector2.zero, TextAnchor.MiddleCenter, 11);
-            ConfigureCenteredRect(statsEmptyTowerText.GetComponent<RectTransform>(), new Vector2(-96f, -62f), new Vector2(176f, 42f), new Vector2(0.5f, 1f), new Vector2(0.5f, 0.5f));
-            statsEmptyTowerText.text = "No towers unlocked";
-            statsEmptyTowerText.color = PlaceholderPalette.Grey(.765f, 1f);
-
-            // As tall as its rows, not a fixed box with empty space under them.
-            var statsRowsCount = Mathf.Max(1, towersForStats.Count);
-            statsPanel.GetComponent<RectTransform>().sizeDelta = new Vector2(380f, 84f + statsRowsCount * 28f);
-            statsPanelVisible = false;
-            statsPanel.SetActive(false);
-        }
-
         private void UpdateResultPanel()
         {
             if (resultPanel == null)
@@ -1100,9 +1064,13 @@ namespace TowerDefense.UI
             var testingText = session.RewardTestingEnabled ? $"\nTesting rewards: x{session.RewardTestMultiplier}" : string.Empty;
             var stage = session.Playtest.FindStage(session.PlaytestCurrentStageKey);
             var tryText = stage != null && stage.attempts > 0 ? $"\nTry {stage.attempts} in this playthrough" : string.Empty;
-            var total = session.Level.wave != null ? session.Level.wave.totalEnemyCount : 0;
+            var activeWave = session.ActiveWave;
+            var total = activeWave != null ? activeWave.totalEnemyCount : 0;
             var kills = total > 0 ? $"{session.EnemiesKilled} / {total}" : session.EnemiesKilled.ToString();
-            resultBody.text = (session.Won ? "The wave is broken." : "The horde broke through.") +
+            var headline = session.Won
+                ? "The wave is broken."
+                : (session.InChallenge && !string.IsNullOrEmpty(session.LastChallengeResult) ? session.LastChallengeResult : "The horde broke through.");
+            resultBody.text = headline +
                               $"\n<color=#ECEEF2>Killed <b>{kills}</b>     Earned <b>{earnedText}</b></color>{testingText}{tryText}";
         }
 
@@ -1188,72 +1156,6 @@ namespace TowerDefense.UI
         private static void HighlightToggleButton(Button button, bool active)
         {
             HighlightSpeedButton(button, active);
-        }
-
-        private void UpdateStatsPanel()
-        {
-            if (statsPanel == null || !statsPanel.activeSelf)
-            {
-                return;
-            }
-
-            var unlockedTowers = towers.AvailableTowers;
-            var totalDamage = 0f;
-            foreach (var entry in statsRows)
-            {
-                if (ContainsTower(unlockedTowers, entry.Key))
-                {
-                    totalDamage += towers.GetDamageDealt(entry.Key);
-                }
-            }
-            totalDamage += activeWeapon.TotalDamageDealt;
-
-            foreach (var entry in statsRows)
-            {
-                var tower = entry.Key;
-                var text = entry.Value;
-                var unlocked = ContainsTower(unlockedTowers, tower);
-                if (statsRowButtons.TryGetValue(tower, out var button))
-                {
-                    button.gameObject.SetActive(unlocked);
-                }
-
-                if (!unlocked)
-                {
-                    continue;
-                }
-
-                var damage = towers.GetDamageDealt(tower);
-                var percent = totalDamage <= 0f ? 0f : damage / totalDamage * 100f;
-                text.text = $"{tower.displayName}  {damage:0}  {percent:0}%";
-                text.color = Color.white;
-            }
-
-            var visibleTowerIndex = 0;
-            var towersForOrdering = session.AllTowerDefinitions ?? unlockedTowers;
-            foreach (var tower in towersForOrdering)
-            {
-                if (!ContainsTower(unlockedTowers, tower) || !statsRowButtons.TryGetValue(tower, out var button))
-                {
-                    continue;
-                }
-
-                button.GetComponent<RectTransform>().anchoredPosition = new Vector2(-96f, -60f - visibleTowerIndex * 28f);
-                visibleTowerIndex++;
-            }
-
-            if (statsEmptyTowerText != null)
-            {
-                statsEmptyTowerText.gameObject.SetActive(unlockedTowers.Count == 0);
-            }
-
-            if (activeWeaponStatsButton != null)
-            {
-                var label = activeWeaponStatsButton.GetComponentInChildren<Text>();
-                var activePercent = totalDamage <= 0f ? 0f : activeWeapon.TotalDamageDealt / totalDamage * 100f;
-                label.text = $"{activeWeapon.DisplayName}  {activeWeapon.TotalDamageDealt:0}  {activePercent:0}%";
-                label.color = Color.white;
-            }
         }
 
         private static string FormatWaveComposition(WaveDefinition wave)
@@ -1711,6 +1613,8 @@ namespace TowerDefense.UI
             button.targetGraphic = image;
             button.transition = Selectable.Transition.ColorTint;
             button.colors = CreateButtonColors();
+            button.navigation = new Navigation { mode = Navigation.Mode.None };
+            button.onClick.AddListener(ClearSelectedUiButton);
 
             var text = CreateText("Label", go.transform, Vector2.zero, TextAnchor.MiddleCenter, fontSize);
             ConfigureCenteredRect(text.GetComponent<RectTransform>(), Vector2.zero, size, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
@@ -1835,6 +1739,21 @@ namespace TowerDefense.UI
             rect.pivot = pivot;
             rect.anchoredPosition = anchoredPosition;
             rect.sizeDelta = size;
+        }
+
+        private static void ClearSelectedUiButton()
+        {
+            var eventSystem = EventSystem.current;
+            if (eventSystem == null)
+            {
+                return;
+            }
+
+            var selected = eventSystem.currentSelectedGameObject;
+            if (selected != null && selected.GetComponent<Button>() != null && selected.GetComponent<InputField>() == null)
+            {
+                eventSystem.SetSelectedGameObject(null);
+            }
         }
 
         private static void EnsureEventSystem()

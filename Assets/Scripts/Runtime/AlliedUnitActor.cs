@@ -37,14 +37,13 @@ namespace TowerDefense.Runtime
         public float PhysicalResistance => definition != null ? Mathf.Clamp(definition.alliedUnitDamageReduction, 0f, 0.9f) : 0f;
         // The cave's chief (a special): tougher, hits harder, and the cavemen near him hit harder.
         public bool IsChief { get; private set; }
-        // 30% harder and 20% faster blows, starting from 90 base health.
-        private const float ChiefDamageMultiplier = 1.3f;
-        private const float ChiefBaseHealth = 90f;
-        private const float ChiefAttackSpeed = 1.2f;
+        // 10% harder blows, starting from 90 base health.
+        private const float ChiefDamageMultiplier = 1.1f;
+        private const float ChiefBaseHealth = 75f;
+        private const float ChiefAttackSpeed = 1.0f;
         private const float ChiefAuraRadius = 4f;
         private const float ChiefScale = 1.3f;
-        // The chief holds three times as many goblins as a caveman (user, 2026-11-27; was twice). TEMPORARY.
-        private const float ChiefBlockFactor = 3f;
+        private const float ChiefBlockFactor = 2.5f;
         public float FireResistance => 0f;
         public float SlowResistance => 0f;
         public float ThornsDamage => 0f;

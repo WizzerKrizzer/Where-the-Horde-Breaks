@@ -84,6 +84,7 @@ namespace TowerDefense.Runtime
             public float CurrentArmor;
             public float ArmorBreakTimer;
             public uint BurnSourceId;
+            public float HealCooldownTimer;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -403,6 +404,7 @@ namespace TowerDefense.Runtime
         private readonly int unlimitedAreaEffectsKernel;
         private readonly int clearVisibilityKernel;
         private readonly int cullVisibleKernel;
+        private readonly int collectShamanSnapshotsKernel;
         private readonly int finalizeActiveKernel;
         private readonly int applyDynamicTargetCommandsKernel;
         private readonly int clearDynamicTargetGridKernel;
@@ -614,6 +616,41 @@ namespace TowerDefense.Runtime
         private bool targetReadbackPending;
         private bool eventCountReadbackPending;
         private bool eventDataReadbackPending;
+        private const int ShamanSnapshotCapacity = 64;
+        private readonly GraphicsBuffer shamanSnapshots;
+        private readonly GraphicsBuffer shamanSnapshotCount;
+        private readonly bool shamanVisualEnabled;
+        private readonly ShamanSnapshot[] latestShamanSnapshots = new ShamanSnapshot[ShamanSnapshotCapacity];
+        private int latestShamanSnapshotCount;
+        private bool shamanCountReadbackPending;
+        private bool shamanDataReadbackPending;
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct ShamanSnapshot
+        {
+            public uint AgentIndex;
+            public Vector2 Position;
+            public Vector2 Facing;
+            public float AirHeight;
+            public float LocomotionSpeed;
+            public float HealCastTimer;
+            public uint StatusFlags;
+            public Vector2 Velocity;
+            public float Scale;
+        }
+
+        public bool HasShamanVisual => shamanVisualEnabled;
+
+        public int CopyShamanSnapshots(ShamanSnapshot[] destination)
+        {
+            if (destination == null || latestShamanSnapshotCount <= 0)
+            {
+                return 0;
+            }
+            var count = Math.Min(latestShamanSnapshotCount, destination.Length);
+            Array.Copy(latestShamanSnapshots, destination, count);
+            return count;
+        }
         private uint processedEventCount;
         private float nextDiagnosticsReadbackTime;
         private int activeHighWaterMark;
@@ -718,6 +755,8 @@ namespace TowerDefense.Runtime
         /// <summary>CombatFlags bit of a body drawn with the brute model (HordeSimulation.compute
         /// CullVisible and RecordCorpse).</summary>
         internal const uint BruteBodyFlag = 16u;
+        /// <summary>CombatFlags bit of a Shaman healer/ranged support enemy.</summary>
+        internal const uint ShamanFlag = 32u;
         /// <summary>CombatFlags bits 16-23: a brute's splash damage in tenths (0 = 40% of the blow).</summary>
         internal const int SplashDamageShift = 16;
 
@@ -922,6 +961,7 @@ namespace TowerDefense.Runtime
             unlimitedAreaEffectsKernel = compute.FindKernel("ApplyUnlimitedAreaEffects");
             clearVisibilityKernel = compute.FindKernel("ClearVisibility");
             cullVisibleKernel = compute.FindKernel("CullVisible");
+            collectShamanSnapshotsKernel = compute.FindKernel("CollectShamanSnapshots");
             clearCorpseVisibilityKernel = compute.FindKernel("ClearCorpseVisibility");
             cullCorpsesKernel = compute.FindKernel("CullCorpses");
             cullBruteCorpsesKernel = compute.FindKernel("CullBruteCorpses");
@@ -1152,6 +1192,10 @@ namespace TowerDefense.Runtime
 
             compute.SetInt("_CorpseCapacity", CorpseCapacity);
             compute.SetInt("_CorpseBase", corpseBase);
+            shamanVisualEnabled = !GoblinModel.UsePlaceholderBodies && !EffectsQuality.SkipAnimations && ShamanVisual.IsAvailable;
+            shamanSnapshots = new GraphicsBuffer(GraphicsBuffer.Target.Structured, ShamanSnapshotCapacity, Marshal.SizeOf<ShamanSnapshot>());
+            shamanSnapshotCount = new GraphicsBuffer(GraphicsBuffer.Target.Structured, 1, sizeof(uint));
+            shamanSnapshotCount.SetData(new uint[1]);
             xpbdCorrectionX = new GraphicsBuffer(GraphicsBuffer.Target.Structured, capacity, sizeof(int));
             xpbdBodyA = new GraphicsBuffer(GraphicsBuffer.Target.Structured, capacity, sizeof(float) * 4);
             xpbdBodyB = new GraphicsBuffer(GraphicsBuffer.Target.Structured, capacity, sizeof(float) * 4);
@@ -1255,6 +1299,8 @@ namespace TowerDefense.Runtime
             SetCollisionDiameter(0.72f);
             // With the model, far goblins switch to its simpler level by their size on screen.
             compute.SetInt("_AnimatedGoblin", hasGoblinModel ? 1 : 0);
+            compute.SetInt("_ShamanVisualEnabled", shamanVisualEnabled ? 1 : 0);
+            compute.SetInt("_ShamanSnapshotCapacity", ShamanSnapshotCapacity);
             compute.SetInt("_SpriteCardRendering", 0);
             compute.SetInt("_StationaryHorde", 0);
             compute.SetInt("_RandomArenaMovement", 0);
@@ -1387,6 +1433,7 @@ namespace TowerDefense.Runtime
             compute.SetBuffer(clearVisibilityKernel, "_VariantLodIndirectArgs", variantLodIndirectArgs);
             compute.SetBuffer(clearVisibilityKernel, "_TinyIndirectArgs", tinyIndirectArgs);
             compute.SetBuffer(clearVisibilityKernel, "_VariantTinyIndirectArgs", variantTinyIndirectArgs);
+            compute.SetBuffer(clearVisibilityKernel, "_ShamanSnapshotCount", shamanSnapshotCount);
             compute.SetBuffer(cullVisibleKernel, "_IndirectArgs", indirectArgs);
             compute.SetBuffer(cullVisibleKernel, "_VisibleIndices", visibleIndices);
             compute.SetBuffer(cullVisibleKernel, "_LodIndirectArgs", lodIndirectArgs);
@@ -1394,6 +1441,10 @@ namespace TowerDefense.Runtime
             compute.SetBuffer(cullVisibleKernel, "_VariantLodIndirectArgs", variantLodIndirectArgs);
             compute.SetBuffer(cullVisibleKernel, "_TinyIndirectArgs", tinyIndirectArgs);
             compute.SetBuffer(cullVisibleKernel, "_VariantTinyIndirectArgs", variantTinyIndirectArgs);
+            compute.SetBuffer(collectShamanSnapshotsKernel, "_ShamanSnapshots", shamanSnapshots);
+            compute.SetBuffer(collectShamanSnapshotsKernel, "_ShamanSnapshotCount", shamanSnapshotCount);
+            compute.SetBuffer(collectShamanSnapshotsKernel, "_ActiveIndicesRead", activeIndices);
+            compute.SetBuffer(collectShamanSnapshotsKernel, "_DiagnosticsRead", diagnostics);
             // The tiny level only when every model drawn has one (or brutes would vanish).
             compute.SetFloat("_TinyLodMaxHeightPixels",
                 !TinyLevelOffForTests && tinyRenderMesh != null && (!hasBruteModel || variantTinyRenderMesh != null)
@@ -1607,6 +1658,7 @@ namespace TowerDefense.Runtime
                               (definition != null && definition.cannotBePushed ? 4u : 0u) |
                               (definition != null && definition.passesBlockers ? 8u : 0u) |
                               (definition != null && definition.hordeBody == HordeBody.Brute ? BruteBodyFlag : 0u) |
+                              (definition != null && definition.healsEnemies ? ShamanFlag : 0u) |
                               SplashDamageBits(definition),
                 DefinitionIndex = (uint)index
             };
@@ -2582,6 +2634,12 @@ namespace TowerDefense.Runtime
             compute.SetBuffer(cullVisibleKernel, "_StatesInput", readStates);
             compute.Dispatch(clearVisibilityKernel, 1, 1, 1);
             compute.DispatchIndirect(cullVisibleKernel, activeDispatchArgs);
+            if (shamanVisualEnabled)
+            {
+                compute.SetBuffer(collectShamanSnapshotsKernel, "_StatesInput", readStates);
+                compute.DispatchIndirect(collectShamanSnapshotsKernel, activeDispatchArgs);
+                RequestShamanSnapshotReadback();
+            }
             if (corpseVisible != null)
             {
                 compute.Dispatch(clearCorpseVisibilityKernel, 1, 1, 1);
@@ -2955,6 +3013,8 @@ namespace TowerDefense.Runtime
             dynamicTargetDamage?.Dispose();
             dynamicTargetLastAttacker?.Dispose();
             visibleIndices?.Dispose();
+            shamanSnapshots?.Dispose();
+            shamanSnapshotCount?.Dispose();
             lodIndirectArgs?.Dispose();
             variantIndirectArgs?.Dispose();
             variantLodIndirectArgs?.Dispose();
@@ -3246,6 +3306,57 @@ namespace TowerDefense.Runtime
                     pendingShockwaves[i] = wave;
                 }
             }
+        }
+
+        private void RequestShamanSnapshotReadback()
+        {
+            if (disposed || shamanCountReadbackPending || shamanDataReadbackPending)
+            {
+                return;
+            }
+
+            shamanCountReadbackPending = true;
+            AsyncGPUReadback.Request(shamanSnapshotCount, request =>
+            {
+                shamanCountReadbackPending = false;
+                if (disposed || request.hasError)
+                {
+                    return;
+                }
+
+                var countData = request.GetData<uint>();
+                if (countData.Length == 0)
+                {
+                    latestShamanSnapshotCount = 0;
+                    return;
+                }
+
+                var count = (int)Math.Min(countData[0], (uint)ShamanSnapshotCapacity);
+                if (count <= 0)
+                {
+                    latestShamanSnapshotCount = 0;
+                    return;
+                }
+
+                shamanDataReadbackPending = true;
+                var stride = Marshal.SizeOf<ShamanSnapshot>();
+                AsyncGPUReadback.Request(shamanSnapshots, count * stride, 0, dataRequest =>
+                {
+                    shamanDataReadbackPending = false;
+                    if (disposed || dataRequest.hasError)
+                    {
+                        return;
+                    }
+
+                    var data = dataRequest.GetData<ShamanSnapshot>();
+                    var n = Math.Min(data.Length, ShamanSnapshotCapacity);
+                    for (var i = 0; i < n; i++)
+                    {
+                        latestShamanSnapshots[i] = data[i];
+                    }
+                    latestShamanSnapshotCount = n;
+                });
+            });
         }
 
         private void RequestEventReadback()

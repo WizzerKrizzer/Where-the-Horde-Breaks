@@ -33,8 +33,12 @@ namespace TowerDefense.Runtime
         private int actorSpawnSequenceIndex;
         private int totalSpawned;
         private int totalResolved;
+        private readonly EnemyRunStats fallbackRunStats = new();
 
         public IReadOnlyList<EnemyActor> ActiveEnemies => activeEnemies;
+        public EnemyRunStats RunStats => hordePrototype != null && (hordePrototype.IsRunning || hordePrototype.RunStats.HasData)
+            ? hordePrototype.RunStats
+            : fallbackRunStats;
         public int ActiveEnemyCount => hordePrototype != null && hordePrototype.IsRunning ? hordePrototype.ActiveCount : activeEnemies.Count;
         public int TotalSpawned => hordePrototype != null && hordePrototype.IsRunning ? hordePrototype.TotalSpawned : totalSpawned;
         public int TotalResolved => hordePrototype != null && hordePrototype.IsRunning ? hordePrototype.TotalResolved : totalResolved;
@@ -644,7 +648,13 @@ namespace TowerDefense.Runtime
                     continue;
                 }
 
+                var beforeHeal = enemy.Health;
                 enemy.Heal(amount);
+                var actualHealed = Mathf.Max(0f, enemy.Health - beforeHeal);
+                if (actualHealed > 0.0001f)
+                {
+                    fallbackRunStats.RecordHeal(excludedEnemy != null ? excludedEnemy.Definition : null, enemy.Definition, actualHealed);
+                }
             }
         }
 

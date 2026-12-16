@@ -66,6 +66,10 @@ namespace TowerDefense.UI
         private bool devPanelVisible;
 
         private Button devLevelMapsButton;
+        private Button devEnemyHpBarsButton;
+        private Button devEnemyDmgTakenButton;
+        private Button devEnemyDmgDealtButton;
+        private Button devShamanHealsButton;
 
         private GameObject devLevelMapsDropdown;
 
@@ -250,7 +254,35 @@ namespace TowerDefense.UI
                 .onClick.AddListener(() => session.ClearCurrencies());
             CreateButton("ResetRewardProgress", content.transform, "RESET CLEAR REWARDS", new Vector2(0f, -390f), new Vector2(178f, 24f), 11)
                 .onClick.AddListener(() => session.ClearLevelRewardProgress());
-            contentRect.sizeDelta = new Vector2(214f, 412f);
+
+            var overlayLabel = CreateText("DevOverlayTitle", content.transform, Vector2.zero, TextAnchor.MiddleCenter, 11);
+            ConfigureCenteredRect(overlayLabel.GetComponent<RectTransform>(), new Vector2(0f, -422f), new Vector2(178f, 18f), new Vector2(0.5f, 1f), new Vector2(0.5f, 0.5f));
+            overlayLabel.text = "COMBAT NUMBERS";
+            devEnemyHpBarsButton = CreateButton("DevEnemyHpBars", content.transform, "ENEMY HP BARS: OFF", new Vector2(0f, -448f), new Vector2(178f, 24f), 10);
+            devEnemyHpBarsButton.onClick.AddListener(() =>
+            {
+                CombatDebugOverlay.ShowEnemyHealthBars = !CombatDebugOverlay.ShowEnemyHealthBars;
+                UpdateDevSpeedButtons();
+            });
+            devEnemyDmgTakenButton = CreateButton("DevEnemyDmgTaken", content.transform, "ENEMY DMG TAKEN: OFF", new Vector2(0f, -476f), new Vector2(178f, 24f), 10);
+            devEnemyDmgTakenButton.onClick.AddListener(() =>
+            {
+                CombatDebugOverlay.ShowEnemyDamageTaken = !CombatDebugOverlay.ShowEnemyDamageTaken;
+                UpdateDevSpeedButtons();
+            });
+            devEnemyDmgDealtButton = CreateButton("DevEnemyDmgDealt", content.transform, "ENEMY DMG DEALT: OFF", new Vector2(0f, -504f), new Vector2(178f, 24f), 10);
+            devEnemyDmgDealtButton.onClick.AddListener(() =>
+            {
+                CombatDebugOverlay.ShowEnemyDamageDealt = !CombatDebugOverlay.ShowEnemyDamageDealt;
+                UpdateDevSpeedButtons();
+            });
+            devShamanHealsButton = CreateButton("DevShamanHeals", content.transform, "SHAMAN HEALS: OFF", new Vector2(0f, -532f), new Vector2(178f, 24f), 10);
+            devShamanHealsButton.onClick.AddListener(() =>
+            {
+                CombatDebugOverlay.ShowShamanHealing = !CombatDebugOverlay.ShowShamanHealing;
+                UpdateDevSpeedButtons();
+            });
+            contentRect.sizeDelta = new Vector2(214f, 558f);
             // Last, so the open list draws over the buttons under it.
             CreateDevLevelMapsDropdown(content.transform);
 
@@ -476,6 +508,26 @@ namespace TowerDefense.UI
             {
                 devAutoActiveButton.GetComponentInChildren<Text>().text = session.DevAutoActiveEnabled ? "AUTO ACTIVE: ON" : "AUTO ACTIVE: OFF";
                 HighlightSpeedButton(devAutoActiveButton, session.DevAutoActiveEnabled);
+            }
+            if (devEnemyHpBarsButton != null)
+            {
+                devEnemyHpBarsButton.GetComponentInChildren<Text>().text = CombatDebugOverlay.ShowEnemyHealthBars ? "ENEMY HP BARS: ON" : "ENEMY HP BARS: OFF";
+                HighlightSpeedButton(devEnemyHpBarsButton, CombatDebugOverlay.ShowEnemyHealthBars);
+            }
+            if (devEnemyDmgTakenButton != null)
+            {
+                devEnemyDmgTakenButton.GetComponentInChildren<Text>().text = CombatDebugOverlay.ShowEnemyDamageTaken ? "ENEMY DMG TAKEN: ON" : "ENEMY DMG TAKEN: OFF";
+                HighlightSpeedButton(devEnemyDmgTakenButton, CombatDebugOverlay.ShowEnemyDamageTaken);
+            }
+            if (devEnemyDmgDealtButton != null)
+            {
+                devEnemyDmgDealtButton.GetComponentInChildren<Text>().text = CombatDebugOverlay.ShowEnemyDamageDealt ? "ENEMY DMG DEALT: ON" : "ENEMY DMG DEALT: OFF";
+                HighlightSpeedButton(devEnemyDmgDealtButton, CombatDebugOverlay.ShowEnemyDamageDealt);
+            }
+            if (devShamanHealsButton != null)
+            {
+                devShamanHealsButton.GetComponentInChildren<Text>().text = CombatDebugOverlay.ShowShamanHealing ? "SHAMAN HEALS: ON" : "SHAMAN HEALS: OFF";
+                HighlightSpeedButton(devShamanHealsButton, CombatDebugOverlay.ShowShamanHealing);
             }
             if (devBestBotButton != null)
             {

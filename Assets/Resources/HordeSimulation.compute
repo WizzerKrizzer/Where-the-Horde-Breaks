@@ -10,6 +10,7 @@
 #pragma kernel QueryTargets
 #pragma kernel ClearVisibility
 #pragma kernel CullVisible
+#pragma kernel CollectShamanSnapshots
 #pragma kernel ClearCorpseVisibility
 #pragma kernel CullCorpses
 #pragma kernel CullBruteCorpses
@@ -89,6 +90,7 @@ struct AgentState
     float currentArmor;
     float armorBreakTimer;
     uint burnSourceId;
+    float healCooldownTimer;
 };
 
 struct XpbdPair
@@ -358,6 +360,11 @@ uint _BruteCorpseBase;
 uint _BruteCorpseCapacity;
 // CombatFlags bit of a body drawn with the brute model (GpuHordeSimulation.BruteBodyFlag).
 #define BRUTE_BODY_FLAG 16u
+#define SHAMAN_FLAG 32u
+#define SHAMAN_ATTACK_RANGE 5.5
+#define SHAMAN_HOLD_RANGE 4.6
+#define SHAMAN_HEAL_COOLDOWN 2.0
+#define SHAMAN_STUN_RESISTANCE 0.25
 // A brute arriving at a blocker stands still about 0.5 s and winds up for 0.9 s (GpuHordeSimulation
 // BruteWindUpSeconds) before its first blow. TEMPORARY.
 #define BRUTE_FIRST_BLOW_DELAY 1.4
@@ -430,6 +437,25 @@ uint _CorpseNearEnabled;
 RWStructuredBuffer<uint> _BruteCorpseVisible;
 RWByteAddressBuffer _BruteCorpseDrawArgs;
 RWByteAddressBuffer _BruteCorpseNearDrawArgs;
+// Live Shaman snapshots for 3D ShamanVisual (populated in CullVisible, skipped from GPU goblin draw).
+struct ShamanSnapshot
+{
+    uint agentIndex;
+    float2 position;
+    float2 facing;
+    float airHeight;
+    float locomotionSpeed;
+    float healCastTimer;
+    uint statusFlags;
+    float2 velocity;
+    float scale;
+};
+
+RWStructuredBuffer<ShamanSnapshot> _ShamanSnapshots;
+RWStructuredBuffer<uint> _ShamanSnapshotCount;
+uint _ShamanVisualEnabled;
+uint _ShamanSnapshotCapacity;
+
 StructuredBuffer<float4> _FlowVectors;
 StructuredBuffer<float4> _FlowData;
 RWStructuredBuffer<uint> _CellCounts;
@@ -875,9 +901,24 @@ float2 CorpseMove(float2 current, float2 desired)
 //      (death mark: 1 burned, 2 poisoned), so a future per-kind or charred look can read it.
 //   12 walked distance (its walk cycle at death: the fall starts from the step it was in).
 //   13 the way the killing blow pushed it (radians), or NO_HIT_DIRECTION: it falls away from it.
+void EmitShamanDeath(uint agentIndex, AgentState state, float2 toss, float lift)
+{
+    if (_ShamanVisualEnabled == 0u || (state.combatFlags & SHAMAN_FLAG) == 0u)
+    {
+        return;
+    }
+
+    float2 vel = state.knockbackVelocity + toss;
+    float rise = (IsAirborne(state) ? state.airSpeed : 0.0) + max(0.0, lift);
+    uint riseCm = (uint)clamp(round(max(0.0, rise) * 100.0), 0.0, 65535.0);
+    int velZCm = (int)round(vel.y * 100.0);
+    EmitDetailedEvent(agentIndex, 16u, vel.x, riseCm, velZCm);
+}
+
 void RecordCorpse(AgentState state, float2 toss, float lift, float2 hitDirection)
 {
     if (_CorpseCapacity == 0u) return;
+    if (_ShamanVisualEnabled != 0u && (state.combatFlags & SHAMAN_FLAG) != 0u) return;
     bool hit = dot(hitDirection, hitDirection) > 0.0001;
     if (hit) hitDirection *= rsqrt(max(0.0001, dot(hitDirection, hitDirection)));
     bool airborne = IsAirborne(state);
@@ -1362,6 +1403,7 @@ void ApplyDamageCommands(uint3 id : SV_DispatchThreadID)
         float2 away = command.padding.x < NO_HIT_SOURCE ? state.position - command.padding : float2(0.0, 0.0);
         away = dot(away, away) > 0.0001 ? normalize(away) : float2(0.0, 0.0);
         RecordCorpse(state, away * CORPSE_HIT_PUSH, 0.0, away);
+        EmitShamanDeath(command.index, state, away * CORPSE_HIT_PUSH, 0.0);
         EmitEvent(command.index, 1u, appliedDamage);
         _StatesWrite[command.index] = state;
     }
@@ -1395,7 +1437,12 @@ void ApplyStatusCommands(uint3 id : SV_DispatchThreadID)
         bool isStun = command.slowMultiplier <= STUN_SLOW_LIMIT;
         if (!isStun || state.stunImmunityTimer <= 0.0)
         {
-            float duration = command.slowDuration * (1.0 - saturate(state.slowResistance));
+            float resist = saturate(state.slowResistance);
+            if (isStun && (state.combatFlags & SHAMAN_FLAG) != 0u)
+            {
+                resist = max(resist, SHAMAN_STUN_RESISTANCE);
+            }
+            float duration = command.slowDuration * (1.0 - resist);
             if (duration > 0.001)
             {
                 state.slowMultiplier = min(state.slowMultiplier, command.slowMultiplier);
@@ -1454,6 +1501,109 @@ void ApplyAreaEffect(uint3 id : SV_DispatchThreadID)
             command.slowCapacity > 0.0;
         if (unlimitedCommand && !hasCappedSlow)
         {
+            continue;
+        }
+
+        // Capped Shaman heal pulse: follows the living Shaman, prioritises heavy allies (Brutes),
+        // never heals itself or other Shamans, enforces a per-target cooldown so multiple Shamans
+        // cannot stack on the same Brute, and caps at command.maxTargets (18).
+        if (command.heal > 0.0 && !unlimitedCommand)
+        {
+            float2 healCenter = command.center;
+            if (command.skipAgent != 0u)
+            {
+                AgentState healer = _StatesRead[command.skipAgent - 1u];
+                if (healer.status != 1u || healer.health <= 0.0)
+                {
+                    continue;
+                }
+                healCenter = healer.position;
+            }
+
+            int2 healCell = WorldToCell(healCenter);
+            int healCellRadius = max(1, (int)ceil(command.radius / _CellSize));
+            float healRadiusSq = command.radius * command.radius;
+            uint healedCount = 0u;
+            bool healDone = false;
+            [loop]
+            for (int healPass = 0; healPass < 2 && !healDone; healPass++)
+            {
+                [loop]
+                for (int oy = -healCellRadius; oy <= healCellRadius && !healDone; oy++)
+                {
+                    [loop]
+                    for (int ox = -healCellRadius; ox <= healCellRadius && !healDone; ox++)
+                    {
+                        int2 cell = healCell + int2(ox, oy);
+                        if (!IsInside(cell))
+                        {
+                            continue;
+                        }
+
+                        uint cellIndex = CellIndex(cell);
+                        uint count = min(_CellCountsRead[cellIndex], _CellCapacity);
+                        [loop]
+                        for (uint slot = 0u; slot < count; slot++)
+                        {
+                            uint agentIndex = _CellAgentsRead[cellIndex * _CellCapacity + slot];
+                            if (agentIndex + 1u == command.skipAgent)
+                            {
+                                continue;
+                            }
+
+                            AgentState state = _StatesRead[agentIndex];
+                            if (state.status != 1u || state.health <= 0.0 || state.health >= state.maxHealth - 0.001)
+                            {
+                                continue;
+                            }
+
+                            if ((state.combatFlags & SHAMAN_FLAG) != 0u || state.healCooldownTimer > 0.0)
+                            {
+                                continue;
+                            }
+
+                            bool isHeavy = state.mass >= HEAVY_TARGET_MASS;
+                            if ((healPass == 0 && !isHeavy) || (healPass == 1 && isHeavy))
+                            {
+                                continue;
+                            }
+
+                            float2 offset = state.position - healCenter;
+                            if (dot(offset, offset) > healRadiusSq)
+                            {
+                                continue;
+                            }
+
+                            float rawHeal = command.heal <= 1.0 ? state.maxHealth * command.heal : command.heal;
+                            float healed = min(rawHeal, state.maxHealth - state.health);
+                            if (healed > 0.001)
+                            {
+                                state.health += healed;
+                                state.healCooldownTimer = SHAMAN_HEAL_COOLDOWN;
+                                _StatesRead[agentIndex] = state;
+                                EmitEvent(agentIndex, 9u, healed);
+                                healedCount++;
+                                if (healedCount >= command.maxTargets)
+                                {
+                                    healDone = true;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (command.skipAgent != 0u && healedCount > 0u)
+            {
+                uint healerIdx = command.skipAgent - 1u;
+                AgentState healerState = _StatesRead[healerIdx];
+                if (healerState.status == 1u && healerState.health > 0.0)
+                {
+                    healerState.healCooldownTimer = 0.85;
+                    _StatesRead[healerIdx] = healerState;
+                }
+                EmitDetailedEvent(healerIdx, 14u, healCenter.x, 0u, (int)round(healCenter.y * 100.0));
+            }
             continue;
         }
 
@@ -1557,6 +1707,7 @@ void ApplyAreaEffect(uint3 id : SV_DispatchThreadID)
                             BlastDeathThrow(command.center, command.radius, command.pushAxis, agentIndex,
                                 state.position, deathToss, deathLift, deathKeep);
                             RecordBlastCorpse(state, deathToss, deathLift, deathKeep);
+                            EmitShamanDeath(agentIndex, state, deathToss, deathLift);
                             EmitEvent(agentIndex, 1u, appliedDamage);
                         }
                         else
@@ -1608,7 +1759,12 @@ void ApplyAreaEffect(uint3 id : SV_DispatchThreadID)
                             bool isStun = command.slowMultiplier <= STUN_SLOW_LIMIT;
                             if (!isStun || state.stunImmunityTimer <= 0.0)
                             {
-                                float duration = command.slowDuration * (1.0 - saturate(state.slowResistance));
+                                float resist = saturate(state.slowResistance);
+                                if (isStun && (state.combatFlags & SHAMAN_FLAG) != 0u)
+                                {
+                                    resist = max(resist, SHAMAN_STUN_RESISTANCE);
+                                }
+                                float duration = command.slowDuration * (1.0 - resist);
                                 if (duration > 0.001)
                                 {
                                     state.slowMultiplier = min(state.slowMultiplier, command.slowMultiplier);
@@ -1822,6 +1978,7 @@ void ApplyUnlimitedAreaEffects(uint3 id : SV_DispatchThreadID)
                 deathToss *= bombFall;
                 deathLift *= bombFall;
                 RecordBlastCorpse(state, deathToss, deathLift, deathKeep);
+                EmitShamanDeath(agentIndex, state, deathToss, deathLift);
                 EmitEvent(agentIndex, 1u, appliedDamage);
             }
             else
@@ -1956,8 +2113,10 @@ void ApplyProjectile(uint3 id : SV_DispatchThreadID)
                         // A spear knocks its kill back along its flight with a small hop; a shot
                         // without knockback still pushes it on and it falls away from the shot.
                         float2 shotWay = command.mode == 0u ? command.end - command.start : state.position - command.end;
-                        RecordCorpse(state, command.knockback > 0.0 || dot(shotWay, shotWay) < 0.0001 ? float2(0.0, 0.0) : normalize(shotWay) * CORPSE_HIT_PUSH,
-                            command.knockback > 0.0 ? 1.6 : 0.0, shotWay);
+                        float2 shotToss = command.knockback > 0.0 || dot(shotWay, shotWay) < 0.0001 ? float2(0.0, 0.0) : normalize(shotWay) * CORPSE_HIT_PUSH;
+                        float shotLift = command.knockback > 0.0 ? 1.6 : 0.0;
+                        RecordCorpse(state, shotToss, shotLift, shotWay);
+                        EmitShamanDeath(agentIndex, state, shotToss, shotLift);
                         EmitEvent(agentIndex, 1u, appliedDamage);
                     }
                     else
@@ -2088,6 +2247,11 @@ void Simulate(uint3 id : SV_DispatchThreadID)
         state.stunImmunityTimer = max(0.0, state.stunImmunityTimer - simulationDelta);
     }
 
+    if (state.healCooldownTimer > 0.0)
+    {
+        state.healCooldownTimer = max(0.0, state.healCooldownTimer - simulationDelta);
+    }
+
     if (state.slowTimer > 0.0)
     {
         state.slowTimer -= simulationDelta;
@@ -2113,6 +2277,7 @@ void Simulate(uint3 id : SV_DispatchThreadID)
             state.health = 0.0;
             state.status = 3;
             RecordCorpse(state, float2(0.0, 0.0), 0.0);
+            EmitShamanDeath(index, state, float2(0.0, 0.0), 0.0);
             EmitEvent(index, 1u, tickBurnDamage);
             _StatesWrite[index] = state;
             return;
@@ -2239,6 +2404,50 @@ void ClearVisibility(uint3 id : SV_DispatchThreadID)
     // The tiny ones' shadows (the fourth level), drawn from the arguments after the tiny ones.
     _TinyIndirectArgs.Store(24, 0u);
     _VariantTinyIndirectArgs.Store(24, 0u);
+    _ShamanSnapshotCount[0] = 0u;
+}
+
+[numthreads(64, 1, 1)]
+void CollectShamanSnapshots(uint3 id : SV_DispatchThreadID)
+{
+    uint activeSlot = id.x;
+    if (activeSlot >= _DiagnosticsRead[3])
+    {
+        return;
+    }
+
+    uint index = _ActiveIndicesRead[activeSlot];
+    AgentState state = _StatesInput[index];
+    if (state.status != 1u || (state.combatFlags & SHAMAN_FLAG) == 0u)
+    {
+        return;
+    }
+
+    uint snapSlot;
+    InterlockedAdd(_ShamanSnapshotCount[0], 1u, snapSlot);
+    if (snapSlot < _ShamanSnapshotCapacity)
+    {
+        uint stFlags = 0u;
+        if (state.burnTimer > 0.0 && state.burnDamagePerSecond > 0.0)
+        {
+            stFlags |= ((state.flags & 8u) != 0u ? 2u : 1u);
+        }
+        else if (state.slowTimer > 0.0 && state.slowMultiplier <= 0.06)
+        {
+            stFlags |= 4u;
+        }
+        ShamanSnapshot snap;
+        snap.agentIndex = index;
+        snap.position = state.position;
+        snap.facing = state.facing;
+        snap.airHeight = state.airHeight;
+        snap.locomotionSpeed = state.locomotionSpeed;
+        snap.healCastTimer = state.healCooldownTimer;
+        snap.statusFlags = stFlags;
+        snap.velocity = state.velocity;
+        snap.scale = state.scale;
+        _ShamanSnapshots[snapSlot] = snap;
+    }
 }
 
 [numthreads(64, 1, 1)]
@@ -2254,6 +2463,11 @@ void CullVisible(uint3 id : SV_DispatchThreadID)
 
     AgentState state = _StatesInput[index];
     if (state.status != 1)
+    {
+        return;
+    }
+
+    if (_ShamanVisualEnabled != 0u && (state.combatFlags & SHAMAN_FLAG) != 0u)
     {
         return;
     }
@@ -2572,11 +2786,32 @@ void IntegrateXpbdBody(uint index, AgentState state, float4 control, float simul
     // TEMPORARY numbers.
     float passing = 0.0;
     float2 passSteer = 0.0;
+    bool ownHeavy = state.mass >= HEAVY_TARGET_MASS;
+    bool heavyBypassActive = false;
     if (!shockwaveRiding && control.x > 0.0)
     {
         float ownSpeed = control.x * state.slowMultiplier;
         float2 sideways = float2(-flow.y, flow.x);
         float ownRadius = max(0.05, XpbdBodyRadius(state));
+        bool cavemanAhead = false;
+        if (ownHeavy)
+        {
+            uint checkTargets = min(_DynamicTargetActiveCountRead[0], _DynamicTargetCapacity);
+            [loop]
+            for (uint tSlot = 0u; tSlot < checkTargets; tSlot++)
+            {
+                uint tIdx = _DynamicTargetActiveIndicesRead[tSlot];
+                DynamicTargetState t = _DynamicTargetsRead[tIdx];
+                if (t.status != 1u || t.kind != 1u || t.blockCapacity <= 0.0) continue;
+                float2 toTarget = t.position - state.position;
+                float tAlong = dot(toTarget, flow);
+                if (tAlong > -0.5 && tAlong <= PASS_LOOK + 2.5 && dot(toTarget, toTarget) <= 16.0)
+                {
+                    cavemanAhead = true;
+                    break;
+                }
+            }
+        }
         // Every cell along the way ahead, and the one to each side of it.
         uint lookRows = (uint)clamp(ceil(PASS_LOOK / max(0.05, _CellSize)), 1.0, 8.0);
         [loop]
@@ -2594,21 +2829,45 @@ void IntegrateXpbdBody(uint index, AgentState state, float4 control, float simul
                 uint other = _CellAgentsRead[lookIndex * _CellCapacity + lookSlot];
                 if (other == index) continue;
                 float otherSpeed = _Controls[other].x;
-                if (otherSpeed >= ownSpeed * 0.9) continue;
+                bool fasterPassing = otherSpeed < ownSpeed * 0.9;
+                if (!fasterPassing && !cavemanAhead) continue;
                 AgentState slower = _StatesInput[other];
-                if (slower.status != 1u || IsAirborne(slower) || slower.locomotionSpeed < 0.25 * otherSpeed) continue;
+                if (slower.status != 1u || IsAirborne(slower)) continue;
                 float2 toSlower = slower.position - state.position;
                 float along = dot(toSlower, flow);
                 float across = dot(toSlower, sideways);
                 float room = ownRadius + XpbdBodyRadius(slower);
-                if (along <= 0.0 || along > PASS_LOOK || abs(across) > room * 1.3) continue;
-                float side = abs(across) > 0.03 ? -sign(across) : ((index & 1u) != 0u ? 1.0 : -1.0);
-                passSteer += sideways * (side * (ownSpeed - otherSpeed) * PASS_STEER * saturate(1.3 - abs(across) / room));
-                passing = 1.0;
+                if (fasterPassing && slower.locomotionSpeed >= 0.25 * otherSpeed)
+                {
+                    if (along <= 0.0 || along > PASS_LOOK || abs(across) > room * 1.3) continue;
+                    float side = abs(across) > 0.03 ? -sign(across) : ((index & 1u) != 0u ? 1.0 : -1.0);
+                    passSteer += sideways * (side * (ownSpeed - otherSpeed) * PASS_STEER * saturate(1.3 - abs(across) / room));
+                    passing = 1.0;
+                }
+                else if (cavemanAhead && slower.mass >= HEAVY_TARGET_MASS &&
+                         ((slower.flags & 2u) != 0u || slower.locomotionSpeed < 0.35 * otherSpeed))
+                {
+                    if (along <= 0.0 || along > PASS_LOOK + 0.6 || abs(across) > room * 1.45) continue;
+                    float probeDist = ownRadius * 2.4;
+                    float leftRoom = SampleBoundaryDistance(state.position + sideways * probeDist);
+                    float rightRoom = SampleBoundaryDistance(state.position - sideways * probeDist);
+                    float side;
+                    if (leftRoom < ownRadius * 0.9 && rightRoom > leftRoom + 0.1)
+                        side = -1.0;
+                    else if (rightRoom < ownRadius * 0.9 && leftRoom > rightRoom + 0.1)
+                        side = 1.0;
+                    else if (abs(across) > 0.05)
+                        side = -sign(across);
+                    else
+                        side = leftRoom >= rightRoom ? 1.0 : -1.0;
+                    passSteer += sideways * (side * ownSpeed * PASS_STEER * saturate(1.45 - abs(across) / room));
+                    passing = 1.0;
+                    heavyBypassActive = true;
+                }
             }
         }
         float steerLength = length(passSteer);
-        float steerLimit = ownSpeed * 0.8;
+        float steerLimit = ownSpeed * (heavyBypassActive ? 1.15 : 0.8);
         if (steerLength > steerLimit) passSteer *= steerLimit / steerLength;
     }
     // Held back by the crowd ahead (user, 2026-11-14): a goblin with others packed in front of
@@ -2638,7 +2897,7 @@ void IntegrateXpbdBody(uint index, AgentState state, float4 control, float simul
     // or by the crowd, walks along it for _EdgeWalkBeforeCentre metres and then little by little
     // steps sideways, away from the edge, until it is _EdgeCentreDistance from it. Back in the
     // middle its count starts again. TEMPORARY numbers: up to 0.6 m/s sideways, over 2 m.
-    if (_EdgeWalkBeforeCentre > 0.0 && !shockwaveRiding && control.x > 0.0)
+    if (_EdgeWalkBeforeCentre > 0.0 && !shockwaveRiding && !heavyBypassActive && control.x > 0.0)
     {
         float edgeDistance = SampleBoundaryDistance(state.position);
         float onEdge = XpbdSolveDistance(XpbdBodyRadius(state)) + 0.15;
@@ -2765,6 +3024,27 @@ void IntegrateXpbdBody(uint index, AgentState state, float4 control, float simul
         {
             uint ignored;
             InterlockedAdd(_DynamicTargetBlockedMass[targetIndex], 0u - massUnits, ignored);
+            if (target.kind == 1u && ownHeavy && !shockwaveRiding)
+            {
+                state.padding2 = 0.0;
+                float2 sideways = float2(-flow.y, flow.x);
+                float ownRadius = max(0.05, XpbdBodyRadius(state));
+                float probeDist = ownRadius * 2.4;
+                float leftRoom = SampleBoundaryDistance(state.position + sideways * probeDist);
+                float rightRoom = SampleBoundaryDistance(state.position - sideways * probeDist);
+                float across = dot(closestBlockerOffset, sideways);
+                float side;
+                if (leftRoom < ownRadius * 0.9 && rightRoom > leftRoom + 0.1)
+                    side = -1.0;
+                else if (rightRoom < ownRadius * 0.9 && leftRoom > rightRoom + 0.1)
+                    side = 1.0;
+                else if (abs(across) > 0.05)
+                    side = -sign(across);
+                else
+                    side = leftRoom >= rightRoom ? 1.0 : -1.0;
+                float bypassSpeed = min(desiredSpeed, _XpbdMaximumSpeed);
+                desiredVelocity = normalize(flow * 0.65 + sideways * (side * 1.15)) * bypassSpeed;
+            }
         }
 
         if (reserved)
@@ -2837,6 +3117,7 @@ void IntegrateXpbdBody(uint index, AgentState state, float4 control, float simul
                     {
                         state.status = 3u;
                         RecordCorpse(state, float2(0.0, 0.0), 0.0);
+                        EmitShamanDeath(index, state, float2(0.0, 0.0), 0.0);
                         EmitEvent(index, 1u, thornDamage);
                         _StatesWrite[index] = state;
                         return;
@@ -2853,6 +3134,68 @@ void IntegrateXpbdBody(uint index, AgentState state, float4 control, float simul
     else if (state.padding2 >= 1.0)
     {
         state.padding2 = 0.0;
+    }
+
+    // Shaman pauses in place while casting its heal explosion.
+    if ((state.combatFlags & SHAMAN_FLAG) != 0u && state.healCooldownTimer > 0.0)
+    {
+        desiredVelocity = 0.0;
+        state.velocity *= 0.45;
+    }
+
+    // Shaman ranged staff attack (5.5 m): strikes Cavemen, fighting Mammoths, or the Wall from
+    // the second line behind Brutes without stepping into melee.
+    if (blockerIndex < 0 && (state.combatFlags & SHAMAN_FLAG) != 0u && state.attackDamage > 0.0 && activeTargetCount > 0u)
+    {
+        int rangedTarget = -1;
+        float closestRangedSq = SHAMAN_ATTACK_RANGE * SHAMAN_ATTACK_RANGE;
+        [loop]
+        for (uint rt = 0u; rt < activeTargetCount; rt++)
+        {
+            uint candidateIndex = _DynamicTargetActiveIndicesRead[rt];
+            DynamicTargetState target = _DynamicTargetsRead[candidateIndex];
+            if (target.status != 1u || target.health <= 0.0)
+            {
+                continue;
+            }
+            float2 toTarget = target.position - state.position;
+            float distSq = dot(toTarget, toTarget);
+            if (distSq <= closestRangedSq)
+            {
+                closestRangedSq = distSq;
+                rangedTarget = (int)candidateIndex;
+            }
+        }
+
+        if (rangedTarget >= 0)
+        {
+            uint rtIndex = (uint)rangedTarget;
+            DynamicTargetState target = _DynamicTargetsRead[rtIndex];
+            float2 toAim = target.position - state.position;
+            if (dot(toAim, toAim) > 0.0001)
+            {
+                state.facing = normalize(toAim);
+            }
+            if (closestRangedSq <= SHAMAN_HOLD_RANGE * SHAMAN_HOLD_RANGE)
+            {
+                desiredVelocity = 0.0;
+                state.velocity *= 0.6;
+            }
+            state.attackTimer -= simulationDelta;
+            if (state.attackTimer <= 0.0)
+            {
+                float targetMultiplier = target.kind == 0u
+                    ? state.wallDamageMultiplier
+                    : state.alliedDamageMultiplier;
+                uint damageUnits = max(1u, (uint)round(
+                    state.attackDamage * max(0.0, targetMultiplier) * 1024.0));
+                InterlockedAdd(_DynamicTargetDamage[rtIndex], damageUnits);
+                uint previousAttacker;
+                InterlockedExchange(_DynamicTargetLastAttacker[rtIndex], index + 1u, previousAttacker);
+                EmitDetailedEvent(index, 15u, target.position.x, 0u, (int)round(target.position.y * 100.0));
+                state.attackTimer = max(0.15, state.attackInterval);
+            }
+        }
     }
     if (releasedBlockerThisTick)
     {

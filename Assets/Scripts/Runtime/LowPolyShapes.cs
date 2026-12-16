@@ -13,6 +13,8 @@ namespace TowerDefense.Runtime
         private static Mesh puff;
         private static Mesh gem;
         private static Mesh disc;
+        private static Mesh smoothCircle;
+        private static Mesh smoothRing;
 
         /// <summary>
         /// A flame standing on its root at the origin, one unit across at its widest and one tall:
@@ -150,6 +152,67 @@ namespace TowerDefense.Runtime
 
                 disc = builder.Build("LowPolyDisc", false);
                 return disc;
+            }
+        }
+
+        /// <summary>A smooth flat circle on the ground with exact radius 1 (diameter 2).</summary>
+        public static Mesh SmoothCircle
+        {
+            get
+            {
+                if (smoothCircle != null)
+                {
+                    return smoothCircle;
+                }
+
+                const int sides = 40;
+                var builder = new Builder();
+                for (var s = 0; s < sides; s++)
+                {
+                    var a = s * Mathf.PI * 2f / sides;
+                    var b = (s + 1) * Mathf.PI * 2f / sides;
+                    builder.Triangle(
+                        Vector3.zero,
+                        new Vector3(Mathf.Cos(b), 0f, Mathf.Sin(b)),
+                        new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)));
+                }
+
+                smoothCircle = builder.Build("SmoothCircle", false);
+                return smoothCircle;
+            }
+        }
+
+        /// <summary>A smooth flat ring on the ground with inner radius 0.9 and outer radius 1.</summary>
+        public static Mesh SmoothRing
+        {
+            get
+            {
+                if (smoothRing != null)
+                {
+                    return smoothRing;
+                }
+
+                const int sides = 40;
+                const float inner = 0.90f;
+                var builder = new Builder();
+                for (var s = 0; s < sides; s++)
+                {
+                    var a = s * Mathf.PI * 2f / sides;
+                    var b = (s + 1) * Mathf.PI * 2f / sides;
+                    var ca = Mathf.Cos(a);
+                    var sa = Mathf.Sin(a);
+                    var cb = Mathf.Cos(b);
+                    var sb = Mathf.Sin(b);
+                    var inA = new Vector3(ca * inner, 0f, sa * inner);
+                    var outA = new Vector3(ca, 0f, sa);
+                    var inB = new Vector3(cb * inner, 0f, sb * inner);
+                    var outB = new Vector3(cb, 0f, sb);
+                    builder.Triangle(inA, outB, outA);
+                    builder.Triangle(inA, inB, outB);
+                }
+
+                smoothRing = builder.Build("SmoothRing", false);
+                return smoothRing;
             }
         }
 

@@ -1,4 +1,5 @@
 using TowerDefense.Data;
+using TowerDefense.Simulation;
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
@@ -26,9 +27,12 @@ namespace TowerDefense.Runtime
         private int nextThrower;
         // Mammoths sharing this pen (1 by default, up to 3 with concurrent-spawn upgrades).
         private readonly List<BeastCharge> beastCharges = new();
+        private readonly List<int> eligibleBeastBranches = new();
         private float nextBeastReadyTime;
+        private int nextBeastBranchCursor;
 
         public bool HasMultipleBeasts => beastCharges.Count > 1;
+        public int BeastCount => beastCharges.Count;
 
         public TowerDefinition Definition => definition;
         public float DamageMultiplier => damageMultiplier;
@@ -108,10 +112,11 @@ namespace TowerDefense.Runtime
                 var existing = GetComponents<BeastCharge>();
                 beastCharges.Clear();
                 nextBeastReadyTime = 0f;
+                nextBeastBranchCursor = 0;
                 for (var i = 0; i < maxActive; i++)
                 {
                     var charge = i < existing.Length ? existing[i] : gameObject.AddComponent<BeastCharge>();
-                    charge.Initialize(this, towerDefinition, enemies, ownsPen: i == 0, startInStandby: i > 0);
+                    charge.Initialize(this, towerDefinition, enemies, ownsPen: i == 0, startInStandby: i > 0, beastIndex: i);
                     beastCharges.Add(charge);
                 }
             }
@@ -1261,6 +1266,116 @@ namespace TowerDefense.Runtime
                 selectionDisc.transform.position = RangeCenter + Vector3.up * 0.24f;
                 selectionDisc.transform.localScale = new Vector3(definition.range * 2f, 0.035f, definition.range * 2f);
             }
+        }
+
+        public int PickBranchForBeast(BeastCharge requester, PathRoute route, float chargeLength)
+        {
+            if (route == null)
+            {
+                return 0;
+            }
+
+            route.CollectEligibleBranches(transform.position, eligibleBeastBranches);
+            var count = eligibleBeastBranches.Count;
+            if (count == 0)
+            {
+                return 0;
+            }
+
+            if (count == 1)
+            {
+                return eligibleBeastBranches[0];
+            }
+
+            var hasActiveSibling = false;
+            var minUsage = int.MaxValue;
+            for (var i = 0; i < count; i++)
+            {
+                var branch = eligibleBeastBranches[i];
+                var usage = 0;
+                for (var s = 0; s < beastCharges.Count; s++)
+                {
+                    var sibling = beastCharges[s];
+                    if (sibling == null || sibling == requester || !sibling.HasActiveBranch)
+                    {
+                        continue;
+                    }
+
+                    hasActiveSibling = true;
+                    if (sibling.ActiveBranchIndex == branch)
+                    {
+                        usage++;
+                    }
+                }
+
+                if (usage < minUsage)
+                {
+                    minUsage = usage;
+                }
+            }
+
+            var startOffset = nextBeastBranchCursor % count;
+            var bestBranch = eligibleBeastBranches[startOffset];
+            var bestSeparation = -1f;
+            var probeSpan = Mathf.Max(8f, chargeLength);
+
+            for (var step = 0; step < count; step++)
+            {
+                var branch = eligibleBeastBranches[(startOffset + step) % count];
+                var usage = 0;
+                for (var s = 0; s < beastCharges.Count; s++)
+                {
+                    var sibling = beastCharges[s];
+                    if (sibling != null && sibling != requester && sibling.HasActiveBranch && sibling.ActiveBranchIndex == branch)
+                    {
+                        usage++;
+                    }
+                }
+
+                if (usage != minUsage)
+                {
+                    continue;
+                }
+
+                if (!hasActiveSibling)
+                {
+                    bestBranch = branch;
+                    break;
+                }
+
+                var startDist = route.EstimateBranchDistance(branch, transform.position, out _);
+                var pHalf = route.SampleBranch(branch, Mathf.Max(0f, startDist - probeSpan * 0.5f));
+                var pFull = route.SampleBranch(branch, Mathf.Max(0f, startDist - probeSpan));
+                var minSep = float.PositiveInfinity;
+
+                for (var s = 0; s < beastCharges.Count; s++)
+                {
+                    var sibling = beastCharges[s];
+                    if (sibling == null || sibling == requester || !sibling.HasActiveBranch)
+                    {
+                        continue;
+                    }
+
+                    var sibBranch = sibling.ActiveBranchIndex;
+                    var sibStart = route.EstimateBranchDistance(sibBranch, transform.position, out _);
+                    var sHalf = route.SampleBranch(sibBranch, Mathf.Max(0f, sibStart - probeSpan * 0.5f));
+                    var sFull = route.SampleBranch(sibBranch, Mathf.Max(0f, sibStart - probeSpan));
+                    var sep = (Vector3.Distance(pHalf, sHalf) + Vector3.Distance(pFull, sFull)) * 0.5f;
+                    if (sep < minSep)
+                    {
+                        minSep = sep;
+                    }
+                }
+
+                if (bestSeparation < 0f || minSep > bestSeparation + 1f)
+                {
+                    bestSeparation = minSep;
+                    bestBranch = branch;
+                }
+            }
+
+            nextBeastBranchCursor = (nextBeastBranchCursor + 1) % count;
+            return bestBranch;
         }
 
         public void NotifyBeastLaunched()

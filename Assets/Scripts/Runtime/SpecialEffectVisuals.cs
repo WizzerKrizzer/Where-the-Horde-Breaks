@@ -245,6 +245,236 @@ namespace TowerDefense.Runtime
             }
         }
 
+        /// <summary>Spectacular green healing explosion emitted by a Shaman.</summary>
+        public static void SpawnHealPulse(Vector3 center, float radius)
+        {
+            if (EffectsQuality.SkipAnimations)
+            {
+                return;
+            }
+
+            BurstsShown++;
+            center.y = 0f;
+            var effect = Create("ShamanHealPulse", center + Vector3.up * 0.08f, 0.78f);
+            var targetRadius = Mathf.Max(0.8f, radius);
+            var startRadius = targetRadius * 0.14f;
+
+            // 1. Vertical translucent emerald light pillar over the Shaman.
+            var pillarCore = effect.AddTranslucentPart(PrimitiveType.Cylinder, new Color(0.72f, 1f, 0.82f, 0.36f));
+            effect.parts.Add(new Part
+            {
+                Transform = pillarCore,
+                From = Vector3.up * 2.2f,
+                To = Vector3.up * 2.9f,
+                ScaleFrom = new Vector3(0.55f, 2.3f, 0.55f),
+                ScaleTo = new Vector3(0.08f, 3.0f, 0.08f),
+                Duration = 0.56f,
+                Vanish = true
+            });
+
+            var pillarAura = effect.AddTranslucentPart(PrimitiveType.Cylinder, new Color(0.22f, 0.96f, 0.46f, 0.18f));
+            effect.parts.Add(new Part
+            {
+                Transform = pillarAura,
+                From = Vector3.up * 1.9f,
+                To = Vector3.up * 2.5f,
+                ScaleFrom = new Vector3(1.15f, 2.0f, 1.15f),
+                ScaleTo = new Vector3(0.25f, 2.6f, 0.25f),
+                Duration = 0.62f,
+                Vanish = true
+            });
+
+            // 2. Expanding translucent emerald energy dome / ground fill.
+            var fill = effect.AddTranslucentMesh(LowPolyShapes.SmoothCircle, new Color(0.22f, 0.92f, 0.46f, 0.24f));
+            effect.parts.Add(new Part
+            {
+                Transform = fill,
+                From = Vector3.up * 0.02f,
+                To = Vector3.up * 0.06f,
+                ScaleFrom = new Vector3(startRadius, 1f, startRadius),
+                ScaleTo = new Vector3(targetRadius, 1f, targetRadius),
+                Duration = 0.52f,
+                Vanish = true
+            });
+
+            var dome = effect.AddTranslucentPart(PrimitiveType.Sphere, new Color(0.30f, 0.98f, 0.54f, 0.16f));
+            effect.parts.Add(new Part
+            {
+                Transform = dome,
+                From = Vector3.up * 0.05f,
+                To = Vector3.up * 0.14f,
+                ScaleFrom = new Vector3(startRadius * 1.3f, 0.55f, startRadius * 1.3f),
+                ScaleTo = new Vector3(targetRadius * 1.65f, 1.15f, targetRadius * 1.65f),
+                Duration = 0.50f,
+                Vanish = true
+            });
+
+            // 3. Primary bright white-green expanding shock-ring + delayed secondary emerald ring.
+            var ringMain = effect.AddMesh(LowPolyShapes.SmoothRing, new Color(0.84f, 1f, 0.88f, 0.96f), true);
+            effect.parts.Add(new Part
+            {
+                Transform = ringMain,
+                From = Vector3.up * 0.04f,
+                To = Vector3.up * 0.10f,
+                ScaleFrom = new Vector3(startRadius, 1f, startRadius),
+                ScaleTo = new Vector3(targetRadius * 1.04f, 1f, targetRadius * 1.04f),
+                Duration = 0.52f,
+                Vanish = true
+            });
+
+            var ringSecond = effect.AddMesh(LowPolyShapes.SmoothRing, new Color(0.28f, 0.98f, 0.52f, 0.82f), true);
+            effect.parts.Add(new Part
+            {
+                Transform = ringSecond,
+                From = Vector3.up * 0.03f,
+                To = Vector3.up * 0.09f,
+                ScaleFrom = new Vector3(startRadius * 0.8f, 1f, startRadius * 0.8f),
+                ScaleTo = new Vector3(targetRadius * 0.92f, 1f, targetRadius * 0.92f),
+                Delay = 0.09f,
+                Duration = 0.52f,
+                Vanish = true
+            });
+
+            // 4. Rising glowing healing motes across the radius.
+            var wisps = EffectsQuality.Pieces(14);
+            for (var i = 0; i < wisps; i++)
+            {
+                var angle = (i * 360f / Mathf.Max(1, wisps) + Random.Range(-14f, 14f)) * Mathf.Deg2Rad;
+                var dir = new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle));
+                var bright = (i & 1) == 0;
+                var moteColor = bright
+                    ? new Color(0.82f, 1f, 0.88f, 0.96f)
+                    : new Color(0.32f, 1f, 0.54f, 0.92f);
+                var wisp = effect.AddMesh(LowPolyShapes.Gem, moteColor, true);
+                wisp.localRotation = Random.rotation;
+                var rStart = targetRadius * Random.Range(0.14f, 0.42f);
+                var rEnd = targetRadius * Random.Range(0.68f, 1.02f);
+                var heightEnd = Random.Range(1.25f, 2.35f);
+                var sz = Random.Range(0.10f, 0.17f);
+                effect.parts.Add(new Part
+                {
+                    Transform = wisp,
+                    From = dir * rStart + Vector3.up * 0.18f,
+                    To = dir * rEnd + Vector3.up * heightEnd,
+                    ScaleFrom = new Vector3(sz, sz * 1.45f, sz),
+                    ScaleTo = Vector3.zero,
+                    Delay = Random.Range(0f, 0.10f),
+                    Duration = Random.Range(0.46f, 0.66f),
+                    Spin = new Vector3(Random.Range(-160f, 160f), Random.Range(-180f, 180f), 0f),
+                    Vanish = true
+                });
+            }
+        }
+
+        /// <summary>Thin light-blue laser beam from the Shaman's staff crystal with a crisp impact burst.</summary>
+        public static void SpawnShamanLaser(Vector3 crystalStart, Vector3 targetWorldPos)
+        {
+            if (EffectsQuality.SkipAnimations)
+            {
+                return;
+            }
+
+            BurstsShown++;
+            var targetHit = new Vector3(targetWorldPos.x, Mathf.Max(0.68f, targetWorldPos.y), targetWorldPos.z);
+            var delta = targetHit - crystalStart;
+            var dist = delta.magnitude;
+            if (dist < 0.08f)
+            {
+                return;
+            }
+
+            var dir = delta / dist;
+            var mid = (crystalStart + targetHit) * 0.5f;
+            var effect = Create("ShamanLaser", Vector3.zero, 0.34f);
+
+            // 1. Muzzle charge flash at the staff's crystal tip.
+            var muzzle = effect.AddPart(PrimitiveType.Sphere, new Color(0.76f, 0.98f, 1f, 0.96f), true);
+            effect.parts.Add(new Part
+            {
+                Transform = muzzle,
+                From = crystalStart,
+                To = crystalStart,
+                ScaleFrom = Vector3.one * 0.24f,
+                ScaleTo = Vector3.zero,
+                Duration = 0.22f,
+                Vanish = true
+            });
+
+            // 2. Thin light-blue laser beam (bright cyan-white core + soft sky-blue outer sheath).
+            var beamRot = Quaternion.FromToRotation(Vector3.up, dir);
+            var core = effect.AddPart(PrimitiveType.Cylinder, new Color(0.84f, 0.99f, 1f, 0.98f), true);
+            core.localRotation = beamRot;
+            effect.parts.Add(new Part
+            {
+                Transform = core,
+                From = mid,
+                To = mid,
+                ScaleFrom = new Vector3(0.055f, dist * 0.5f, 0.055f),
+                ScaleTo = new Vector3(0.008f, dist * 0.5f, 0.008f),
+                Duration = 0.20f,
+                Vanish = true
+            });
+
+            var sheath = effect.AddTranslucentPart(PrimitiveType.Cylinder, new Color(0.32f, 0.86f, 1f, 0.36f));
+            sheath.localRotation = beamRot;
+            effect.parts.Add(new Part
+            {
+                Transform = sheath,
+                From = mid,
+                To = mid,
+                ScaleFrom = new Vector3(0.125f, dist * 0.5f, 0.125f),
+                ScaleTo = new Vector3(0.02f, dist * 0.5f, 0.02f),
+                Duration = 0.22f,
+                Vanish = true
+            });
+
+            // 3. Visible impact on the target: bright flash orb + expanding vertical shock-ring + cyan sparks.
+            var impactOrb = effect.AddPart(PrimitiveType.Sphere, new Color(0.80f, 0.98f, 1f, 0.96f), true);
+            effect.parts.Add(new Part
+            {
+                Transform = impactOrb,
+                From = targetHit,
+                To = targetHit,
+                ScaleFrom = Vector3.one * 0.42f,
+                ScaleTo = Vector3.zero,
+                Duration = 0.24f,
+                Vanish = true
+            });
+
+            var impactRing = effect.AddMesh(LowPolyShapes.SmoothRing, new Color(0.68f, 0.96f, 1f, 0.94f), true);
+            impactRing.localRotation = Quaternion.FromToRotation(Vector3.up, -dir);
+            effect.parts.Add(new Part
+            {
+                Transform = impactRing,
+                From = targetHit,
+                To = targetHit,
+                ScaleFrom = new Vector3(0.18f, 1f, 0.18f),
+                ScaleTo = new Vector3(0.95f, 1f, 0.95f),
+                Duration = 0.24f,
+                Vanish = true
+            });
+
+            var sparks = EffectsQuality.Pieces(7);
+            for (var i = 0; i < sparks; i++)
+            {
+                var sparkDir = (Random.onUnitSphere - dir * 0.5f).normalized;
+                var spark = effect.AddMesh(LowPolyShapes.Gem, new Color(0.58f, 0.94f, 1f, 0.95f), true);
+                spark.localRotation = Random.rotation;
+                effect.parts.Add(new Part
+                {
+                    Transform = spark,
+                    From = targetHit,
+                    To = targetHit + sparkDir * Random.Range(0.45f, 0.95f),
+                    ScaleFrom = new Vector3(0.06f, 0.10f, 0.06f),
+                    ScaleTo = Vector3.zero,
+                    Duration = Random.Range(0.18f, 0.30f),
+                    Hop = 0.22f,
+                    Spin = new Vector3(Random.Range(-220f, 220f), Random.Range(-220f, 220f), 0f),
+                    Vanish = true
+                });
+            }
+        }
+
         /// <summary>A small puff where a stone or a rock chip hits the ground.</summary>
         public static void SpawnPuff(Vector3 position, float size = 1f)
         {
@@ -411,6 +641,44 @@ namespace TowerDefense.Runtime
             go.transform.SetParent(transform, false);
             go.transform.localScale = Vector3.zero;
             go.GetComponent<Renderer>().sharedMaterial = unlit ? BootstrapMaterials.GetUnlit(color) : BootstrapMaterials.Get(color);
+            return go.transform;
+        }
+
+        private static readonly Dictionary<Color, Material> TranslucentMaterials = new();
+
+        private static Material GetTranslucentMaterial(Color color)
+        {
+            if (TranslucentMaterials.TryGetValue(color, out var existing) && existing != null)
+            {
+                return existing;
+            }
+
+            var shader = Shader.Find("Sprites/Default") ?? Shader.Find("Unlit/Transparent");
+            var mat = shader != null ? new Material(shader) : BootstrapMaterials.GetUnlit(color);
+            mat.color = color;
+            mat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+            TranslucentMaterials[color] = mat;
+            return mat;
+        }
+
+        private Transform AddTranslucentPart(PrimitiveType shape, Color color)
+        {
+            var t = AddPart(shape, color, true);
+            var renderer = t.GetComponent<Renderer>();
+            renderer.sharedMaterial = GetTranslucentMaterial(color);
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            return t;
+        }
+
+        private Transform AddTranslucentMesh(Mesh mesh, Color color)
+        {
+            var go = new GameObject(mesh.name);
+            go.transform.SetParent(transform, false);
+            go.transform.localScale = Vector3.zero;
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var renderer = go.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = GetTranslucentMaterial(color);
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             return go.transform;
         }
 

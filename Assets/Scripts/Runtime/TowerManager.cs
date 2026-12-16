@@ -215,33 +215,27 @@ namespace TowerDefense.Runtime
             return towers.Count(tower => tower.Definition == definition);
         }
 
-        public bool RemoveNearest(Vector3 position, float radius = 0.8f)
+        public bool RemoveNearest(Vector3 position, float radius = 1.15f)
         {
-            TowerActor closest = null;
-            var best = radius * radius;
-            foreach (var tower in towers)
-            {
-                var distance = (tower.transform.position - position).sqrMagnitude;
-                if (distance <= best)
-                {
-                    closest = tower;
-                    best = distance;
-                }
-            }
+            var closest = GetTowerAt(position) ?? GetNearestTower(position, radius) ?? selectedTower;
+            return RemoveTower(closest);
+        }
 
-            if (closest == null)
+        public bool RemoveTower(TowerActor tower)
+        {
+            if (tower == null || !towers.Contains(tower))
             {
                 return false;
             }
 
-            if (selectedTower == closest)
+            if (selectedTower == tower)
             {
                 ClearSelectedTower();
             }
 
-            towers.Remove(closest);
-            borders.Remove(closest);
-            Destroy(closest.gameObject);
+            towers.Remove(tower);
+            borders.Remove(tower);
+            Destroy(tower.gameObject);
             return true;
         }
 
@@ -292,6 +286,8 @@ namespace TowerDefense.Runtime
                 }
             }
         }
+
+        public float TotalDamageDealt => towers.Sum(tower => tower != null ? tower.DamageDealt : 0f);
 
         public float GetDamageDealt(TowerDefinition definition)
         {
@@ -363,7 +359,9 @@ namespace TowerDefense.Runtime
                     continue;
                 }
 
-                var distance = (tower.transform.position - position).sqrMagnitude;
+                var dx = tower.transform.position.x - position.x;
+                var dz = tower.transform.position.z - position.z;
+                var distance = dx * dx + dz * dz;
                 if (distance <= best)
                 {
                     closest = tower;

@@ -181,7 +181,7 @@ namespace TowerDefense.UI
 
             // Left: the tries.
             const float listTop = 170f;
-            const float leftWidth = 560f;
+            const float leftWidth = 536f;
             PtLabel(root, 28f, listTop, leftWidth, 18f, "TRIES PER STAGE", 11, PtDim, TextAnchor.MiddleLeft, true);
             var left = PtScroll(root, "PlaytestStages", 28f, listTop + 24f, leftWidth, PtHeight - listTop - 24f - 70f);
             var y = 0f;
@@ -206,10 +206,10 @@ namespace TowerDefense.UI
 
             left.sizeDelta = new Vector2(left.sizeDelta.x, Mathf.Max(y, 10f));
 
-            // Right: the points to go back to.
+            // Right: the points to go back to (newest first for quick access).
             const float rightX = 28f + leftWidth + 20f;
             var rightWidth = PtWidth - rightX - 28f;
-            PtLabel(root, rightX, listTop, rightWidth, 18f, "GO BACK TO", 11, PtDim, TextAnchor.MiddleLeft, true);
+            PtLabel(root, rightX, listTop, rightWidth, 18f, "GO BACK TO  ·  NEWEST FIRST", 11, PtDim, TextAnchor.MiddleLeft, true);
             var right = PtScroll(root, "PlaytestCheckpoints", rightX, listTop + 24f, rightWidth, PtHeight - listTop - 24f - 70f);
             var ry = 0f;
             if (log.checkpoints.Count == 0)
@@ -220,9 +220,9 @@ namespace TowerDefense.UI
                 ry = 90f;
             }
 
-            for (var i = 0; i < log.checkpoints.Count; i++)
+            for (var i = log.checkpoints.Count - 1; i >= 0; i--)
             {
-                ry += BuildPlaytestCheckpointCard(right, log.checkpoints[i], ry, rightWidth) + 8f;
+                ry += BuildPlaytestCheckpointCard(right, log.checkpoints[i], ry, rightWidth) + 6f;
             }
 
             right.sizeDelta = new Vector2(right.sizeDelta.x, Mathf.Max(ry, 10f));
@@ -314,18 +314,21 @@ namespace TowerDefense.UI
 
         private float BuildPlaytestCheckpointCard(RectTransform parent, PlaytestCheckpoint checkpoint, float y, float width)
         {
-            const float height = 84f;
+            const float height = 56f;
             PtBox(parent, 0f, y, width, height, PtCard);
             PtBox(parent, 0f, y, 4f, height, checkpoint.isChallenge ? PtChallenge : PtAccent);
-            PtLabel(parent, 16f, y + 8f, width - 28f, 16f, "BEFORE", 9, PtDim, TextAnchor.MiddleLeft, true);
-            PtLabel(parent, 16f, y + 22f, width - 28f, 18f, checkpoint.label, 13, PtText, TextAnchor.MiddleLeft, true);
-            PtLabel(parent, 16f, y + 42f, width - 120f, 34f, checkpoint.summary, 10, PtDim, TextAnchor.UpperLeft);
-            var confirming = playtestConfirmKey == checkpoint.key;
-            var button = PtButton(parent, $"PlaytestBack_{checkpoint.key}", width - 104f, y + height - 38f, 92f, 28f,
-                confirming ? "CONFIRM?" : "GO BACK", 10, confirming ? PtDanger : PtButtonFill);
+            PtLabel(parent, 14f, y + 7f, width - 104f, 18f, $"Before {checkpoint.label}", 12, PtText, TextAnchor.MiddleLeft, true);
+            PtLabel(parent, 14f, y + 26f, width - 104f, 26f, checkpoint.summary, 10, PtDim, TextAnchor.UpperLeft);
+            var button = PtButton(parent, $"PlaytestBack_{checkpoint.key}", width - 84f, y + 14f, 74f, 28f,
+                "GO BACK", 10, PtButtonFill);
             button.interactable = session.CanChangePlaytest;
             var key = checkpoint.key;
-            button.onClick.AddListener(() => ConfirmPlaytest(key, () => session.RestorePlaytestCheckpoint(key)));
+            button.onClick.AddListener(() =>
+            {
+                playtestConfirmKey = null;
+                session.RestorePlaytestCheckpoint(key);
+                RebuildPlaytestPanel();
+            });
             return height;
         }
 
@@ -428,7 +431,7 @@ namespace TowerDefense.UI
             scroll.horizontal = false;
             scroll.vertical = true;
             scroll.movementType = ScrollRect.MovementType.Clamped;
-            scroll.scrollSensitivity = 30f;
+            scroll.scrollSensitivity = 45f;
             return contentRect;
         }
     }

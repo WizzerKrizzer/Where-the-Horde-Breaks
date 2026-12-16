@@ -87,7 +87,7 @@ namespace TowerDefense.Runtime
             mapRoot = new GameObject("LevelMap");
             CreateGround(mapRoot.transform, level);
             var route = CreatePath(level, mapRoot.transform);
-            if (level != null && (level.sceneryLayout == 1 || level.sceneryLayout == 2))
+            if (level != null && (level.sceneryLayout == 1 || level.sceneryLayout == 2 || level.sceneryLayout == 3 || level.sceneryLayout == 4))
             {
                 var size = level.groundSize;
                 var center = level.groundCenter;
@@ -96,9 +96,13 @@ namespace TowerDefense.Runtime
                 {
                     LevelScenery.CreateLevelOne(mapRoot.transform, route, area);
                 }
+                else if (level.sceneryLayout == 4)
+                {
+                    LevelScenery.CreateSplitValley(mapRoot.transform, route, area);
+                }
                 else
                 {
-                    LevelScenery.CreateStoneGorge(mapRoot.transform, route, area);
+                    LevelScenery.CreateStoneGorge(mapRoot.transform, route, area, level.sceneryLayout != 3);
                 }
             }
 
@@ -335,7 +339,7 @@ namespace TowerDefense.Runtime
             // Half the old 5.35 m/s (user, 2026-11-13: "twice as slow", with the new goblin model).
             var runner = CreateEnemy("runner", "Goblin Runner", EnemyRole.Runner,
                 "Fast and fragile. Dangerous in large groups because it slips past slow towers.",
-                "Weak to rapid-fire towers, bends with overlapping coverage, and well-timed arrow volleys.",
+                "Weak to rapid-fire towers, bends with overlapping coverage, and well-timed spear throws.",
                 12f, 2.675f, 1, 1, PlaceholderPalette.Enemy, 0.36f);
             var brute = CreateEnemy("brute", "Orc Brute", EnemyRole.Heavy,
                 "Slow but durable. It soaks repeated hits and punishes weak single-target damage.",
@@ -345,10 +349,10 @@ namespace TowerDefense.Runtime
             // Its own model in the horde, 2.5 m tall (user, 2026-11-15; it was about 2 m), its body in
             // the crowd wider by as much (visualScale 0.4875, was 0.39).
             brute.hordeBody = HordeBody.Brute;
-            var shaman = CreateEnemy("shaman", "Shaman", EnemyRole.Support,
-                "Walks with the horde and heals the goblins around it.",
-                "Weak to burst damage and priority targeting before it can travel with the main pack.",
-                32f, 3.35f, 1, 2, PlaceholderPalette.Enemy, 0.5f);
+            var shaman = CreateEnemy("shaman", "Prehistoric Shaman", EnemyRole.Support,
+                "Walks behind Brutes, heals up to 18 nearby allies for 22% max HP every 2.4 s (prioritising Brutes, never itself or other Shamans), and strikes defenders from 5.5 m with its staff.",
+                "Zero armour and 45 HP: snipe with the active spear, pierce/shrapnel, or scatter it away from Brutes with the Mammoth.",
+                45f, 2.35f, 1, 5, new Color(0.22f, 0.72f, 0.36f, 1f), 0.52f);
             var vampire = CreateEnemy("vampire", "Vampire", EnemyRole.Saboteur,
                 "A duelist that hunts allied troops. Damaging allied units heals it and can raise its maximum health.",
                 "Weak to ranged focus fire before it reaches your frontline.",
@@ -393,8 +397,16 @@ namespace TowerDefense.Runtime
             brute.attackInterval = 1.8f;
             brute.attackDamage = 4f;
             shaman.healsEnemies = true;
-            shaman.healAmount = 4f;
-            shaman.mass = 1.5f;
+            shaman.healAmount = 0.22f;
+            shaman.healInterval = 2.4f;
+            shaman.healRadius = 4.025f;
+            shaman.mass = 1.6f;
+            shaman.rewardMass = 5f;
+            shaman.armor = 0f;
+            shaman.attackDamage = 2f;
+            shaman.attackInterval = 2f;
+            shaman.alliedDamageMultiplier = 1f;
+            shaman.wallDamageMultiplier = 0.5f;
             vampire.alliedDamageMultiplier = 2.1f;
             vampire.drainsAllies = true;
             vampire.drainHealMultiplier = 1.4f;
@@ -466,9 +478,9 @@ namespace TowerDefense.Runtime
             cave.alliedUnitDamage = balanceTuning.towers.cavemanBaseDamage;
             // Each caveman holds up to five goblins in front of him, the chief fifteen (user, 2026-11-27). TEMPORARY.
             cave.alliedUnitBlockCapacity = 5f;
-            // Slower, heavier blows; the chief's hurt up to three goblins at once (user, 2026-11-11). TEMPORARY.
+            // Slower, heavier blows; the chief's hurt up to two goblins at once.
             cave.alliedUnitAttackInterval = 1.1f;
-            cave.alliedUnitSplashTargets = 4; // the chief's blow: 4 goblins
+            cave.alliedUnitSplashTargets = 2; // the chief's blow: 2 goblins
             cave.alliedUnitMoveSpeed = 2.2f;
             cave.alliedUnitAggroRange = 6f;
             var mammoth = CreateTower("mammoth", "Tamed Mammoth", TowerRole.ControlLine,
@@ -707,6 +719,94 @@ namespace TowerDefense.Runtime
             stoneGorge.challengeReward = new CurrencyAmount(CurrencyType.ChallengeToken, 1);
             stoneGorge.recommendedTactics = "Two streams meet at the top: hold the long straight and the narrow gap.";
 
+            var stoneGorgeGiantHuntMap = UnityEngine.Object.Instantiate(stoneGorge);
+            stoneGorgeGiantHuntMap.id = "level_02_giant_hunt";
+            stoneGorgeGiantHuntMap.pathWaypoints = CreateStoneGorgeSmoothPath(true);
+            stoneGorgeGiantHuntMap.pathWaypointWidths = null;
+            stoneGorgeGiantHuntMap.secondaryPathWaypoints = CreateStoneGorgeSmoothPath(false);
+            stoneGorgeGiantHuntMap.secondaryPathWaypointWidths = null;
+            stoneGorgeGiantHuntMap.useSquarePathCorners = false;
+            stoneGorgeGiantHuntMap.sceneryLayout = 3;
+
+            var stoneGorgeGiantHuntWave = UnityEngine.Object.Instantiate(stoneGorgeWave);
+            stoneGorgeGiantHuntWave.id = "wave_02_giant_hunt";
+            stoneGorgeGiantHuntWave.totalEnemyCount = 3160 + 200;
+            stoneGorgeGiantHuntWave.continuousSpawnRate = 3360f / 15f;
+            stoneGorgeGiantHuntWave.entries = BuildStoneGorgeWaveEntries(runner, gorgeBrute, 3160, 200);
+
+            var avalancheRunner = UnityEngine.Object.Instantiate(runner);
+            avalancheRunner.name = runner.name;
+            avalancheRunner.maxHealth *= 1.15f;
+            var avalancheBrute = UnityEngine.Object.Instantiate(gorgeBrute);
+            avalancheBrute.name = gorgeBrute.name;
+            avalancheBrute.maxHealth *= 1.15f;
+            avalancheBrute.randomHealthMin *= 1.15f;
+            avalancheBrute.randomHealthMax *= 1.15f;
+
+            var stoneGorgeAvalancheWave = UnityEngine.Object.Instantiate(stoneGorgeWave);
+            stoneGorgeAvalancheWave.id = "wave_02_avalanche";
+            stoneGorgeAvalancheWave.totalEnemyCount = 1820 + 117;
+            stoneGorgeAvalancheWave.continuousSpawnRate = 1937f / 24f;
+            stoneGorgeAvalancheWave.enemySpeedMultiplier *= 1.2f;
+            if (stoneGorgeAvalancheWave.randomEnemySpeedMin > 0f)
+            {
+                stoneGorgeAvalancheWave.randomEnemySpeedMin *= 1.2f;
+                stoneGorgeAvalancheWave.randomEnemySpeedMax *= 1.2f;
+            }
+            stoneGorgeAvalancheWave.runnerHealthMin *= 1.15f;
+            stoneGorgeAvalancheWave.runnerHealthMax *= 1.15f;
+            stoneGorgeAvalancheWave.entries = BuildStoneGorgeWaveEntries(avalancheRunner, avalancheBrute, 1820, 117);
+
+            stoneGorge.challenges = new[]
+            {
+                new ChallengeRule
+                {
+                    id = "untouched_barrier",
+                    difficulty = "Easy",
+                    displayName = "Untouched Barrier",
+                    description = "no wall: one enemy through loses; at most 1 cave",
+                    disableWall = true,
+                    maxCaves = 1,
+                    reward = new CurrencyAmount(CurrencyType.ChallengeToken, 2),
+                    budget = new[]
+                    {
+                        new CurrencyAmount(CurrencyType.VictorySigil, 1),
+                        new CurrencyAmount(CurrencyType.KillEssence, 1150),
+                        new CurrencyAmount(CurrencyType.ChallengeToken, 4)
+                    }
+                },
+                new ChallengeRule
+                {
+                    id = "giant_hunt",
+                    difficulty = "Medium",
+                    displayName = "Giant Hunt",
+                    description = "3160 goblins & 200 brutes in 15 s; maxed spear & wall, no budget",
+                    maxActiveWeaponTree = true,
+                    maxWallTree = true,
+                    wave = stoneGorgeGiantHuntWave,
+                    mapOverride = stoneGorgeGiantHuntMap,
+                    reward = new CurrencyAmount(CurrencyType.ChallengeToken, 3),
+                    budget = System.Array.Empty<CurrencyAmount>()
+                },
+                new ChallengeRule
+                {
+                    id = "gorge_avalanche",
+                    difficulty = "Hard",
+                    displayName = "Gorge Avalanche",
+                    description = "1820 goblins & 117 brutes (+15% HP, +20% speed) in 24 s, at most 4 towers",
+                    maxTowers = 4,
+                    wave = stoneGorgeAvalancheWave,
+                    mapOverride = stoneGorgeGiantHuntMap,
+                    reward = new CurrencyAmount(CurrencyType.ChallengeToken, 4),
+                    budget = new[]
+                    {
+                        new CurrencyAmount(CurrencyType.VictorySigil, 2),
+                        new CurrencyAmount(CurrencyType.KillEssence, 2200),
+                        new CurrencyAmount(CurrencyType.ChallengeToken, 9)
+                    }
+                }
+            };
+
             var levelTwoWave = ScriptableObject.CreateInstance<WaveDefinition>();
             levelTwoWave.id = "wave_02_placeholder";
             levelTwoWave.totalEnemyCount = 10000;
@@ -808,37 +908,61 @@ namespace TowerDefense.Runtime
             levelTwoPointOne.challengeReward = new CurrencyAmount(CurrencyType.ChallengeToken, 1);
             levelTwoPointOne.recommendedTactics = "Control test: the same 10,000-enemy entrance and middle as Level 2, but each lane keeps an equal three-metre exit instead of merging.";
 
-            var levelThreeWave = ScriptableObject.CreateInstance<WaveDefinition>();
-            levelThreeWave.id = "wave_03_foundation";
-            levelThreeWave.totalEnemyCount = 2040;
-            levelThreeWave.spawnInterval = 0.34f;
-            levelThreeWave.randomSpawnBurstMin = 9;
-            levelThreeWave.randomSpawnBurstMax = 20;
+            var levelThreeWave = UnityEngine.Object.Instantiate(levelOneWave);
+            levelThreeWave.id = "wave_03_split_valley";
+            levelThreeWave.continuousSpawnRate = 0f;
             levelThreeWave.enforceSpawnClearance = true;
-            levelThreeWave.entries = BuildLevelThreeWaveEntries(runner, brute, shaman, vampire, harpy, zombie);
+            var levelThreeBrute = UnityEngine.Object.Instantiate(gorgeBrute);
+            levelThreeBrute.name = "brute_level_03";
+            levelThreeBrute.maxHealth = 165f;
+            levelThreeBrute.randomHealthMin = 130f;
+            levelThreeBrute.randomHealthMax = 165f;
+            levelThreeBrute.armor = 8f;
+            levelThreeBrute.slowResistance = 0.75f;
+            levelThreeBrute.speed = 1.65f / levelThreeWave.enemySpeedMultiplier;
+            levelThreeBrute.rewardMass = 4f;
+            var levelThreeShaman = UnityEngine.Object.Instantiate(shaman);
+            levelThreeShaman.name = "shaman_level_03";
+            levelThreeShaman.speed = 2.35f / levelThreeWave.enemySpeedMultiplier;
+            levelThreeWave.entries = BuildSplitValleyWaveEntries(runner, levelThreeBrute, levelThreeShaman);
+            levelThreeWave.totalEnemyCount = 1164;
 
             var levelThree = ScriptableObject.CreateInstance<LevelDefinition>();
             levelThree.id = "level_03";
-            levelThree.displayName = "Haunted Causeway";
-            levelThree.startingLives = 14;
+            levelThree.displayName = "Split Valley";
+            levelThree.startingLives = 1;
             levelThree.wave = levelThreeWave;
+            levelThree.useDataHordePrototype = true;
+            levelThree.wallHealth = 20f;
+            levelThree.wallDistanceFromEnd = 2.5f;
+            levelThree.sceneryLayout = 4;
             levelThree.pathWaypoints = CreateLevelThreePath();
-            levelThree.groundCenter = new Vector3(0f, -0.08f, 1f);
-            levelThree.groundSize = new Vector3(150f, 0.1f, 84f);
+            levelThree.pathWaypointWidths = CreateLevelThreePrimaryWidths();
+            levelThree.secondaryPathWaypoints = CreateLevelThreeSecondaryPath();
+            levelThree.secondaryPathWaypointWidths = CreateLevelThreeSecondaryWidths();
+            levelThree.tertiaryPathWaypoints = CreateLevelThreeAmbushPath();
+            levelThree.tertiaryPathWaypointWidths = CreateLevelThreeAmbushWidths();
+            levelThree.useSquarePathCorners = false;
+            levelThree.roadWidth = 4f;
+            // Warm ochre canyon clay on reddish-ochre prehistoric badlands rock.
+            levelThree.roadDirtColor = new Color(0.58f, 0.45f, 0.34f, 1f);
+            levelThree.groundColor = new Color(0.42f, 0.31f, 0.23f, 1f);
+            levelThree.groundCenter = new Vector3(2f, -0.08f, -4f);
+            levelThree.groundSize = new Vector3(96f, 0.1f, 54f);
             levelThree.environmentTilePackage = EnvironmentTilePackageId.Prehistoric;
-            levelThree.cameraPosition = new Vector3(0f, 50f, -38f);
-            levelThree.cameraFieldOfView = 52f;
-            levelThree.cameraMinHeight = 12f;
-            levelThree.cameraMaxHeight = 120f;
-            levelThree.cameraPanSpeed = 48f;
-            levelThree.cameraMouseDragSensitivity = 5.9f;
-            levelThree.cameraMinBounds = new Vector2(-74f, -41f);
-            levelThree.cameraMaxBounds = new Vector2(74f, 41f);
+            levelThree.cameraPosition = new Vector3(4f, 58f, -44f);
+            levelThree.cameraFieldOfView = 48f;
+            levelThree.cameraMinHeight = 10f;
+            levelThree.cameraMaxHeight = 85f;
+            levelThree.cameraPanSpeed = 36f;
+            levelThree.cameraMouseDragSensitivity = 8f;
+            levelThree.cameraMinBounds = new Vector2(-44f, -34f);
+            levelThree.cameraMaxBounds = new Vector2(46f, 24f);
             levelThree.firstClearReward = new CurrencyAmount(CurrencyType.VictorySigil, 1);
             levelThree.replayReward = new CurrencyAmount(CurrencyType.KillEssence, 16);
             levelThree.bossClearReward = new CurrencyAmount(CurrencyType.BossCore, 1);
             levelThree.challengeReward = new CurrencyAmount(CurrencyType.ChallengeToken, 1);
-            levelThree.recommendedTactics = "A long experimental route for mixed enemy roles. Use anti-air coverage before Harpies appear, preserve burst damage for Witch Shamans, and avoid relying only on frontline units once Vampires and Zombies enter the stream.";
+            levelThree.recommendedTactics = "Double-hourglass canyon: two western streams collide in the cauldron, split around the central plateau, and face a southern ambush. Snipe Shamans behind the Brutes.";
 
             var levelFourWave = ScriptableObject.CreateInstance<WaveDefinition>();
             levelFourWave.id = "wave_04_stress_test";
@@ -1098,21 +1222,21 @@ namespace TowerDefense.Runtime
                 TreeNode("slingers_range", "Long Cords", "Slingers reach further.", "slingers|range", new Vector2(-571f, 13f), 6, CurrencyType.KillEssence, 4, 1.25f, "slingers_unlock", false,
                     TreeEffect(UpgradeEffectType.TowerRangeFlat, 0.4f, "slingers")),
                 // Specials toned down (user, 2026-11-24): each alone won level 2 at once. TEMPORARY numbers.
-                TreeNode("slingers_stun", "Stunning Stones", "Special: a stone sometimes (12%) stuns the goblin it hits and up to 6 around it, for 0.7 s; those around take 8% of the stone.", "stun", new Vector2(-674f, 153f), 1, CurrencyType.ChallengeToken, 2, 1.2f, "slingers_unlock", true,
+                TreeNode("slingers_stun", "Stunning Stones", "Special: a stone sometimes (12%) stuns the goblin it hits and up to 6 around it, for 0.7 s; those around take 8% of the stone.", "stun", new Vector2(-674f, 153f), 1, CurrencyType.ChallengeToken, 3, 1.2f, "slingers_unlock", true,
                     TreeEffect(UpgradeEffectType.TowerStunChancePercent, 12f, "slingers"), TreeEffect(UpgradeEffectType.TowerStunSecondsFlat, 0.7f, "slingers"),
                     TreeEffect(UpgradeEffectType.TowerStunTargetsFlat, 6f, "slingers"), // a group (user, 2026-11-28)
                     TreeEffect(UpgradeEffectType.TowerStunShockPercent, 8f, "slingers")), // and a shock (user, 2026-11-28: it did nothing)
-                RankCosts(TreeNode("slingers_stun_chance", "Sure Stun", "Stunning Stones: +4% chance to stun.", "stun|up", new Vector2(-777f, 120f), 5, CurrencyType.KillEssence, 12, 1.385f, "slingers_stun", false,
-                    TreeEffect(UpgradeEffectType.TowerStunChancePercent, 4f, "slingers")), 12, 17, 23, 32, 44),
-                RankCosts(TreeNode("slingers_stun_time", "Long Daze", "Stunning Stones: the stun lasts 0.15 s longer.", "stun|time", new Vector2(-762f, 29f), 5, CurrencyType.KillEssence, 10, 1.295f, "slingers_stun", false,
-                    TreeEffect(UpgradeEffectType.TowerStunSecondsFlat, 0.15f, "slingers")), 10, 13, 17, 22, 28),
+                RankCosts(TreeNode("slingers_stun_chance", "Sure Stun", "Stunning Stones: +4% chance to stun.", "stun|up", new Vector2(-777f, 120f), 5, CurrencyType.KillEssence, 18, 1.385f, "slingers_stun", false,
+                    TreeEffect(UpgradeEffectType.TowerStunChancePercent, 4f, "slingers")), 18, 26, 35, 48, 66),
+                RankCosts(TreeNode("slingers_stun_time", "Long Daze", "Stunning Stones: the stun lasts 0.15 s longer.", "stun|time", new Vector2(-762f, 29f), 5, CurrencyType.KillEssence, 15, 1.295f, "slingers_stun", false,
+                    TreeEffect(UpgradeEffectType.TowerStunSecondsFlat, 0.15f, "slingers")), 15, 20, 26, 33, 42),
                 TreeNode("slingers_ricochet", "Ricochet", $"Special: a 12% chance that the stone bounces on to one more goblin for {balanceTuning.towers.ricochetBaseDamagePercent:0.#}% of the hit.", "ricochet", new Vector2(-514f, 296f), 1, CurrencyType.ChallengeToken, 2, 1.2f, "slingers_unlock", true,
                     TreeEffect(UpgradeEffectType.TowerRicochetBouncesFlat, 1f, "slingers"), TreeEffect(UpgradeEffectType.TowerRicochetDamagePercent, balanceTuning.towers.ricochetBaseDamagePercent, "slingers"), TreeEffect(UpgradeEffectType.TowerRicochetChancePercent, 12f, "slingers")),
                 RankCosts(TreeNode("slingers_ricochet_bounces", "Skipping Stones", "Ricochet: one more bounce.", "ricochet|plus", new Vector2(-418f, 358f), 2, CurrencyType.KillEssence, 66, 1.5f, "slingers_ricochet", false,
                     TreeEffect(UpgradeEffectType.TowerRicochetBouncesFlat, 1f, "slingers")), 66, 148),
                 TreeNode("slingers_ricochet_damage", "Lucky Bounce", $"Ricochet: +5% bounce chance (up to 37%) and +{balanceTuning.towers.ricochetStepDamagePercent:0.#}% bounce damage.", "ricochet|up", new Vector2(-605f, 357f), 5, CurrencyType.KillEssence, 14, 1.35f, "slingers_ricochet", false,
                     TreeEffect(UpgradeEffectType.TowerRicochetChancePercent, 5f, "slingers"), TreeEffect(UpgradeEffectType.TowerRicochetDamagePercent, balanceTuning.towers.ricochetStepDamagePercent, "slingers")),
-                TreeNode("slingers_shrapnel", "Shrapnel", "Special: a 8% chance that the stone bursts: a pebble flies on and hits 1 goblin behind the target for 38% of the hit; each further pebble hits for 38% of the one before.", "shrapnel", new Vector2(-583f, 215f), 1, CurrencyType.ChallengeToken, 2, 1.2f, "slingers_unlock", true,
+                TreeNode("slingers_shrapnel", "Shrapnel", "Special: an 8% chance that the stone bursts: a pebble flies on and hits 1 goblin behind the target for 38% of the hit; each further pebble hits for 38% of the one before.", "shrapnel", new Vector2(-583f, 215f), 1, CurrencyType.ChallengeToken, 2, 1.2f, "slingers_unlock", true,
                     TreeEffect(UpgradeEffectType.TowerShrapnelTargetsFlat, 1f, "slingers"), TreeEffect(UpgradeEffectType.TowerShrapnelDamagePercent, 38f, "slingers"), TreeEffect(UpgradeEffectType.TowerShrapnelChancePercent, 8f, "slingers")), // 1 goblin, up to 3, each pebble half the one before (user, 2026-11-27; were 2 goblins at 25%)
                 // Up to 5 pebbles, each rank 240% dearer than the one before (user, 2026-12-01; was up to 3 from 6).
                 RankCosts(TreeNode("slingers_shrapnel_count", "More Pebbles", "Shrapnel: one more pebble, one more goblin (up to 5).", "shrapnel|plus", new Vector2(-680f, 276f), 4, CurrencyType.KillEssence, 8, 3.4f, "slingers_shrapnel", false,
@@ -1156,7 +1280,7 @@ namespace TowerDefense.Runtime
                     12, 22, 32, 42, 52),
                 WithExtraCost(TreeNode("mammoth_unlock", "Tamed Mammoth", "A mammoth that charges into the horde, trampling and throwing goblins aside. Costs a Victory Sigil and 4 Challenge Sigils.", "mammoth", new Vector2(484f, 129f), 1, CurrencyType.VictorySigil, 1, 1.2f, "volley_core", true,
                     TreeEffect(UpgradeEffectType.UnlockTower, 1f, "mammoth")), CurrencyType.ChallengeToken, 4),
-                TreeNode("mammoth_damage", "Heavy Tread", "The mammoth tramples harder while charging (does not affect fighting after the charge).", "mammoth|damage", new Vector2(662f, 193f), 10, CurrencyType.KillEssence, 6, 1.4f, "mammoth_unlock", false,
+                TreeNode("mammoth_damage", "Heavy Tread", "The mammoth tramples harder while charging (does not affect fighting after the charge).", "mammoth|damage", new Vector2(662f, 193f), 10, CurrencyType.KillEssence, 8, 1.22f, "mammoth_unlock", false,
                     TreeEffect(UpgradeEffectType.TowerDamagePercent, 19f, "mammoth")),
                 TreeNode("mammoth_health", "Thick Fur", "The mammoth has 6 more health.", "mammoth|health", new Vector2(298f, 224f), 8, CurrencyType.KillEssence, 5, 1.2f, "mammoth_unlock", false,
                     TreeEffect(UpgradeEffectType.TowerHealthFlat, 6f, "mammoth")),
@@ -1219,16 +1343,16 @@ namespace TowerDefense.Runtime
                     TreeEffect(UpgradeEffectType.BarracksUnitBlockFlat, 1f, "cave")),
                 TreeNode("cave_respawn", "Quick Tribe", "A new caveman comes out 10% sooner.", "cave|cooldown", new Vector2(-780f, -260f), 5, CurrencyType.KillEssence, 6, 1.5f, "cave_health", false,
                     TreeEffect(UpgradeEffectType.BarracksRespawnCooldownPercent, 10f, "cave")),
-                TreeNode("cave_shields", "Shields", "Special: the cavemen carry shields and take 25% less damage.", "shield", new Vector2(-627f, -87f), 1, CurrencyType.ChallengeToken, 1, 1.2f, "cave_unlock", true,
-                    TreeEffect(UpgradeEffectType.TowerUnitDamageReductionPercent, 25f, "cave")),
-                TreeNode("cave_shields_strong", "Stronger Shields", "Shields: 5% less damage taken.", "shield|up", new Vector2(-767f, -75f), 5, CurrencyType.KillEssence, 8, 1.4f, "cave_shields", false,
-                    TreeEffect(UpgradeEffectType.TowerUnitDamageReductionPercent, 5f, "cave")),
+                TreeNode("cave_shields", "Shields", "Special: the cavemen carry shields and take 15% less damage.", "shield", new Vector2(-627f, -87f), 1, CurrencyType.ChallengeToken, 2, 1.2f, "cave_unlock", true,
+                    TreeEffect(UpgradeEffectType.TowerUnitDamageReductionPercent, 15f, "cave")),
+                TreeNode("cave_shields_strong", "Stronger Shields", "Shields: 3% less damage taken.", "shield|up", new Vector2(-767f, -75f), 5, CurrencyType.KillEssence, 8, 1.4f, "cave_shields", false,
+                    TreeEffect(UpgradeEffectType.TowerUnitDamageReductionPercent, 3f, "cave")),
                 // Spiked shields (user, 2026-11-27; was Hide Armour, 0.5 less damage a blow): 10% of each
                 // blow a rank goes back to the one who struck. TEMPORARY numbers.
                 TreeNode("cave_shields_hide", "Spiked Shields", "Shields: 10% of each blow goes back to the attacker.", "shield|plus", new Vector2(-725f, -165f), 5, CurrencyType.KillEssence, 8, 1.4f, "cave_shields", false,
                     TreeEffect(UpgradeEffectType.TowerUnitThornsPercent, 10f, "cave")),
-                TreeNode("cave_chief", "Chief", "Special: the chief always comes out first: 90 health, 30% harder and 20% faster blows that hit 4 goblins at once, holds three times as many goblins, and cavemen near him hit 20% harder.", "chief", new Vector2(-403f, -296f), 1, CurrencyType.ChallengeToken, 3, 1.2f, "cave_unlock", true,
-                    TreeEffect(UpgradeEffectType.TowerChiefAuraPercent, 20f, "cave")),
+                TreeNode("cave_chief", "Chief", "Special: the chief always comes out first: 75 health, 10% harder blows that hit 2 goblins at once, holds 2.5 times as many goblins, and cavemen near him hit 10% harder.", "chief", new Vector2(-403f, -296f), 1, CurrencyType.ChallengeToken, 3, 1.2f, "cave_unlock", true,
+                    TreeEffect(UpgradeEffectType.TowerChiefAuraPercent, 10f, "cave")),
                 TreeNode("cave_chief_aura", "War Cry", "Chief: the cavemen near him hit 10% harder.", "chief|up", new Vector2(-275f, -345f), 5, CurrencyType.KillEssence, 6, 1.6f, "cave_chief", false,
                     TreeEffect(UpgradeEffectType.TowerChiefAuraPercent, 10f, "cave")),
                 TreeNode("cave_chief_health", "Old Warrior", "Chief: 8% more health.", "chief|health", new Vector2(-199f, -283f), 10, CurrencyType.KillEssence, 12, 1.5f, "cave_chief", false,
@@ -1236,7 +1360,7 @@ namespace TowerDefense.Runtime
                 TreeNode("cave_torches", "Torches", "Special: each blow of a caveman sets up to 6 goblins around burning, 2.5 damage a second for 3 s.", "torch", new Vector2(-533f, -259f), 1, CurrencyType.ChallengeToken, 3, 1.2f, "cave_unlock", true,
                     TreeEffect(UpgradeEffectType.TowerTorchBurnDamagePerSecondFlat, 2.5f, "cave"), TreeEffect(UpgradeEffectType.TowerTorchBurnSecondsFlat, 3f, "cave"),
                     TreeEffect(UpgradeEffectType.TowerTorchTargetsFlat, 6f, "cave")), // a group (user, 2026-11-28)
-                TreeNode("cave_torches_hot", "Hot Embers", "Torches: +10% burn damage a second.", "torch|up", new Vector2(-632f, -325f), 10, CurrencyType.KillEssence, 12, 1.4f, "cave_torches", false,
+                TreeNode("cave_torches_hot", "Hot Embers", "Torches: +0.25 burn damage a second (up to 5.0).", "torch|up", new Vector2(-632f, -325f), 10, CurrencyType.KillEssence, 12, 1.4f, "cave_torches", false,
                     TreeEffect(UpgradeEffectType.TowerTorchBurnDamagePerSecondFlat, 0.25f, "cave")),
                 TreeNode("cave_torches_long", "Pitch", "Torches: the burn lasts 0.5 s longer.", "torch|time", new Vector2(-499f, -356f), 5, CurrencyType.KillEssence, 10, 1.8f, "cave_torches", false,
                     TreeEffect(UpgradeEffectType.TowerTorchBurnSecondsFlat, 0.5f, "cave")),
@@ -1282,7 +1406,7 @@ namespace TowerDefense.Runtime
                 // Keen Eye 2% a rank, 10 ranks, same price growth (user, 2026-11-27; was 5% x5).
                 TreeNode("spear_precise_chance", "Keen Eye", "Precise Strike: 2% more chance.", "crit|plus", new Vector2(-195f, 233f), 10, CurrencyType.KillEssence, 6, 1.25f, "spear_precise", false,
                     TreeEffect(UpgradeEffectType.ActiveWeaponCritChancePercent, 2f)),
-                TreeNode("spear_precise_damage", "Deep Wound", "Precise Strike: +25% spear damage per upgrade.", "crit|up", new Vector2(-243f, 112f), 10, CurrencyType.KillEssence, 8, 1.22f, "spear_precise", false,
+                TreeNode("spear_precise_damage", "Deep Wound", "Precise Strike: +25% critical damage per rank (up to 5.5x).", "crit|up", new Vector2(-243f, 112f), 10, CurrencyType.KillEssence, 8, 1.22f, "spear_precise", false,
                     TreeEffect(UpgradeEffectType.ActiveWeaponCritMultiplierFlat, 0.25f)), // +25% x10 (8 -> 48 KE)
             };
             SkillTreeJsonOverride.ApplyTo(tree);
@@ -1363,6 +1487,74 @@ namespace TowerDefense.Runtime
             arm.CopyTo(points, 0);
             shared.CopyTo(points, arm.Length);
             return points;
+        }
+
+        private static Vector3[] CreateStoneGorgeSmoothPath(bool left)
+        {
+            var raw = left
+                ? new[]
+                {
+                    new Vector3(-10f, 0f, 23f),
+                    new Vector3(-10f, 0f, 12f),
+                    new Vector3(0f, 0f, 12f),
+                    new Vector3(0f, 0f, -12f),
+                    new Vector3(10f, 0f, -12f),
+                    new Vector3(10f, 0f, -20f),
+                    new Vector3(40.5f, 0f, -20f)
+                }
+                : new[]
+                {
+                    new Vector3(6f, 0f, 23f),
+                    new Vector3(6f, 0f, 12f),
+                    new Vector3(0f, 0f, 12f),
+                    new Vector3(0f, 0f, -12f),
+                    new Vector3(10f, 0f, -12f),
+                    new Vector3(10f, 0f, -20f),
+                    new Vector3(40.5f, 0f, -20f)
+                };
+            return SmoothPolylineCorners(raw, 3.2f, 5);
+        }
+
+        private static Vector3[] SmoothPolylineCorners(Vector3[] corners, float radius, int arcSegments)
+        {
+            if (corners == null || corners.Length < 3)
+            {
+                return corners;
+            }
+
+            var result = new List<Vector3> { corners[0] };
+            for (var i = 1; i < corners.Length - 1; i++)
+            {
+                var a = corners[i - 1];
+                var b = corners[i];
+                var c = corners[i + 1];
+                var inVec = b - a;
+                var outVec = c - b;
+                var inLen = inVec.magnitude;
+                var outLen = outVec.magnitude;
+                if (inLen < 0.01f || outLen < 0.01f)
+                {
+                    result.Add(b);
+                    continue;
+                }
+
+                var d = Mathf.Min(radius, inLen * 0.45f, outLen * 0.45f);
+                var p1 = b - (inVec / inLen) * d;
+                var p2 = b + (outVec / outLen) * d;
+                for (var s = 0; s <= arcSegments; s++)
+                {
+                    var t = s / (float)arcSegments;
+                    var u = 1f - t;
+                    var p = (u * u) * p1 + (2f * u * t) * b + (t * t) * p2;
+                    if ((p - result[result.Count - 1]).sqrMagnitude > 0.0001f)
+                    {
+                        result.Add(p);
+                    }
+                }
+            }
+
+            result.Add(corners[corners.Length - 1]);
+            return result.ToArray();
         }
 
         // +240 goblins and +40 brutes (user, 2026-11-27: still too easy; were 460 and 36), then 30%
@@ -1508,23 +1700,96 @@ namespace TowerDefense.Runtime
             };
         }
 
+        // Level 3 — Split Valley (double hourglass with central cauldron, split around the high
+        // central plateau, and a short southern ambush chute):
+        //   Primary (Entrance A -> Cauldron -> narrow 2.4 m North Shortcut -> Final Neck): ~93.2 m
+        //   Secondary (Entrance B -> Cauldron -> wide 4.2 m South Bend -> Final Neck): ~104.9 m
+        //   Tertiary (Entrance C Ambush -> South Bend -> Final Neck): ~52 m to the wall
         private static Vector3[] CreateLevelThreePath()
         {
             return new[]
             {
-                new Vector3(-62f, 0f, 17f),
-                new Vector3(-48f, 0f, 17f),
-                new Vector3(-36f, 0f, 6f),
-                new Vector3(-24f, 0f, -14f),
-                new Vector3(-7f, 0f, -18f),
-                new Vector3(8f, 0f, -7f),
-                new Vector3(-2f, 0f, 12f),
-                new Vector3(17f, 0f, 23f),
-                new Vector3(38f, 0f, 19f),
-                new Vector3(48f, 0f, 2f),
-                new Vector3(36f, 0f, -20f),
-                new Vector3(55f, 0f, -24f),
-                new Vector3(66f, 0f, -10f)
+                new Vector3(-39f, 0f, 12f),
+                new Vector3(-22f, 0f, 12f),
+                new Vector3(-14f, 0f, 2f),
+                new Vector3(4f, 0f, 2f),
+                new Vector3(8f, 0f, 8f),
+                new Vector3(17f, 0f, 8f),
+                new Vector3(21f, 0f, 2f),
+                new Vector3(43f, 0f, 2f)
+            };
+        }
+
+        private static float[] CreateLevelThreePrimaryWidths()
+        {
+            return new[] { 4.0f, 4.0f, 5.0f, 5.0f, 2.4f, 2.4f, 4.0f, 4.0f };
+        }
+
+        private static Vector3[] CreateLevelThreeSecondaryPath()
+        {
+            return new[]
+            {
+                new Vector3(-42f, 0f, -10f),
+                new Vector3(-24f, 0f, -10f),
+                new Vector3(-20f, 0f, -6f),
+                new Vector3(-14f, 0f, 2f),
+                new Vector3(4f, 0f, 2f),
+                new Vector3(8f, 0f, -8f),
+                new Vector3(18f, 0f, -8f),
+                new Vector3(21f, 0f, 2f),
+                new Vector3(43f, 0f, 2f)
+            };
+        }
+
+        private static float[] CreateLevelThreeSecondaryWidths()
+        {
+            return new[] { 4.0f, 4.0f, 4.0f, 5.0f, 5.0f, 4.2f, 4.2f, 4.0f, 4.0f };
+        }
+
+        private static Vector3[] CreateLevelThreeAmbushPath()
+        {
+            return new[]
+            {
+                new Vector3(10f, 0f, -24.5f),
+                new Vector3(10f, 0f, -15f),
+                new Vector3(13f, 0f, -8f),
+                new Vector3(18f, 0f, -8f),
+                new Vector3(21f, 0f, 2f),
+                new Vector3(43f, 0f, 2f)
+            };
+        }
+
+        private static float[] CreateLevelThreeAmbushWidths()
+        {
+            return new[] { 3.6f, 3.6f, 4.2f, 4.2f, 4.0f, 4.0f };
+        }
+
+        // Level 3 wave (38 s spawn):
+        //   Entrance A (top left, continuous 0-38 s): 410 Runners, 36 Brutes, 14 Shamans
+        //   Entrance B (bottom left, continuous 0-38 s): 410 Runners, 36 Brutes, 14 Shamans
+        //   Entrance C (southern ambush, starts after 22 s): 220 Runners, 16 Brutes, 8 Shamans
+        //   Total: 1040 Runners + 88 Brutes + 36 Shamans = 1164 enemies.
+        private static WaveEntry[] BuildSplitValleyWaveEntries(
+            EnemyDefinition runner,
+            EnemyDefinition brute,
+            EnemyDefinition shaman)
+        {
+            return new[]
+            {
+                // Entrance A (top left): continuous stream with zero pauses across 0-38 s.
+                new WaveEntry { enemy = runner, count = 410, entrance = 1, startTime = 0.0f,  duration = 38.0f },
+                new WaveEntry { enemy = brute,  count = 36,  entrance = 1, startTime = 1.5f,  duration = 28.5f },
+                new WaveEntry { enemy = shaman, count = 14,  entrance = 1, startTime = 5.0f,  duration = 31.0f },
+
+                // Entrance B (bottom left): identical continuous stream with zero pauses across 0-38 s.
+                new WaveEntry { enemy = runner, count = 410, entrance = 2, startTime = 0.0f,  duration = 38.0f },
+                new WaveEntry { enemy = brute,  count = 36,  entrance = 2, startTime = 1.5f,  duration = 28.5f },
+                new WaveEntry { enemy = shaman, count = 14,  entrance = 2, startTime = 5.0f,  duration = 31.0f },
+
+                // Entrance C (southern ambush chute): unleashes after the 22nd second (22-38 s).
+                new WaveEntry { enemy = runner, count = 220, entrance = 3, startTime = 22.0f, duration = 16.0f },
+                new WaveEntry { enemy = brute,  count = 16,  entrance = 3, startTime = 22.2f, duration = 11.8f },
+                new WaveEntry { enemy = shaman, count = 8,   entrance = 3, startTime = 22.8f, duration = 13.7f }
             };
         }
 

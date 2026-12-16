@@ -170,7 +170,7 @@ namespace TowerDefense.Runtime
         /// bones. Open ground stays along the long straight and by the gap, where a mammoth pen or
         /// a cave would go, without forcing them there.
         /// </summary>
-        public static LevelScenery CreateStoneGorge(Transform parent, PathRoute route, Rect area)
+        public static LevelScenery CreateStoneGorge(Transform parent, PathRoute route, Rect area, bool includeGapRocks = true)
         {
             var root = new GameObject("LevelScenery").AddComponent<LevelScenery>();
             root.route = route;
@@ -224,11 +224,14 @@ namespace TowerDefense.Runtime
             }
 
             // Rock walls on both sides of the gap, so it reads as a narrow passage.
-            for (var x = 2.6f; x <= 7.4f; x += 1.6f)
+            if (includeGapRocks)
             {
-                // Spaced out for the 2 m gap (was 1.4 m out for the 1 m gap).
-                root.Rock(new Vector3(x, 0f, -12f + 1.9f + Jitter(random, 0.1f)), 1.3f, random, true);
-                root.Rock(new Vector3(x, 0f, -12f - 1.9f + Jitter(random, 0.1f)), 1.3f, random, true);
+                for (var x = 2.6f; x <= 7.4f; x += 1.6f)
+                {
+                    // Spaced out for the 2 m gap (was 1.4 m out for the 1 m gap).
+                    root.Rock(new Vector3(x, 0f, -12f + 1.9f + Jitter(random, 0.1f)), 1.3f, random, true);
+                    root.Rock(new Vector3(x, 0f, -12f - 1.9f + Jitter(random, 0.1f)), 1.3f, random, true);
+                }
             }
 
             // A few boulders and stones on open ground.
@@ -262,6 +265,151 @@ namespace TowerDefense.Runtime
             }
 
             return root;
+        }
+
+        /// <summary>
+        /// Level 3 — Split Valley: a warm red-ochre prehistoric canyon with a jagged rock spire
+        /// splitting the horde after the central cauldron, a clear high plateau between the north
+        /// shortcut and the wide south bend, shaman totems marking the southern ambush chute,
+        /// mammoth bones, and dry canyon scrub.
+        /// </summary>
+        public static LevelScenery CreateSplitValley(Transform parent, PathRoute route, Rect area)
+        {
+            var root = new GameObject("LevelScenery").AddComponent<LevelScenery>();
+            root.route = route;
+            All.Add(root);
+            root.transform.SetParent(parent, false);
+            var random = new System.Random(20261216);
+
+            // Outer canyon walls in warm terracotta/ochre stone framing the valley.
+            var outer = new Rect(area.xMin - 14f, area.yMin - 12f, area.width + 28f, area.height + 24f);
+            for (var x = outer.xMin; x < outer.xMax; x += 2.6f)
+            {
+                for (var z = outer.yMin; z < outer.yMax; z += 2.6f)
+                {
+                    var p = new Vector3(x + Jitter(random, 1f), 0f, z + Jitter(random, 1f));
+                    var inside = area.Contains(new Vector2(p.x, p.z));
+                    var edge = Mathf.Min(p.x - area.xMin, area.xMax - p.x, p.z - area.yMin, area.yMax - p.z);
+                    var chance = inside ? (edge < 3.2f ? 0.42f : 0f) : 0.84f;
+                    if (random.NextDouble() > chance || route.IsInsideCorridor(p, inside ? 5.5f : 2.3f))
+                    {
+                        continue;
+                    }
+
+                    // Keep the central tower plateau and final neck buildable areas clear.
+                    if (p.x > 6f && p.x < 22f && p.z > -6f && p.z < 6f)
+                    {
+                        continue;
+                    }
+
+                    var size = 1.7f + (float)random.NextDouble() * 1.9f;
+                    root.CanyonRock(p, size, random, inside);
+                }
+            }
+
+            // Central plateau visual terrace slab (slightly elevated flat stone trim, towers stand freely on it).
+            var plateauTrim = new GameObject("CentralPlateauTrim").transform;
+            plateauTrim.SetParent(root.transform, false);
+            plateauTrim.position = new Vector3(13f, 0f, 0.5f);
+            root.Part(plateauTrim, PrimitiveType.Cylinder, new Color(0.49f, 0.37f, 0.27f, 1f),
+                new Vector3(0f, 0.015f, 0f), new Vector3(9.6f, 0.03f, 7.6f));
+            root.Part(plateauTrim, PrimitiveType.Cylinder, new Color(0.54f, 0.41f, 0.30f, 1f),
+                new Vector3(0f, 0.025f, 0f), new Vector3(8.4f, 0.025f, 6.4f));
+
+            // Jagged splitting rock spire right where the Cauldron forks into the North Shortcut and South Bend.
+            root.CanyonRock(new Vector3(7.4f, 0f, 1.3f), 1.35f, random, true);
+            root.CanyonRock(new Vector3(8.2f, 0f, 2.2f), 0.85f, random, true);
+
+            // Narrow North Shortcut outer ridge rocks (north side only, leaving the central plateau open).
+            for (var x = 8.5f; x <= 17.5f; x += 2.2f)
+            {
+                var p = new Vector3(x + Jitter(random, 0.25f), 0f, 10.6f + Jitter(random, 0.25f));
+                if (!route.IsInsideCorridor(p, 0.8f))
+                {
+                    root.CanyonRock(p, 1.15f + (float)random.NextDouble() * 0.45f, random, true);
+                }
+            }
+
+            // Shaman totems flanking the southern ambush chute (Entrance C) and the western approaches.
+            root.ShamanTotem(new Vector3(7.0f, 0f, -18.5f), random);
+            root.ShamanTotem(new Vector3(13.2f, 0f, -17.5f), random);
+            root.ShamanTotem(new Vector3(14.5f, 0f, -12.8f), random);
+            root.ShamanTotem(new Vector3(-28f, 0f, 16.0f), random);
+            root.ShamanTotem(new Vector3(-30f, 0f, -14.5f), random);
+
+            // Mammoth skeletons & hunting camp ruins in safe scenic pockets.
+            root.MammothBones(new Vector3(-25f, 0f, 1.5f), random);
+            root.MammothBones(new Vector3(28f, 0f, -12.5f), random);
+            root.HuntingCamp(new Vector3(30f, 0f, 13.5f), random);
+
+            // Scattered canyon stones and dry scrub tufts across open ground.
+            for (var i = 0; i < 36; i++)
+            {
+                var p = new Vector3(Mathf.Lerp(area.xMin, area.xMax, (float)random.NextDouble()), 0f,
+                    Mathf.Lerp(area.yMin, area.yMax, (float)random.NextDouble()));
+                if (p.x > 7.5f && p.x < 19.5f && p.z > -5f && p.z < 5.5f)
+                {
+                    continue;
+                }
+
+                var big = i < 6;
+                if (route.IsInsideCorridor(p, big ? 4.8f : 1.3f))
+                {
+                    continue;
+                }
+
+                root.CanyonRock(p, big ? 1.1f + (float)random.NextDouble() * 0.7f : 0.28f + (float)random.NextDouble() * 0.38f, random, true);
+            }
+
+            for (var i = 0; i < 40; i++)
+            {
+                var p = new Vector3(Mathf.Lerp(area.xMin, area.xMax, (float)random.NextDouble()), 0f,
+                    Mathf.Lerp(area.yMin, area.yMax, (float)random.NextDouble()));
+                if (route.IsInsideCorridor(p, 0.9f))
+                {
+                    continue;
+                }
+
+                root.Bush(p, 0.32f + (float)random.NextDouble() * 0.32f, random);
+            }
+
+            return root;
+        }
+
+        private void CanyonRock(Vector3 position, float size, System.Random random, bool blocksTowers)
+        {
+            var go = new GameObject("CanyonRock");
+            go.transform.SetParent(transform, false);
+            go.transform.position = position;
+            go.transform.rotation = Quaternion.Euler(0f, (float)random.NextDouble() * 360f, 0f);
+            var shade = (float)random.NextDouble() * 0.10f;
+            var colour = new Color(0.52f - shade, 0.34f - shade * 0.7f, 0.24f - shade * 0.5f, 1f);
+            var scale = new Vector3(size * (0.9f + (float)random.NextDouble() * 0.35f),
+                size * (0.75f + (float)random.NextDouble() * 0.55f),
+                size * (0.9f + (float)random.NextDouble() * 0.35f));
+            Mesh(go.transform, RockMesh, colour, Vector3.up * (scale.y * 0.25f), scale);
+            if (blocksTowers && size > 0.9f)
+            {
+                Blocked.Add(new Vector3(position.x, position.z, 0.65f * size));
+            }
+        }
+
+        private void ShamanTotem(Vector3 position, System.Random random)
+        {
+            var totem = new GameObject("ShamanTotem").transform;
+            totem.SetParent(transform, false);
+            totem.position = position;
+            totem.rotation = Quaternion.Euler(0f, (float)random.NextDouble() * 360f, 0f);
+
+            var wood = new Color(0.32f, 0.22f, 0.14f, 1f);
+            var bone = new Color(0.84f, 0.80f, 0.70f, 1f);
+            var glow = new Color(0.26f, 0.88f, 0.42f, 1f);
+            Part(totem, PrimitiveType.Cylinder, wood, new Vector3(0f, 1.05f, 0f), new Vector3(0.24f, 1.05f, 0.24f));
+            Part(totem, PrimitiveType.Cube, wood, new Vector3(0f, 1.55f, 0f), new Vector3(1.1f, 0.14f, 0.16f));
+            Part(totem, PrimitiveType.Sphere, bone, new Vector3(0f, 2.05f, 0f), new Vector3(0.42f, 0.46f, 0.38f));
+            // Glowing shamanic emerald spirit stone at the top of the totem.
+            Part(totem, PrimitiveType.Sphere, glow, new Vector3(0f, 2.48f, 0f), new Vector3(0.22f, 0.28f, 0.22f));
+            Blocked.Add(new Vector3(position.x, position.z, 0.75f));
         }
 
         // Three hide tents round a cold fire ring.

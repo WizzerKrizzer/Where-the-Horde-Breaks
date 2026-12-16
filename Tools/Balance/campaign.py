@@ -6,7 +6,7 @@ python campaign.py            level 1, then the level 2 table
 """
 import sys
 from multiprocessing import Pool
-from sim import Model, LEVEL1, LEVEL2, run, LAST
+from sim import Model, LEVEL1, LEVEL2, LEVEL3, run, LAST
 from tree import NODES, TOWER_NODES, stats
 
 def _load_model():
@@ -72,7 +72,7 @@ def value(level, r, seeds):
 
 
 def _value(level, r, seeds):
-    total = level.runners + level.brutes
+    total = level.runners + level.brutes + getattr(level, "shamans", 0)
     v = 0.0
     for s in seeds:
         won, mass, kills, sec = run(level, stats(r), MODEL, s, smooth=True)
@@ -115,7 +115,7 @@ def buy(level, r, ke, seeds, runs_left=10, crew_cap=0, spear_crew_cap=0):
     ranked.sort(reverse=True)
     bought = False
     best_ratio = ranked[0][0] if ranked else 0.0
-    est_run_ke = max(30, int((level.runners + level.brutes * 3) * 0.08) + 3 * r.get("essence_gatherers", 0))
+    est_run_ke = max(30, int((level.runners + level.brutes * 3 + getattr(level, "shamans", 0) * 5) * 0.08) + 3 * r.get("essence_gatherers", 0))
     max_upgrade_ke = max(
         (node_ke_price(nid, r.get(nid, 0)) for nid in NODES
          if can_buy(r, nid, None, crew_cap, spear_crew_cap, level.name) and nid not in TOWER_UNLOCKS),
@@ -241,9 +241,9 @@ def main():
         print(f"{tower:16s} {plan_name:36s} {shown:14s} {flag}")
 
 
-GENERAL = {"slingers_stun": 2, "slingers_ricochet": 2, "slingers_shrapnel": 2, "spear_auto": 1,
+GENERAL = {"slingers_stun": 3, "slingers_ricochet": 2, "slingers_shrapnel": 2, "spear_auto": 1,
            "spear_heavy": 4, "spear_volley": 4, "spear_precise": 2}
-OWN = {None: {}, "cave": {"cave_shields": 1, "cave_chief": 3, "cave_torches": 3},
+OWN = {None: {}, "cave": {"cave_shields": 2, "cave_chief": 3, "cave_torches": 3},
        "spear": {"spear_poison": 2, "spear_pierce": 3, "spear_big_game": 3},
        "mammoth": {"mammoth_rage": 2, "mammoth_riders": 2, "mammoth_armor": 2, "mammoth_slam": 3}}
 SHORT = {"slingers_stun": "Stun", "slingers_ricochet": "Ricochet", "slingers_shrapnel": "Shrapnel",

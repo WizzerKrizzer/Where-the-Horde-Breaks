@@ -126,7 +126,15 @@ namespace TowerDefense.Runtime
         private Vector3 roadStart;
         private Vector3 restPosition;
         private Vector3 fallStart;
+        private int beastIndex;
+        private float laneStartOffset;
+        private float laneEndOffset;
+        private float waitDistanceOffset;
+        private float chargeEndOffset;
+        private float stanceYawOffset;
         private PathRoute stretchRoute;
+        private int activeBranch;
+        private int stretchBranch = -1;
         private Vector3[] stretchProbes;
         private int reportId;
         // Health as the horde sees it (it is kept on the GPU while the beast fights), and what the
@@ -137,6 +145,8 @@ namespace TowerDefense.Runtime
 
         public bool IsCharging => state == State.Charging;
         public bool IsWaiting => state == State.Waiting;
+        public int ActiveBranchIndex => activeBranch;
+        public bool HasActiveBranch => state == State.ToRoad || state == State.Waiting || state == State.Charging || state == State.Fighting;
         public bool IsFighting => state == State.Fighting;
         public bool IsFalling => state == State.Falling;
         public bool IsResting => state == State.Resting;
@@ -213,11 +223,12 @@ namespace TowerDefense.Runtime
         public float CombatHalfDepth => BodyHalfWidth;
         private float RemainingHealth => Mathf.Max(0f, health - tiredness);
 
-        public void Initialize(TowerActor owner, TowerDefinition towerDefinition, EnemyManager enemyManager, bool ownsPen = true, bool startInStandby = false)
+        public void Initialize(TowerActor owner, TowerDefinition towerDefinition, EnemyManager enemyManager, bool ownsPen = true, bool startInStandby = false, int beastIndex = 0)
         {
             tower = owner;
             definition = towerDefinition;
             enemies = enemyManager;
+            this.beastIndex = beastIndex;
             restPosition = transform.position;
             if (beast == null)
             {
@@ -382,7 +393,12 @@ namespace TowerDefense.Runtime
                     // Facing up the road, the way the goblins come; it runs at them once they are near.
                     if (route != null)
                     {
-                        Face(route.Sample(Mathf.Max(0f, chargeStart - 1f)) - beast.position, 90f);
+                        var lookDir = SampleLane(route, Mathf.Max(0f, chargeStart - 1f)) - beast.position;
+                        if (Mathf.Abs(stanceYawOffset) > 0.01f)
+                        {
+                            lookDir = Quaternion.Euler(0f, stanceYawOffset, 0f) * lookDir;
+                        }
+                        Face(lookDir, 90f);
                         if (EnemiesOnStretch(route))
                         {
                             BeginRun();
@@ -416,15 +432,16 @@ namespace TowerDefense.Runtime
         // charge meets them instead of running along an empty road.
         private bool EnemiesOnStretch(PathRoute route)
         {
-            if (stretchRoute != route || stretchProbes == null)
+            if (stretchRoute != route || stretchBranch != activeBranch || stretchProbes == null)
             {
                 // The probes stay at fixed points so the horde's cached target queries can answer.
                 stretchRoute = route;
-                var start = enemies.EstimatePathDistance(transform.position);
+                stretchBranch = activeBranch;
+                var start = route.EstimateBranchDistance(activeBranch, transform.position, out _);
                 stretchProbes = new Vector3[StretchProbeDistances.Length];
                 for (var i = 0; i < stretchProbes.Length; i++)
                 {
-                    stretchProbes[i] = route.Sample(Mathf.Max(0f, start - StretchProbeDistances[i]));
+                    stretchProbes[i] = route.SampleBranch(activeBranch, Mathf.Max(0f, start - StretchProbeDistances[i]));
                 }
             }
 
@@ -444,16 +461,122 @@ namespace TowerDefense.Runtime
         {
             // Enemies walk from the start of the road (distance 0) towards its end, so the beast
             // runs towards the start, head-on into them.
-            chargeStart = enemies.EstimatePathDistance(transform.position);
+            ConfigureLaneVariation();
+            activeBranch = tower != null
+                ? tower.PickBranchForBeast(this, route, definition.chargeDistance)
+                : 0;
+            var branchLength = route.GetBranchLength(activeBranch);
+            var baseStart = route.EstimateBranchDistance(activeBranch, transform.position, out _);
+            chargeStart = Mathf.Clamp(baseStart + waitDistanceOffset, 0f, branchLength);
             chargeDistance = chargeStart;
-            chargeEnd = Mathf.Max(0f, chargeStart - definition.chargeDistance);
-            roadStart = route.Sample(chargeStart);
+            chargeEnd = Mathf.Max(0f, chargeStart - Mathf.Max(1f, definition.chargeDistance + chargeEndOffset));
+            roadStart = SampleLane(route, chargeStart);
             health = MaximumHealth;
             tiredness = 0f;
             roared = false;
             roarTimer = 0f;
             state = State.ToRoad;
             tower?.NotifyBeastLaunched();
+        }
+
+        private void ConfigureLaneVariation()
+        {
+            var count = tower != null ? tower.BeastCount : 1;
+            if (count <= 1)
+            {
+                laneStartOffset = 0f;
+                laneEndOffset = 0f;
+                waitDistanceOffset = 0f;
+                chargeEndOffset = 0f;
+                stanceYawOffset = 0f;
+                return;
+            }
+
+            // Spread concurrent mammoths from the same pen across distinct road lanes with a subtle
+            // diagonal drift and stance angle so they remain clearly distinguishable instead of stacking.
+            float baseLane;
+            if (count == 2)
+            {
+                baseLane = beastIndex == 0 ? -0.8f : 0.8f;
+            }
+            else
+            {
+                baseLane = (beastIndex % 3) switch
+                {
+                    0 => 0f,
+                    1 => -1.05f,
+                    _ => 1.05f,
+                };
+            }
+
+            laneStartOffset = baseLane + Random.Range(-0.18f, 0.18f);
+            if (baseLane < -0.1f)
+            {
+                laneEndOffset = Mathf.Clamp(baseLane + Random.Range(-0.35f, 0.25f), -1.35f, -0.45f);
+                stanceYawOffset = Random.Range(-10f, -4f);
+            }
+            else if (baseLane > 0.1f)
+            {
+                laneEndOffset = Mathf.Clamp(baseLane + Random.Range(-0.25f, 0.35f), 0.45f, 1.35f);
+                stanceYawOffset = Random.Range(4f, 10f);
+            }
+            else
+            {
+                laneEndOffset = Random.Range(-0.35f, 0.35f);
+                stanceYawOffset = Random.Range(-5f, 5f);
+            }
+
+            // Keep the diagonal angle visible even if start and end randomly land close together.
+            if (Mathf.Abs(laneEndOffset - laneStartOffset) < 0.2f)
+            {
+                var nudge = laneEndOffset >= laneStartOffset ? 0.25f : -0.25f;
+                laneEndOffset = Mathf.Clamp(laneStartOffset + nudge, -1.35f, 1.35f);
+            }
+
+            var baseWait = (beastIndex % 3) switch
+            {
+                0 => -0.45f,
+                1 => 0.3f,
+                _ => 0.55f,
+            };
+            waitDistanceOffset = baseWait + Random.Range(-0.18f, 0.18f);
+            chargeEndOffset = Random.Range(-0.65f, 0.65f);
+        }
+
+        private float CurrentLateralOffset(float distance)
+        {
+            if (Mathf.Abs(laneStartOffset) < 0.001f && Mathf.Abs(laneEndOffset) < 0.001f)
+            {
+                return 0f;
+            }
+
+            var span = chargeStart - chargeEnd;
+            var t = span > 0.01f ? Mathf.Clamp01((chargeStart - distance) / span) : 0f;
+            return Mathf.Lerp(laneStartOffset, laneEndOffset, t);
+        }
+
+        private Vector3 SampleLane(PathRoute route, float distance)
+        {
+            var center = route.SampleBranch(activeBranch, distance);
+            var offset = CurrentLateralOffset(distance);
+            if (Mathf.Abs(offset) < 0.001f)
+            {
+                return center;
+            }
+
+            var branchLength = route.GetBranchLength(activeBranch);
+            var ahead = route.SampleBranch(activeBranch, Mathf.Max(0f, distance - 1f));
+            var behind = route.SampleBranch(activeBranch, Mathf.Min(branchLength, distance + 1f));
+            var upRoad = ahead - behind;
+            upRoad.y = 0f;
+            if (upRoad.sqrMagnitude < 0.0001f)
+            {
+                return center;
+            }
+
+            upRoad.Normalize();
+            var right = new Vector3(upRoad.z, 0f, -upRoad.x);
+            return center + right * offset;
         }
 
         // It runs at the goblins: a charge (going out to wait on the road is not one).
@@ -496,7 +619,7 @@ namespace TowerDefense.Runtime
             }
 
             chargeDistance = Mathf.Max(chargeEnd, chargeDistance - speed * stepDeltaTime);
-            var position = route.Sample(chargeDistance);
+            var position = SampleLane(route, chargeDistance);
             Face(position - beast.position, 1080f);
             beast.position = position;
 
@@ -563,7 +686,7 @@ namespace TowerDefense.Runtime
             var route = enemies.Route;
             if (route != null && route.TotalLength > 0f)
             {
-                var upRoad = route.Sample(Mathf.Max(0f, chargeDistance - 2f)) - beast.position;
+                var upRoad = SampleLane(route, Mathf.Max(0f, chargeDistance - 2f)) - beast.position;
                 upRoad.y = 0f;
                 if (upRoad.sqrMagnitude > 0.04f)
                 {
@@ -609,10 +732,14 @@ namespace TowerDefense.Runtime
             var route = enemies.Route;
             if (route != null && route.TotalLength > 0f)
             {
-                var upRoad = route.Sample(Mathf.Max(0f, chargeDistance - 2f)) - beast.position;
+                var upRoad = SampleLane(route, Mathf.Max(0f, chargeDistance - 2f)) - beast.position;
                 upRoad.y = 0f;
                 if (upRoad.sqrMagnitude > 0.04f)
                 {
+                    if (Mathf.Abs(stanceYawOffset) > 0.01f)
+                    {
+                        upRoad = Quaternion.Euler(0f, stanceYawOffset, 0f) * upRoad;
+                    }
                     Face(upRoad, 180f);
                 }
             }
@@ -1061,8 +1188,9 @@ namespace TowerDefense.Runtime
                 return;
             }
 
-            var here = enemies.EstimatePathDistance(fallStart);
-            var down = route.Sample(Mathf.Min(route.TotalLength, here + 1f)) - route.Sample(here);
+            var branchLength = route.GetBranchLength(activeBranch);
+            var here = route.EstimateBranchDistance(activeBranch, fallStart, out _);
+            var down = route.SampleBranch(activeBranch, Mathf.Min(branchLength, here + 1f)) - route.SampleBranch(activeBranch, here);
             down.y = 0f;
             if (down.sqrMagnitude < 1e-6f)
             {

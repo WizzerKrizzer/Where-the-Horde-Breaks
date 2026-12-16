@@ -89,7 +89,8 @@ namespace TowerDefense.UI
             statusCurrencyText.text = currency.ToString();
 
             // The horde's progress, during and after a run.
-            var showWave = !session.IsPlanning && session.Level.wave != null && session.Level.wave.totalEnemyCount > 0;
+            var activeWave = session.ActiveWave;
+            var showWave = !session.IsPlanning && activeWave != null && activeWave.totalEnemyCount > 0;
             statusWaveRow.SetActive(showWave);
             var height = showWave ? 70f : 50f;
             var rect = (RectTransform)statusCard.transform;
@@ -105,7 +106,7 @@ namespace TowerDefense.UI
 
             if (showWave)
             {
-                var total = Mathf.Max(1, session.Level.wave.totalEnemyCount);
+                var total = Mathf.Max(1, activeWave.totalEnemyCount);
                 statusWaveText.text = $"GOBLINS  {session.EnemiesKilled} killed  ·  {enemies.ActiveEnemyCount} on the road  ·  {enemies.TotalSpawned}/{total} came";
                 statusWaveFill.rectTransform.sizeDelta = new Vector2(Mathf.Max(2f, (StatusCardWidth - 24f) * Mathf.Clamp01(enemies.TotalSpawned / (float)total)), 3f);
             }
@@ -292,6 +293,11 @@ namespace TowerDefense.UI
                 var details = DescribePickedChallenge(session.SelectedChallenge);
                 var block = session.ChallengeStartBlockReason;
                 status = string.IsNullOrEmpty(block) ? details : $"{details}\n<color=#E8A02E>{block}</color>";
+            }
+            else if (!hidden && session.IsPlanning && session.Level != null && session.Level.id == "level_03" &&
+                     session.Profile != null && session.Profile.GetCurrency(CurrencyType.VictorySigil) > 0)
+            {
+                status = "<color=#E8A02E>You have an unspent Victory Sigil! Open Upgrades to unlock your second major tower before starting Level 3.</color>";
             }
 
             var showDetail = !string.IsNullOrEmpty(status);

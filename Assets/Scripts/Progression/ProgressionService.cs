@@ -79,6 +79,7 @@ namespace TowerDefense.Progression
         // A challenge's rule may forbid some upgrades (user, 2026-11-19: no 4th tower in Small Outpost).
         public System.Func<SkillNodeDefinition, bool> IsNodeBlocked { get; set; }
         public System.Func<SkillNodeDefinition, bool> IsNodeAvailable { get; set; }
+        public System.Func<SkillNodeDefinition, bool> IsNodeRefundBlocked { get; set; }
 
         public bool CanPurchase(string nodeId)
         {
@@ -164,7 +165,8 @@ namespace TowerDefense.Progression
 
             var node = FindNode(nodeId);
             var currentRank = GetPurchasedRank(nodeId);
-            if (node == null || node.startsUnlocked || currentRank <= 0)
+            if (node == null || node.startsUnlocked || currentRank <= 0 ||
+                (IsNodeRefundBlocked != null && IsNodeRefundBlocked(node)))
             {
                 return false;
             }

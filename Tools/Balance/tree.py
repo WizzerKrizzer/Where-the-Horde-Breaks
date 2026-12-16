@@ -105,11 +105,11 @@ KNOBS = dict(
     poison_dps=0.9,
     big_game_mult=float(TUNING["towers"].get("spearBigGameMult", 3.2)),  # times the damage against heavy enemies
     torch_dps=2.5,
-    shield_pct=25,           # % less damage taken
-    chief_aura=20,           # % harder hits near the chief
-    chief_targets=4,         # goblins a blow of the chief hits (2026-11-28: he comes out at once)
-    chief_mult=1.3,          # his blow, times a caveman's
-    chief_speed=1.2,         # his blows a second, times a caveman's
+    shield_pct=15,           # % less damage taken
+    chief_aura=10,           # % harder hits near the chief
+    chief_targets=2,         # goblins a blow of the chief hits
+    chief_mult=1.1,          # his blow, times a caveman's
+    chief_speed=1.0,         # his blows a second, times a caveman's
     chief_opt=None,          # tuning: (targets, mult, speed) at once
     # Group versions (trial 2026-11-28); group=0 keeps the single-target specials of the game.
     group=1,
@@ -189,7 +189,7 @@ def stats(r, extra=None):
         if KNOBS.get("chief_opt"):
             s.chief_targets, s.chief_mult, s.chief_speed = KNOBS["chief_opt"]
     if g("cave_shields"):
-        s.shield = (KNOBS["shield_pct"] + 5 * g("cave_shields_strong")) / 100
+        s.shield = (KNOBS["shield_pct"] + 3 * g("cave_shields_strong")) / 100
         s.thorns = 0.10 * g("cave_shields_hide")
         if KNOBS["group"]:
             s.shield_block = KNOBS["shield_block"]

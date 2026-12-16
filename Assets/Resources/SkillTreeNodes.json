@@ -136,7 +136,7 @@
     {
       "id": "slingers_stun",
       "ranks": 1,
-      "cost": 2,
+      "cost": 3,
       "growth": 1.2,
       "currency": "CS",
       "costs": [],
@@ -146,15 +146,15 @@
     {
       "id": "slingers_stun_chance",
       "ranks": 5,
-      "cost": 12,
+      "cost": 18,
       "growth": 1.385,
       "currency": "KE",
       "costs": [
-        12,
-        17,
-        23,
-        32,
-        44
+        18,
+        26,
+        35,
+        48,
+        66
       ],
       "needs": "slingers_stun",
       "needs_max": false
@@ -162,15 +162,15 @@
     {
       "id": "slingers_stun_time",
       "ranks": 5,
-      "cost": 10,
+      "cost": 15,
       "growth": 1.295,
       "currency": "KE",
       "costs": [
-        10,
-        13,
-        17,
-        22,
-        28
+        15,
+        20,
+        26,
+        33,
+        42
       ],
       "needs": "slingers_stun",
       "needs_max": false
@@ -520,7 +520,7 @@
     {
       "id": "cave_shields",
       "ranks": 1,
-      "cost": 1,
+      "cost": 2,
       "growth": 1.2,
       "currency": "CS",
       "costs": [],
@@ -742,8 +742,8 @@
     {
       "id": "mammoth_damage",
       "ranks": 10,
-      "cost": 6,
-      "growth": 1.4,
+      "cost": 8,
+      "growth": 1.22,
       "currency": "KE",
       "costs": [],
       "needs": "mammoth_unlock",

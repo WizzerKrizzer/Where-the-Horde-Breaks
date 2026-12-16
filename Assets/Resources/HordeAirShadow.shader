@@ -92,6 +92,7 @@ Shader "TowerDefense/HordeAirShadow"
                 float currentArmor;
                 float armorBreakTimer;
                 uint burnSourceId;
+                float healCooldownTimer;
             };
 
             StructuredBuffer<AgentState> _AgentStates;

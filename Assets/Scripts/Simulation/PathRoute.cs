@@ -21,6 +21,8 @@ namespace TowerDefense.Simulation
         public IReadOnlyList<float> TertiaryWaypointHalfWidths => tertiaryWaypointHalfWidths;
         public bool UseSquareCorners => useSquareCorners;
         public float TotalLength { get; private set; }
+        public float SecondaryLength { get; private set; }
+        public float TertiaryLength { get; private set; }
         public bool HasUsableRoute => waypoints.Count > 1;
         public Vector3 StartPoint => waypoints.Count > 0 ? waypoints[0] : transform.position;
         public Vector3 EndPoint => waypoints.Count > 0 ? waypoints[^1] : transform.position;
@@ -62,6 +64,7 @@ namespace TowerDefense.Simulation
                 secondaryWaypoints.AddRange(points);
             }
             SetHalfWidths(secondaryWaypointHalfWidths, secondaryWaypoints.Count, fullWidths);
+            RecalculateLength();
         }
 
         public void SetTertiaryWaypoints(IEnumerable<Vector3> points, IReadOnlyList<float> fullWidths = null)
@@ -72,6 +75,7 @@ namespace TowerDefense.Simulation
                 tertiaryWaypoints.AddRange(points);
             }
             SetHalfWidths(tertiaryWaypointHalfWidths, tertiaryWaypoints.Count, fullWidths);
+            RecalculateLength();
         }
 
         private static void SetHalfWidths(List<float> destination, int count, IReadOnlyList<float> fullWidths)
@@ -162,6 +166,130 @@ namespace TowerDefense.Simulation
             return PathSampler.Sample(waypoints, distance);
         }
 
+        public IReadOnlyList<Vector3> GetBranchWaypoints(int branchIndex)
+        {
+            return branchIndex switch
+            {
+                1 when secondaryWaypoints.Count > 1 => secondaryWaypoints,
+                2 when tertiaryWaypoints.Count > 1 => tertiaryWaypoints,
+                _ => waypoints
+            };
+        }
+
+        public float GetBranchLength(int branchIndex)
+        {
+            return branchIndex switch
+            {
+                1 when secondaryWaypoints.Count > 1 => SecondaryLength,
+                2 when tertiaryWaypoints.Count > 1 => TertiaryLength,
+                _ => TotalLength
+            };
+        }
+
+        public Vector3 SampleBranch(int branchIndex, float distance)
+        {
+            var points = GetBranchWaypoints(branchIndex);
+            if (points == null || points.Count == 0)
+            {
+                return transform.position;
+            }
+
+            return PathSampler.Sample(points, distance);
+        }
+
+        public float EstimateBranchDistance(int branchIndex, Vector3 position, out float distanceSqToRoad)
+        {
+            var points = GetBranchWaypoints(branchIndex);
+            distanceSqToRoad = float.PositiveInfinity;
+            if (points == null || points.Count < 2)
+            {
+                return 0f;
+            }
+
+            var traveled = 0f;
+            var bestAlong = 0f;
+            for (var i = 1; i < points.Count; i++)
+            {
+                var from = points[i - 1];
+                var to = points[i];
+                var dx = to.x - from.x;
+                var dz = to.z - from.z;
+                var segLenSq = dx * dx + dz * dz;
+                var segLen = Mathf.Sqrt(segLenSq);
+                if (segLenSq <= 0.0001f)
+                {
+                    continue;
+                }
+
+                var t = Mathf.Clamp01(((position.x - from.x) * dx + (position.z - from.z) * dz) / segLenSq);
+                var projX = from.x + dx * t;
+                var projZ = from.z + dz * t;
+                var offX = position.x - projX;
+                var offZ = position.z - projZ;
+                var distSq = offX * offX + offZ * offZ;
+                if (distSq < distanceSqToRoad)
+                {
+                    distanceSqToRoad = distSq;
+                    bestAlong = traveled + segLen * t;
+                }
+
+                traveled += segLen;
+            }
+
+            return bestAlong;
+        }
+
+        public void CollectEligibleBranches(Vector3 position, List<int> results, float tolerance = 1.5f)
+        {
+            results.Clear();
+            var minDist = float.PositiveInfinity;
+            var d0 = float.PositiveInfinity;
+            var d1 = float.PositiveInfinity;
+            var d2 = float.PositiveInfinity;
+
+            if (waypoints.Count > 1)
+            {
+                EstimateBranchDistance(0, position, out var sq);
+                d0 = Mathf.Sqrt(sq);
+                minDist = Mathf.Min(minDist, d0);
+            }
+
+            if (secondaryWaypoints.Count > 1)
+            {
+                EstimateBranchDistance(1, position, out var sq);
+                d1 = Mathf.Sqrt(sq);
+                minDist = Mathf.Min(minDist, d1);
+            }
+
+            if (tertiaryWaypoints.Count > 1)
+            {
+                EstimateBranchDistance(2, position, out var sq);
+                d2 = Mathf.Sqrt(sq);
+                minDist = Mathf.Min(minDist, d2);
+            }
+
+            if (float.IsInfinity(minDist))
+            {
+                return;
+            }
+
+            var cutoff = minDist + Mathf.Max(0f, tolerance);
+            if (d0 <= cutoff)
+            {
+                results.Add(0);
+            }
+
+            if (d1 <= cutoff)
+            {
+                results.Add(1);
+            }
+
+            if (d2 <= cutoff)
+            {
+                results.Add(2);
+            }
+        }
+
         public Vector3 GetNearestRoadPoint(Vector3 position, out Vector3 tangent)
         {
             var bestPoint = waypoints.Count > 0 ? waypoints[0] : position;
@@ -239,6 +367,8 @@ namespace TowerDefense.Simulation
         private void RecalculateLength()
         {
             TotalLength = PathSampler.GetLength(waypoints);
+            SecondaryLength = secondaryWaypoints.Count > 1 ? PathSampler.GetLength(secondaryWaypoints) : 0f;
+            TertiaryLength = tertiaryWaypoints.Count > 1 ? PathSampler.GetLength(tertiaryWaypoints) : 0f;
         }
     }
 }
