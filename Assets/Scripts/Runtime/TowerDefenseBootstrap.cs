@@ -108,7 +108,7 @@ namespace TowerDefense.Runtime
 
             if (level != null && level.wallHealth > 0f && route.HasUsableRoute)
             {
-                LevelWall.Create(mapRoot.transform, route, Mathf.Max(0f, route.TotalLength - level.wallDistanceFromEnd),
+                LevelWall.CreateForRoute(mapRoot.transform, route, level.wallDistanceFromEnd,
                     level.wallHealth, level.roadWidth);
             }
 
@@ -467,7 +467,7 @@ namespace TowerDefense.Runtime
             var cave = CreateTower("cave", "Cave", TowerRole.BarracksLine,
                 "A cave beside the road. Cavemen with bones come out and hold the goblins back on the road.",
                 "Weak against thick hordes and heavy enemies: the cavemen hold, but hit lightly.",
-                (int)EraId.Prehistoric, 1, 3.2f, 0f, 1f, 0f, PlaceholderPalette.Tower);
+                (int)EraId.Prehistoric, 1, 8.0f, 0f, 1f, 0f, PlaceholderPalette.Tower);
             cave.behavior = TowerBehavior.Barracks;
             cave.barracksUnitType = AlliedUnitType.Caveman;
             cave.barracksCapacity = 1;
@@ -912,20 +912,27 @@ namespace TowerDefense.Runtime
             levelThreeWave.id = "wave_03_split_valley";
             levelThreeWave.continuousSpawnRate = 0f;
             levelThreeWave.enforceSpawnClearance = true;
+            var levelThreeRunner = UnityEngine.Object.Instantiate(runner);
+            levelThreeRunner.name = "runner_level_03";
+            levelThreeRunner.armor = 0f;
             var levelThreeBrute = UnityEngine.Object.Instantiate(gorgeBrute);
             levelThreeBrute.name = "brute_level_03";
-            levelThreeBrute.maxHealth = 165f;
-            levelThreeBrute.randomHealthMin = 130f;
-            levelThreeBrute.randomHealthMax = 165f;
-            levelThreeBrute.armor = 8f;
+            levelThreeBrute.maxHealth = 210f;
+            levelThreeBrute.randomHealthMin = 165f;
+            levelThreeBrute.randomHealthMax = 210f;
+            levelThreeBrute.armor = 65f;
             levelThreeBrute.slowResistance = 0.75f;
             levelThreeBrute.speed = 1.65f / levelThreeWave.enemySpeedMultiplier;
             levelThreeBrute.rewardMass = 4f;
             var levelThreeShaman = UnityEngine.Object.Instantiate(shaman);
             levelThreeShaman.name = "shaman_level_03";
+            levelThreeShaman.maxHealth = 85f;
+            levelThreeShaman.randomHealthMin = 85f;
+            levelThreeShaman.randomHealthMax = 85f;
+            levelThreeShaman.armor = 0f;
             levelThreeShaman.speed = 2.35f / levelThreeWave.enemySpeedMultiplier;
-            levelThreeWave.entries = BuildSplitValleyWaveEntries(runner, levelThreeBrute, levelThreeShaman);
-            levelThreeWave.totalEnemyCount = 1164;
+            levelThreeWave.entries = BuildSplitValleyWaveEntries(levelThreeRunner, levelThreeBrute, levelThreeShaman);
+            levelThreeWave.totalEnemyCount = 1518;
 
             var levelThree = ScriptableObject.CreateInstance<LevelDefinition>();
             levelThree.id = "level_03";
@@ -963,6 +970,68 @@ namespace TowerDefense.Runtime
             levelThree.bossClearReward = new CurrencyAmount(CurrencyType.BossCore, 1);
             levelThree.challengeReward = new CurrencyAmount(CurrencyType.ChallengeToken, 1);
             levelThree.recommendedTactics = "Double-hourglass canyon: two western streams collide in the cauldron, split around the central plateau, and face a southern ambush. Snipe Shamans behind the Brutes.";
+
+            var levelThreeTripleAmbushWave = UnityEngine.Object.Instantiate(levelThreeWave);
+            levelThreeTripleAmbushWave.id = "wave_03_triple_ambush";
+            levelThreeTripleAmbushWave.entries = BuildSplitValleyTripleAmbushWaveEntries(levelThreeRunner, levelThreeBrute, levelThreeShaman);
+            levelThreeTripleAmbushWave.totalEnemyCount = 1652;
+
+            var levelThreeSurpriseWave = UnityEngine.Object.Instantiate(levelThreeWave);
+            levelThreeSurpriseWave.id = "wave_03_surprise";
+            levelThreeSurpriseWave.entries = BuildSplitValleySurpriseWaveEntries(levelThreeRunner, levelThreeBrute, levelThreeShaman);
+            levelThreeSurpriseWave.totalEnemyCount = 3376;
+
+            levelThree.challenges = new[]
+            {
+                new ChallengeRule
+                {
+                    id = "triple_ambush",
+                    difficulty = "Easy",
+                    displayName = "Triple Ambush",
+                    description = "southern ambush starts immediately with 3x enemies",
+                    useDescriptionAsRuleLine = true,
+                    wave = levelThreeTripleAmbushWave,
+                    reward = new CurrencyAmount(CurrencyType.ChallengeToken, 3),
+                    budget = new[]
+                    {
+                        new CurrencyAmount(CurrencyType.VictorySigil, 2),
+                        new CurrencyAmount(CurrencyType.KillEssence, 2800),
+                        new CurrencyAmount(CurrencyType.ChallengeToken, 8)
+                    }
+                },
+                new ChallengeRule
+                {
+                    id = "blood_and_tusks",
+                    difficulty = "Medium",
+                    displayName = "Blood & Tusks",
+                    description = "no Slingers, no Spear Throwers, no Auto Throw",
+                    forbiddenTowerIds = new[] { "slingers", "spear_thrower" },
+                    disallowAutoThrow = true,
+                    reward = new CurrencyAmount(CurrencyType.ChallengeToken, 4),
+                    budget = new[]
+                    {
+                        new CurrencyAmount(CurrencyType.VictorySigil, 2),
+                        new CurrencyAmount(CurrencyType.KillEssence, 3400),
+                        new CurrencyAmount(CurrencyType.ChallengeToken, 11)
+                    }
+                },
+                new ChallengeRule
+                {
+                    id = "surprise",
+                    difficulty = "Hard",
+                    displayName = "Surprise",
+                    description = "???",
+                    useDescriptionAsRuleLine = true,
+                    wave = levelThreeSurpriseWave,
+                    reward = new CurrencyAmount(CurrencyType.ChallengeToken, 5),
+                    budget = new[]
+                    {
+                        new CurrencyAmount(CurrencyType.VictorySigil, 3),
+                        new CurrencyAmount(CurrencyType.KillEssence, 5200),
+                        new CurrencyAmount(CurrencyType.ChallengeToken, 15)
+                    }
+                }
+            };
 
             var levelFourWave = ScriptableObject.CreateInstance<WaveDefinition>();
             levelFourWave.id = "wave_04_stress_test";
@@ -1265,6 +1334,10 @@ namespace TowerDefense.Runtime
                     TreeEffect(UpgradeEffectType.TowerPoisonDamagePerSecondFlat, 0.4f, "spear_thrower")),
                 TreeNode("spear_poison_time", "Slow Poison", "Poisoned Tips: the poison lasts 0.4 s longer.", "poison|time", new Vector2(719f, -191f), 5, CurrencyType.KillEssence, 8, 1.53f, "spear_poison", false,
                     TreeEffect(UpgradeEffectType.TowerPoisonSecondsFlat, 0.4f, "spear_thrower")),
+                TreeNode("spear_poison_slow", "Venom Slow", "Poisoned Tips: poisoned enemies move 10% slower (+7.6% per rank, up to 48%).", "poison|slow", new Vector2(768f, -280f), 6, CurrencyType.KillEssence, 8, 1.42f, "spear_poison", false,
+                    new UpgradeEffect { type = UpgradeEffectType.TowerPoisonSlowPercent, targetId = "spear_thrower", firstRankValue = 10f, value = 7.6f }),
+                TreeNode("spear_poison_weaken", "Weakening Venom", "Poisoned Tips: poisoned enemies deal 6% less damage per rank (up to 36%).", "poison|down", new Vector2(612f, -370f), 6, CurrencyType.KillEssence, 8, 1.42f, "spear_poison", false,
+                    TreeEffect(UpgradeEffectType.TowerPoisonDamageReductionPercent, 6f, "spear_thrower")),
                 TreeNode("spear_pierce", "Piercing Spears", "Special: a spear passes through 2 more goblins; each one after the first takes 30% of what the one before took.", "pierce", new Vector2(634f, -94f), 1, CurrencyType.ChallengeToken, 3, 1.2f, "spear_unlock", true,
                     TreeEffect(UpgradeEffectType.TowerPierceFlat, 2f, "spear_thrower"), TreeEffect(UpgradeEffectType.TowerPierceFalloffPercent, 70f, "spear_thrower")), // keeps 30%, up to 55%
                 TreeNode("spear_pierce_count", "Longer Shafts", "Piercing Spears: passes through one more goblin.", "pierce|plus", new Vector2(756f, -110f), 5, CurrencyType.KillEssence, 7, 1.38f, "spear_pierce", false,
@@ -1355,7 +1428,7 @@ namespace TowerDefense.Runtime
                     TreeEffect(UpgradeEffectType.TowerChiefAuraPercent, 10f, "cave")),
                 TreeNode("cave_chief_aura", "War Cry", "Chief: the cavemen near him hit 10% harder.", "chief|up", new Vector2(-275f, -345f), 5, CurrencyType.KillEssence, 6, 1.6f, "cave_chief", false,
                     TreeEffect(UpgradeEffectType.TowerChiefAuraPercent, 10f, "cave")),
-                TreeNode("cave_chief_health", "Old Warrior", "Chief: 8% more health.", "chief|health", new Vector2(-199f, -283f), 10, CurrencyType.KillEssence, 12, 1.5f, "cave_chief", false,
+                TreeNode("cave_chief_health", "Old Warrior", "Chief: 8% more health.", "chief|health", new Vector2(-199f, -283f), 10, CurrencyType.KillEssence, 12, 1.19f, "cave_chief", false,
                     TreeEffect(UpgradeEffectType.TowerChiefHealthPercent, 8f, "cave")),
                 TreeNode("cave_torches", "Torches", "Special: each blow of a caveman sets up to 6 goblins around burning, 2.5 damage a second for 3 s.", "torch", new Vector2(-533f, -259f), 1, CurrencyType.ChallengeToken, 3, 1.2f, "cave_unlock", true,
                     TreeEffect(UpgradeEffectType.TowerTorchBurnDamagePerSecondFlat, 2.5f, "cave"), TreeEffect(UpgradeEffectType.TowerTorchBurnSecondsFlat, 3f, "cave"),
@@ -1716,13 +1789,16 @@ namespace TowerDefense.Runtime
                 new Vector3(8f, 0f, 8f),
                 new Vector3(17f, 0f, 8f),
                 new Vector3(21f, 0f, 2f),
-                new Vector3(43f, 0f, 2f)
+                new Vector3(29.5f, 0f, 2f),
+                new Vector3(35.0f, 0f, 8.5f),
+                new Vector3(41.5f, 0f, 14.5f),
+                new Vector3(47.5f, 0f, 19.2f)
             };
         }
 
         private static float[] CreateLevelThreePrimaryWidths()
         {
-            return new[] { 4.0f, 4.0f, 5.0f, 5.0f, 2.4f, 2.4f, 4.0f, 4.0f };
+            return new[] { 4.0f, 4.0f, 5.0f, 5.0f, 2.4f, 2.4f, 4.0f, 4.0f, 4.0f, 4.0f, 4.0f };
         }
 
         private static Vector3[] CreateLevelThreeSecondaryPath()
@@ -1737,13 +1813,18 @@ namespace TowerDefense.Runtime
                 new Vector3(8f, 0f, -8f),
                 new Vector3(18f, 0f, -8f),
                 new Vector3(21f, 0f, 2f),
-                new Vector3(43f, 0f, 2f)
+                new Vector3(29.5f, 0f, 2f),
+                new Vector3(34.5f, 0f, 2f),
+                new Vector3(37.8f, 0f, 0.9f),
+                new Vector3(40.0f, 0f, -1.5f),
+                new Vector3(40.8f, 0f, -4.8f),
+                new Vector3(40.8f, 0f, -15.0f)
             };
         }
 
         private static float[] CreateLevelThreeSecondaryWidths()
         {
-            return new[] { 4.0f, 4.0f, 4.0f, 5.0f, 5.0f, 4.2f, 4.2f, 4.0f, 4.0f };
+            return new[] { 4.0f, 4.0f, 4.0f, 5.0f, 5.0f, 4.2f, 4.2f, 4.0f, 4.0f, 4.0f, 4.0f, 4.0f, 4.0f, 4.0f };
         }
 
         private static Vector3[] CreateLevelThreeAmbushPath()
@@ -1755,20 +1836,25 @@ namespace TowerDefense.Runtime
                 new Vector3(13f, 0f, -8f),
                 new Vector3(18f, 0f, -8f),
                 new Vector3(21f, 0f, 2f),
-                new Vector3(43f, 0f, 2f)
+                new Vector3(29.5f, 0f, 2f),
+                new Vector3(34.5f, 0f, 2f),
+                new Vector3(37.8f, 0f, 0.9f),
+                new Vector3(40.0f, 0f, -1.5f),
+                new Vector3(40.8f, 0f, -4.8f),
+                new Vector3(40.8f, 0f, -15.0f)
             };
         }
 
         private static float[] CreateLevelThreeAmbushWidths()
         {
-            return new[] { 3.6f, 3.6f, 4.2f, 4.2f, 4.0f, 4.0f };
+            return new[] { 3.6f, 3.6f, 4.2f, 4.2f, 4.0f, 4.0f, 4.0f, 4.0f, 4.0f, 4.0f, 4.0f };
         }
 
         // Level 3 wave (38 s spawn):
-        //   Entrance A (top left, continuous 0-38 s): 410 Runners, 36 Brutes, 14 Shamans
-        //   Entrance B (bottom left, continuous 0-38 s): 410 Runners, 36 Brutes, 14 Shamans
-        //   Entrance C (southern ambush, starts after 22 s): 220 Runners, 16 Brutes, 8 Shamans
-        //   Total: 1040 Runners + 88 Brutes + 36 Shamans = 1164 enemies.
+        //   Entrance A (top left, continuous 0-38 s): 520 Runners, 44 Brutes, 18 Shamans
+        //   Entrance B (bottom left, continuous 0-38 s): 520 Runners, 44 Brutes, 18 Shamans
+        //   Entrance C (southern ambush, starts after 22 s): 320 Runners, 22 Brutes, 12 Shamans
+        //   Total: 1360 Runners + 110 Brutes + 48 Shamans = 1518 enemies.
         private static WaveEntry[] BuildSplitValleyWaveEntries(
             EnemyDefinition runner,
             EnemyDefinition brute,
@@ -1777,19 +1863,82 @@ namespace TowerDefense.Runtime
             return new[]
             {
                 // Entrance A (top left): continuous stream with zero pauses across 0-38 s.
-                new WaveEntry { enemy = runner, count = 410, entrance = 1, startTime = 0.0f,  duration = 38.0f },
-                new WaveEntry { enemy = brute,  count = 36,  entrance = 1, startTime = 1.5f,  duration = 28.5f },
-                new WaveEntry { enemy = shaman, count = 14,  entrance = 1, startTime = 5.0f,  duration = 31.0f },
+                new WaveEntry { enemy = runner, count = 520, entrance = 1, startTime = 0.0f,  duration = 38.0f },
+                new WaveEntry { enemy = brute,  count = 44,  entrance = 1, startTime = 1.5f,  duration = 28.5f },
+                new WaveEntry { enemy = shaman, count = 18,  entrance = 1, startTime = 5.0f,  duration = 31.0f },
 
                 // Entrance B (bottom left): identical continuous stream with zero pauses across 0-38 s.
-                new WaveEntry { enemy = runner, count = 410, entrance = 2, startTime = 0.0f,  duration = 38.0f },
-                new WaveEntry { enemy = brute,  count = 36,  entrance = 2, startTime = 1.5f,  duration = 28.5f },
-                new WaveEntry { enemy = shaman, count = 14,  entrance = 2, startTime = 5.0f,  duration = 31.0f },
+                new WaveEntry { enemy = runner, count = 520, entrance = 2, startTime = 0.0f,  duration = 38.0f },
+                new WaveEntry { enemy = brute,  count = 44,  entrance = 2, startTime = 1.5f,  duration = 28.5f },
+                new WaveEntry { enemy = shaman, count = 18,  entrance = 2, startTime = 5.0f,  duration = 31.0f },
 
                 // Entrance C (southern ambush chute): unleashes after the 22nd second (22-38 s).
-                new WaveEntry { enemy = runner, count = 220, entrance = 3, startTime = 22.0f, duration = 16.0f },
-                new WaveEntry { enemy = brute,  count = 16,  entrance = 3, startTime = 22.2f, duration = 11.8f },
-                new WaveEntry { enemy = shaman, count = 8,   entrance = 3, startTime = 22.8f, duration = 13.7f }
+                new WaveEntry { enemy = runner, count = 320, entrance = 3, startTime = 22.0f, duration = 16.0f },
+                new WaveEntry { enemy = brute,  count = 22,  entrance = 3, startTime = 22.2f, duration = 11.8f },
+                new WaveEntry { enemy = shaman, count = 12,  entrance = 3, startTime = 22.8f, duration = 13.7f }
+            };
+        }
+
+        // Level 3 Easy challenge ("Triple Ambush"): southern ambush starts from 0 s with 3x its normal count.
+        //   Total: 1480 Runners + 120 Brutes + 52 Shamans = 1652 enemies across 38 s.
+        private static WaveEntry[] BuildSplitValleyTripleAmbushWaveEntries(
+            EnemyDefinition runner,
+            EnemyDefinition brute,
+            EnemyDefinition shaman)
+        {
+            return new[]
+            {
+                // Entrance A (top left): standard Level 3 stream.
+                new WaveEntry { enemy = runner, count = 410, entrance = 1, startTime = 0.0f, duration = 38.0f },
+                new WaveEntry { enemy = brute,  count = 36,  entrance = 1, startTime = 1.5f, duration = 28.5f },
+                new WaveEntry { enemy = shaman, count = 14,  entrance = 1, startTime = 5.0f, duration = 31.0f },
+
+                // Entrance B (bottom left): standard Level 3 stream.
+                new WaveEntry { enemy = runner, count = 410, entrance = 2, startTime = 0.0f, duration = 38.0f },
+                new WaveEntry { enemy = brute,  count = 36,  entrance = 2, startTime = 1.5f, duration = 28.5f },
+                new WaveEntry { enemy = shaman, count = 14,  entrance = 2, startTime = 5.0f, duration = 31.0f },
+
+                // Entrance C (southern ambush): active from the start with 3x normal count (660/48/24).
+                new WaveEntry { enemy = runner, count = 660, entrance = 3, startTime = 0.0f, duration = 38.0f },
+                new WaveEntry { enemy = brute,  count = 48,  entrance = 3, startTime = 1.5f, duration = 28.5f },
+                new WaveEntry { enemy = shaman, count = 24,  entrance = 3, startTime = 5.0f, duration = 31.0f }
+            };
+        }
+
+        // Level 3 Hard challenge ("Surprise"): ~3x total enemies (goblin-heavy) across 30 s.
+        //   0-10 s: normal Level 3 pace on western entrances A & B; entrance C stays silent.
+        //   10-30 s: floodgate bursts on A & B with a massive rush.
+        //   22-30 s (last 8 s): hidden southern entrance C suddenly gushes out.
+        //   Total: 3120 Runners + 180 Brutes + 76 Shamans = 3376 enemies.
+        private static WaveEntry[] BuildSplitValleySurpriseWaveEntries(
+            EnemyDefinition runner,
+            EnemyDefinition brute,
+            EnemyDefinition shaman)
+        {
+            return new[]
+            {
+                // Phase 1 (0-10 s): normal Level 3 pace on entrances A & B.
+                new WaveEntry { enemy = runner, count = 108, entrance = 1, startTime = 0.0f,  duration = 10.0f },
+                new WaveEntry { enemy = brute,  count = 11,  entrance = 1, startTime = 1.5f,  duration = 8.5f  },
+                new WaveEntry { enemy = shaman, count = 3,   entrance = 1, startTime = 5.0f,  duration = 5.0f  },
+
+                new WaveEntry { enemy = runner, count = 108, entrance = 2, startTime = 0.0f,  duration = 10.0f },
+                new WaveEntry { enemy = brute,  count = 11,  entrance = 2, startTime = 1.5f,  duration = 8.5f  },
+                new WaveEntry { enemy = shaman, count = 3,   entrance = 2, startTime = 5.0f,  duration = 5.0f  },
+
+                // Phase 2 (10-30 s): dam bursts on entrances A & B.
+                new WaveEntry { enemy = runner, count = 1100, entrance = 1, startTime = 10.0f, duration = 20.0f },
+                new WaveEntry { enemy = brute,  count = 63,   entrance = 1, startTime = 10.0f, duration = 20.0f },
+                new WaveEntry { enemy = shaman, count = 27,   entrance = 1, startTime = 10.0f, duration = 20.0f },
+
+                new WaveEntry { enemy = runner, count = 1100, entrance = 2, startTime = 10.0f, duration = 20.0f },
+                new WaveEntry { enemy = brute,  count = 63,   entrance = 2, startTime = 10.0f, duration = 20.0f },
+                new WaveEntry { enemy = shaman, count = 27,   entrance = 2, startTime = 10.0f, duration = 20.0f },
+
+                // Phase 3 (22-30 s, final 8 s): hidden southern entrance C suddenly gushes out.
+                new WaveEntry { enemy = runner, count = 704, entrance = 3, startTime = 22.0f, duration = 8.0f },
+                new WaveEntry { enemy = brute,  count = 32,  entrance = 3, startTime = 22.0f, duration = 8.0f },
+                new WaveEntry { enemy = shaman, count = 16,  entrance = 3, startTime = 22.0f, duration = 8.0f }
             };
         }
 

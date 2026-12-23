@@ -69,17 +69,56 @@ Shader "TowerDefense/WeatheredRoad"
                 o.world = mul(unity_ObjectToWorld, v.vertex).xyz;
                 TRANSFER_SHADOW(o); return o;
             }
+            float3 Ground(float2 p, float3 baseCol, float verge)
+            {
+                // If a level uses default neutral greybox ground, warm it into muted sunlit prehistoric steppe
+                // while preserving any intentional custom biome tint.
+                float chroma = max(baseCol.r, max(baseCol.g, baseCol.b)) - min(baseCol.r, min(baseCol.g, baseCol.b));
+                float3 steppe = float3(0.31, 0.34, 0.21);
+                float3 tint = lerp(steppe, baseCol, smoothstep(0.02, 0.10, chroma));
+
+                float macro = Noise(p * 0.16) * 0.6 + Noise(p * 0.48) * 0.4;
+                float detail = Noise(p * 1.65);
+                // Stepped stylized patches so the ground harmonizes with the low-poly prehistoric art.
+                float band = floor(macro * 5.0) / 4.0;
+                float3 warmGrass = tint * float3(1.10, 1.04, 0.88);
+                float3 coolMoss = tint * float3(0.84, 0.94, 0.82);
+                float3 colour = lerp(coolMoss, warmGrass, band);
+                colour *= lerp(0.92, 1.07, floor(detail * 3.0) / 2.0);
+
+                // Subtle dry grass tufts and scattered tiny stones (cheap procedural texture, zero extra meshes).
+                float2 cell = floor(p * 2.1);
+                float2 inside = frac(p * 2.1);
+                float chance = Hash(cell + 41.0);
+                float2 centre = 0.22 + 0.56 * float2(Hash(cell + 7.0), Hash(cell + 19.0));
+                float d = length(inside - centre);
+                float tuft = chance > 0.78 ? step(d, 0.08 + 0.06 * Hash(cell + 11.0)) : 0.0;
+                colour = lerp(colour, colour * (chance > 0.90 ? 1.24 : 0.82), tuft * 0.65);
+
+                // Dusty warm earth verge right next to the road edge.
+                colour = lerp(colour, _DirtColor.rgb * 0.92, verge * 0.55);
+                return colour;
+            }
+
             fixed4 frag(v2f i) : SV_Target
             {
-                // Greybox ground; the road is trodden dirt.
                 float2 p = i.world.xz;
                 float4 field = tex2D(_RoadField, (p-_WorldRect.xy) / _WorldRect.zw);
-                float distance = (field.r-.5)*8;
-                float road = smoothstep(-.05, .05, distance);
+                float rawDist = (field.r - 0.5) * 8.0;
+                // Organic irregular road edge instead of a sharp geometric line.
+                float edgeWarp = (Noise(p * 1.15) - 0.5) * 0.36 + (Noise(p * 3.2) - 0.5) * 0.12;
+                float dist = rawDist + edgeWarp;
+                float road = smoothstep(-0.18, 0.18, dist);
+                float verge = (1.0 - road) * smoothstep(-1.1, -0.05, dist);
+
                 float3 roadColour = lerp(_RoadColor.rgb, Dirt(p), _DirtAmount);
-                float3 colour = lerp(_GroundColor.rgb, roadColour, road);
-                colour *= lerp(.65, 1.0, SHADOW_ATTENUATION(i));
-                return fixed4(colour,1);
+                // Subtle trodden wheel/horde ruts along the road.
+                roadColour *= lerp(1.0, 0.87, field.g * 0.75 * _DirtAmount);
+                float3 groundColour = Ground(p, _GroundColor.rgb, verge);
+
+                float3 colour = lerp(groundColour, roadColour, road);
+                colour *= lerp(0.66, 1.0, SHADOW_ATTENUATION(i));
+                return fixed4(colour, 1);
             }
             ENDCG
         }

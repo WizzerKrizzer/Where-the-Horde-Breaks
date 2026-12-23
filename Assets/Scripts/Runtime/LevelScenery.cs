@@ -296,8 +296,9 @@ namespace TowerDefense.Runtime
                         continue;
                     }
 
-                    // Keep the central tower plateau and final neck buildable areas clear.
-                    if (p.x > 6f && p.x < 22f && p.z > -6f && p.z < 6f)
+                    // Keep the central tower plateau and right-side split wedge buildable areas clear.
+                    if ((p.x > 6f && p.x < 22f && p.z > -6f && p.z < 6f) ||
+                        (p.x > 30f && p.x < 46f && p.z > 1f && p.z < 16f))
                     {
                         continue;
                     }
@@ -320,34 +321,22 @@ namespace TowerDefense.Runtime
             root.CanyonRock(new Vector3(7.4f, 0f, 1.3f), 1.35f, random, true);
             root.CanyonRock(new Vector3(8.2f, 0f, 2.2f), 0.85f, random, true);
 
-            // Narrow North Shortcut outer ridge rocks (north side only, leaving the central plateau open).
-            for (var x = 8.5f; x <= 17.5f; x += 2.2f)
-            {
-                var p = new Vector3(x + Jitter(random, 0.25f), 0f, 10.6f + Jitter(random, 0.25f));
-                if (!route.IsInsideCorridor(p, 0.8f))
-                {
-                    root.CanyonRock(p, 1.15f + (float)random.NextDouble() * 0.45f, random, true);
-                }
-            }
-
-            // Shaman totems flanking the southern ambush chute (Entrance C) and the western approaches.
-            root.ShamanTotem(new Vector3(7.0f, 0f, -18.5f), random);
-            root.ShamanTotem(new Vector3(13.2f, 0f, -17.5f), random);
-            root.ShamanTotem(new Vector3(14.5f, 0f, -12.8f), random);
+            // Shaman totems flanking the western approaches.
             root.ShamanTotem(new Vector3(-28f, 0f, 16.0f), random);
             root.ShamanTotem(new Vector3(-30f, 0f, -14.5f), random);
 
-            // Mammoth skeletons & hunting camp ruins in safe scenic pockets.
+            // Mammoth skeletons in safe scenic pockets.
             root.MammothBones(new Vector3(-25f, 0f, 1.5f), random);
             root.MammothBones(new Vector3(28f, 0f, -12.5f), random);
-            root.HuntingCamp(new Vector3(30f, 0f, 13.5f), random);
 
             // Scattered canyon stones and dry scrub tufts across open ground.
             for (var i = 0; i < 36; i++)
             {
                 var p = new Vector3(Mathf.Lerp(area.xMin, area.xMax, (float)random.NextDouble()), 0f,
                     Mathf.Lerp(area.yMin, area.yMax, (float)random.NextDouble()));
-                if (p.x > 7.5f && p.x < 19.5f && p.z > -5f && p.z < 5.5f)
+                if ((p.x > 7.5f && p.x < 19.5f && p.z > -5f && p.z < 5.5f) ||
+                    (p.x > 30f && p.x < 46f && p.z > 1f && p.z < 16f) ||
+                    (p.x > 22f && p.x < 40f && p.z > -15f && p.z < 2f))
                 {
                     continue;
                 }
@@ -472,11 +461,15 @@ namespace TowerDefense.Runtime
 
         private void BuildRiver(Vector3[] points, float width, System.Random random)
         {
-            var water = BootstrapMaterials.Get(new Color(0.24f, 0.29f, 0.33f));
-            var bank = BootstrapMaterials.Get(PlaceholderPalette.Grey(0.36f));
+            var water = BootstrapMaterials.Get(new Color(0.16f, 0.42f, 0.49f));
+            var sheen = BootstrapMaterials.Get(new Color(0.24f, 0.54f, 0.60f));
+            var foam = BootstrapMaterials.Get(new Color(0.70f, 0.80f, 0.78f));
+            var bank = BootstrapMaterials.Get(new Color(0.50f, 0.42f, 0.30f));
             var smooth = Smooth(points, 6);
-            Strip(smooth, width + 1.2f, 0.012f, bank, "RiverBank");
-            Strip(smooth, width, 0.02f, water, "River");
+            Strip(smooth, width + 1.55f, 0.012f, bank, "RiverBank");
+            Strip(smooth, width + 0.28f, 0.017f, foam, "RiverFoam");
+            Strip(smooth, width, 0.021f, water, "River");
+            Strip(smooth, width * 0.42f, 0.024f, sheen, "RiverCurrent");
             for (var i = 0; i < smooth.Count; i++)
             {
                 Blocked.Add(new Vector3(smooth[i].x, smooth[i].z, width * 0.5f + 0.3f));
@@ -485,7 +478,7 @@ namespace TowerDefense.Runtime
                     var side = random.NextDouble() < 0.5 ? -1f : 1f;
                     var along = (smooth[Mathf.Min(i + 1, smooth.Count - 1)] - smooth[Mathf.Max(i - 1, 0)]).normalized;
                     var across = new Vector3(-along.z, 0f, along.x);
-                    Rock(smooth[i] + across * side * (width * 0.5f + 0.3f), 0.35f + (float)random.NextDouble() * 0.3f, random, false);
+                    Rock(smooth[i] + across * side * (width * 0.5f + 0.35f), 0.35f + (float)random.NextDouble() * 0.3f, random, false);
                 }
             }
         }
@@ -496,11 +489,17 @@ namespace TowerDefense.Runtime
             tree.SetParent(transform, false);
             tree.position = position;
             tree.rotation = Quaternion.Euler(0f, (float)random.NextDouble() * 360f, 0f);
-            Part(tree, PrimitiveType.Cylinder, new Color(0.27f, 0.22f, 0.17f), new Vector3(0f, 0.6f * size, 0f), new Vector3(0.3f, 0.6f, 0.3f) * size);
+            // Sturdy bark trunk with flared base.
+            Part(tree, PrimitiveType.Cylinder, new Color(0.30f, 0.21f, 0.14f), new Vector3(0f, 0.58f * size, 0f), new Vector3(0.32f, 0.62f, 0.32f) * size);
+            Part(tree, PrimitiveType.Cylinder, new Color(0.24f, 0.17f, 0.12f), new Vector3(0f, 0.12f * size, 0f), new Vector3(0.46f, 0.14f, 0.46f) * size);
+            // Three-tier sculpted conifer canopy: deeper shade below, warmer sunlit crown on top.
             var shade = (float)random.NextDouble() * 0.05f;
-            var leaves = new Color(0.2f + shade, 0.3f + shade, 0.2f + shade);
-            Mesh(tree, Cone, leaves, new Vector3(0f, 1.1f * size, 0f), new Vector3(2.2f, 2.0f, 2.2f) * size);
-            Mesh(tree, Cone, leaves, new Vector3(0f, 2.1f * size, 0f), new Vector3(1.6f, 1.7f, 1.6f) * size);
+            var lowerLeaves = new Color(0.16f + shade, 0.27f + shade, 0.15f + shade);
+            var midLeaves = new Color(0.21f + shade, 0.34f + shade, 0.17f + shade);
+            var topLeaves = new Color(0.28f + shade, 0.40f + shade, 0.19f + shade);
+            Mesh(tree, Cone, lowerLeaves, new Vector3(0f, 0.95f * size, 0f), new Vector3(2.35f, 1.75f, 2.35f) * size);
+            Mesh(tree, Cone, midLeaves, new Vector3(0f, 1.85f * size, 0f), new Vector3(1.80f, 1.65f, 1.80f) * size);
+            Mesh(tree, Cone, topLeaves, new Vector3(0f, 2.65f * size, 0f), new Vector3(1.18f, 1.45f, 1.18f) * size);
             if (blocks)
             {
                 Blocked.Add(new Vector3(position.x, position.z, 1.0f * size));
@@ -513,8 +512,16 @@ namespace TowerDefense.Runtime
             stone.SetParent(transform, false);
             stone.position = position;
             stone.rotation = Quaternion.Euler(Jitter(random, 12f), (float)random.NextDouble() * 360f, Jitter(random, 12f));
-            Mesh(stone, RockMesh, PlaceholderPalette.Grey(0.4f + (float)random.NextDouble() * 0.08f),
-                new Vector3(0f, 0.25f * size, 0f), new Vector3(1.3f, 0.75f, 1.0f) * size);
+            var v = (float)random.NextDouble() * 0.08f;
+            var warmStone = new Color(0.47f + v, 0.43f + v * 0.9f, 0.36f + v * 0.7f);
+            Mesh(stone, RockMesh, warmStone,
+                new Vector3(0f, 0.25f * size, 0f), new Vector3(1.3f, 0.78f, 1.0f) * size);
+            if (size > 0.7f)
+            {
+                var sideStone = new Color(0.41f + v, 0.37f + v * 0.8f, 0.31f + v * 0.6f);
+                Mesh(stone, RockMesh, sideStone,
+                    new Vector3(0.55f * size, 0.15f * size, 0.32f * size), new Vector3(0.65f, 0.46f, 0.58f) * size);
+            }
             if (blocks && size > 0.9f)
             {
                 Blocked.Add(new Vector3(position.x, position.z, 0.65f * size));
@@ -527,11 +534,13 @@ namespace TowerDefense.Runtime
             bush.SetParent(transform, false);
             bush.position = position;
             bush.rotation = Quaternion.Euler(0f, (float)random.NextDouble() * 360f, 0f);
-            var shade = (float)random.NextDouble() * 0.04f;
-            // Dry and yellowish, so a bush never reads as a goblin.
-            var colour = new Color(0.46f + shade, 0.42f + shade, 0.27f + shade);
-            Mesh(bush, LowPolyShapes.Puff, colour, new Vector3(0f, 0.25f * size, 0f), new Vector3(1.2f, 0.7f, 1.0f) * size);
-            Mesh(bush, LowPolyShapes.Puff, colour, new Vector3(0.35f * size, 0.18f * size, 0.2f * size), new Vector3(0.8f, 0.55f, 0.8f) * size);
+            var shade = (float)random.NextDouble() * 0.05f;
+            // Warm golden-olive dry steppe foliage so bushes feel prehistoric and never read as green goblins.
+            var mainCol = new Color(0.49f + shade, 0.44f + shade, 0.25f + shade);
+            var accentCol = new Color(0.56f + shade, 0.49f + shade, 0.27f + shade);
+            Mesh(bush, LowPolyShapes.Puff, mainCol, new Vector3(0f, 0.24f * size, 0f), new Vector3(1.25f, 0.68f, 1.05f) * size);
+            Mesh(bush, LowPolyShapes.Puff, accentCol, new Vector3(0.36f * size, 0.20f * size, 0.22f * size), new Vector3(0.82f, 0.56f, 0.82f) * size);
+            Mesh(bush, LowPolyShapes.Puff, mainCol * 0.9f, new Vector3(-0.30f * size, 0.16f * size, -0.20f * size), new Vector3(0.72f, 0.45f, 0.72f) * size);
         }
 
         private void Strip(IReadOnlyList<Vector3> points, float width, float height, Material material, string name)

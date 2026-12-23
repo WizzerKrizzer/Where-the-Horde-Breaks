@@ -53,6 +53,9 @@ namespace TowerDefense.Data
         public float poisonSeconds;
         // Goblins around the one hit the poison cloud reaches (2026-11-28).
         public int poisonCloudTargets;
+        // Poisoned Tips: movement slow (0-1) and enemy damage reduction (0-1) while poisoned.
+        public float poisonSlowFraction;
+        public float poisonDamageReductionFraction;
         // Mammoth specials. Armour and bought health add to beastHealth; the armour is lost first.
         public float beastArmor;
         // Bonus damage share (e.g. 0.28 = +28%) that lasts only while the mammoth still has armour.

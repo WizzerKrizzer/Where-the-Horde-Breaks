@@ -653,28 +653,55 @@ namespace TowerDefense.Runtime
             return progression.CanRefundLatestRank(nodeId);
         }
 
+        public bool CanRefundUpgradeBranch(string nodeId)
+        {
+            return progression.CanRefundBranch(nodeId);
+        }
+
         public bool TryRefundUpgrade(string nodeId) => TryRefundUpgrade(nodeId, false);
 
         public bool TryRefundUpgrade(string nodeId, bool deferReset)
         {
-            var refunded = progression.TryRefundLatestRank(nodeId);
+            var refundedIds = new List<string>();
+            var refunded = progression.TryRefundLatestRank(nodeId, refundedIds);
             if (refunded)
             {
-                RemoveLastPurchaseLog(nodeId);
-                ApplyProgressionStats();
-                profile.ResetBalanceTestProgress();
-                if (deferReset)
-                {
-                    upgradeResetPending = true;
-                }
-                else
-                {
-                    profileStore.Save(profile);
-                    ResetToPlanning();
-                }
+                FinishUpgradeRefund(refundedIds, deferReset);
             }
 
             return refunded;
+        }
+
+        public bool TryRefundUpgradeBranch(string nodeId, bool deferReset = false)
+        {
+            var refundedIds = new List<string>();
+            var refunded = progression.TryRefundBranch(nodeId, refundedIds);
+            if (refunded)
+            {
+                FinishUpgradeRefund(refundedIds, deferReset);
+            }
+
+            return refunded;
+        }
+
+        private void FinishUpgradeRefund(List<string> refundedIds, bool deferReset)
+        {
+            for (var i = 0; i < refundedIds.Count; i++)
+            {
+                RemoveLastPurchaseLog(refundedIds[i]);
+            }
+
+            ApplyProgressionStats();
+            profile.ResetBalanceTestProgress();
+            if (deferReset)
+            {
+                upgradeResetPending = true;
+            }
+            else
+            {
+                profileStore.Save(profile);
+                ResetToPlanning();
+            }
         }
 
         private void RecordPurchaseLog(string nodeId)
@@ -881,10 +908,16 @@ namespace TowerDefense.Runtime
                     return;
                 }
 
-                // A click on a built tower selects it, to change its targeting (user, 2026-11-18).
+                // A click on a built tower selects it, to change its targeting or rally point (user, 2026-11-18).
                 if (state.PlaceTower && towers.GetTowerAt(state.PointerWorld) != null)
                 {
                     towers.TrySelectNearest(state.PointerWorld);
+                }
+                else if (state.PlaceTower && towers.SelectedTower != null &&
+                         towers.SelectedTower.CanSetRallyPoint &&
+                         towers.SelectedTower.TrySetRallyPoint(state.PointerWorld))
+                {
+                    SaveLayout();
                 }
                 else if (state.PlaceTower && towers.SelectedTower != null)
                 {
@@ -922,7 +955,21 @@ namespace TowerDefense.Runtime
 
             if (state.PlaceTower)
             {
-                towers.TrySelectNearest(state.PointerWorld);
+                if (towers.GetTowerAt(state.PointerWorld) != null)
+                {
+                    towers.TrySelectNearest(state.PointerWorld);
+                }
+                else if (towers.SelectedTower != null &&
+                         towers.SelectedTower.CanSetRallyPoint &&
+                         towers.SelectedTower.TrySetRallyPoint(state.PointerWorld))
+                {
+                    SaveLayout();
+                }
+                else
+                {
+                    towers.TrySelectNearest(state.PointerWorld);
+                }
+
                 return;
             }
 
@@ -1353,7 +1400,7 @@ namespace TowerDefense.Runtime
             enemies.BeginWave(RunWave, path, level.useDataHordePrototype);
             // The map's wall (if any, and bought) stands whole again and the horde can hit it.
             ConfigureLevelWall();
-            LevelWall.Active?.BeginRun(enemies);
+            LevelWall.BeginRunAll(enemies);
         }
 
         public void ResetToPlanning()
@@ -1779,12 +1826,12 @@ namespace TowerDefense.Runtime
         // The wall is bought (1 Kill Essence) and its health upgraded (user, 2026-11-18).
         private void ConfigureLevelWall()
         {
-            if (LevelWall.Active != null && progression != null)
+            if (LevelWall.ActiveAll.Count > 0 && progression != null)
             {
                 // A challenge may take the wall away for its run (user, 2026-11-19).
                 var challenge = SelectedChallenge;
                 var wallOff = challenge >= 0 && Challenges[challenge].disableWall;
-                LevelWall.Active.Configure(!wallOff && progression.GetEffectTotal(UpgradeEffectType.UnlockWall) > 0f,
+                LevelWall.ConfigureAll(!wallOff && progression.GetEffectTotal(UpgradeEffectType.UnlockWall) > 0f,
                     progression.GetEffectTotal(UpgradeEffectType.WallHealthFlat));
             }
         }
@@ -1860,6 +1907,8 @@ namespace TowerDefense.Runtime
                     towerDefinition.poisonDamagePerSecond = progression.GetEffectTotal(UpgradeEffectType.TowerPoisonDamagePerSecondFlat, towerDefinition.id);
                     towerDefinition.poisonSeconds = progression.GetEffectTotal(UpgradeEffectType.TowerPoisonSecondsFlat, towerDefinition.id);
                     towerDefinition.poisonCloudTargets = Mathf.RoundToInt(progression.GetEffectTotal(UpgradeEffectType.TowerPoisonCloudTargetsFlat, towerDefinition.id));
+                    towerDefinition.poisonSlowFraction = Mathf.Clamp(progression.GetEffectTotal(UpgradeEffectType.TowerPoisonSlowPercent, towerDefinition.id), 0f, 80f) / 100f;
+                    towerDefinition.poisonDamageReductionFraction = Mathf.Clamp(progression.GetEffectTotal(UpgradeEffectType.TowerPoisonDamageReductionPercent, towerDefinition.id), 0f, 80f) / 100f;
                     towerDefinition.beastArmor = progression.GetEffectTotal(UpgradeEffectType.TowerBeastArmorFlat, towerDefinition.id);
                     towerDefinition.beastArmorDamageBonus = progression.GetEffectTotal(UpgradeEffectType.TowerBeastArmorDamagePercent, towerDefinition.id) / 100f;
                     towerDefinition.beastMeleeDamageBonus = progression.GetEffectTotal(UpgradeEffectType.TowerBeastMeleeDamagePercent, towerDefinition.id) / 100f;
@@ -1972,6 +2021,11 @@ namespace TowerDefense.Runtime
 
             foreach (var tower in allTowerDefinitions)
             {
+                if (IsTowerForbiddenByChallenge(tower.id))
+                {
+                    continue;
+                }
+
                 if (progression.GetEffectTotal(UpgradeEffectType.UnlockTower, tower.id) > 0f)
                 {
                     unlocked.Add(tower);
@@ -2070,6 +2124,8 @@ namespace TowerDefense.Runtime
                 tower.poisonDamagePerSecond = 0f;
                 tower.poisonSeconds = 0f;
                 tower.poisonCloudTargets = 0;
+                tower.poisonSlowFraction = 0f;
+                tower.poisonDamageReductionFraction = 0f;
                 tower.beastArmor = 0f;
                 tower.beastArmorDamageBonus = 0f;
                 tower.beastMeleeDamageBonus = 0f;
@@ -2344,6 +2400,36 @@ namespace TowerDefense.Runtime
                 {
                     return true;
                 }
+
+                if (IsTowerForbiddenByRule(rule, effect.targetId))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private bool IsTowerForbiddenByChallenge(string towerId)
+        {
+            var index = SelectedChallenge;
+            return InChallenge && index >= 0 && index < Challenges.Length &&
+                   IsTowerForbiddenByRule(Challenges[index], towerId);
+        }
+
+        private static bool IsTowerForbiddenByRule(ChallengeRule rule, string towerId)
+        {
+            if (string.IsNullOrEmpty(towerId) || rule.forbiddenTowerIds == null || rule.forbiddenTowerIds.Length == 0)
+            {
+                return false;
+            }
+
+            for (var i = 0; i < rule.forbiddenTowerIds.Length; i++)
+            {
+                if (string.Equals(rule.forbiddenTowerIds[i], towerId, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
             }
 
             return false;
@@ -2362,7 +2448,23 @@ namespace TowerDefense.Runtime
                 }
 
                 var rule = Challenges[index];
+                if (rule.useDescriptionAsRuleLine && !string.IsNullOrEmpty(rule.description))
+                {
+                    return $"CHALLENGE {rule.displayName.ToUpperInvariant()}: {rule.description}";
+                }
+
                 var rules = new List<string>();
+                if (rule.forbiddenTowerIds != null && rule.forbiddenTowerIds.Length > 0)
+                {
+                    for (var i = 0; i < rule.forbiddenTowerIds.Length; i++)
+                    {
+                        var forbiddenId = rule.forbiddenTowerIds[i];
+                        var def = GetTowerDefinition(forbiddenId);
+                        var name = def != null && !string.IsNullOrEmpty(def.displayName) ? def.displayName : forbiddenId;
+                        rules.Add($"no {name}");
+                    }
+                }
+
                 if (rule.maxTowers > 0)
                 {
                     rules.Add($"at most {rule.maxTowers} towers");
@@ -2562,11 +2664,16 @@ namespace TowerDefense.Runtime
         {
             var goblins = 0;
             var brutes = 0;
+            var shamans = 0;
             if (wave.entries != null)
             {
                 foreach (var entry in wave.entries)
                 {
-                    if (entry.enemy != null && entry.enemy.role == EnemyRole.Heavy)
+                    if (entry.enemy != null && entry.enemy.healsEnemies)
+                    {
+                        shamans += entry.count;
+                    }
+                    else if (entry.enemy != null && entry.enemy.role == EnemyRole.Heavy)
                     {
                         brutes += entry.count;
                     }
@@ -2577,16 +2684,29 @@ namespace TowerDefense.Runtime
                 }
             }
 
-            var counts = brutes > 0
-                ? $"{goblins} goblins + {brutes} brutes"
-                : $"{wave.totalEnemyCount} goblins";
-            return $"{counts}, {wave.continuousSpawnRate:0.#} a second";
+            var parts = new List<string>();
+            if (goblins > 0 || (brutes == 0 && shamans == 0))
+            {
+                parts.Add($"{(goblins > 0 ? goblins : wave.totalEnemyCount)} goblins");
+            }
+            if (brutes > 0)
+            {
+                parts.Add($"{brutes} brutes");
+            }
+            if (shamans > 0)
+            {
+                parts.Add($"{shamans} shamans");
+            }
+
+            var counts = string.Join(" + ", parts);
+            return wave.continuousSpawnRate > 0f
+                ? $"{counts}, {wave.continuousSpawnRate:0.#} a second"
+                : counts;
         }
 
         private static bool WallWasHit()
         {
-            var wall = LevelWall.Active;
-            return wall == null || !wall.IsBuilt || wall.CurrentHealth < wall.MaximumHealth - 0.01f;
+            return LevelWall.AnyWallHit();
         }
 
         private void ApplyChallengeLimits()
@@ -3253,6 +3373,8 @@ namespace TowerDefense.Runtime
                     (effect.type == UpgradeEffectType.LevelEndKillEssenceFlat ||
                      (rule.maxTowers > 0 && effect.type == UpgradeEffectType.PerTypeTowerLimitFlat && towerCount >= rule.maxTowers) ||
                      (rule.disallowActiveWeapon && effect.type.ToString().StartsWith("ActiveWeapon")) ||
+                     (rule.disallowAutoThrow && effect.type == UpgradeEffectType.ActiveWeaponAutoFireUnlock) ||
+                     IsTowerForbiddenByRule(rule, effect.targetId) ||
                      (rule.disableWall && (effect.type == UpgradeEffectType.WallHealthFlat || effect.type == UpgradeEffectType.UnlockWall))))
                 {
                     continue;

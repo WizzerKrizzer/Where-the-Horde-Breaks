@@ -210,5 +210,9 @@ namespace TowerDefense.Save
         public float x;
         public float y;
         public float z;
+        public bool hasCustomRally;
+        public float rallyX;
+        public float rallyY;
+        public float rallyZ;
     }
 }

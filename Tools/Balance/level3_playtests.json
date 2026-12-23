@@ -1,0 +1,70 @@
+{
+  "level": "level_03",
+  "recorded_at": "2026-12-23",
+  "status": "frozen_for_now",
+  "notes": "Six real physical playtest runs on Level 3 compared against level3_builds.py calculator predictions. Build 2 (22 tries) was played before the cavemen rally-point drift bug fix.",
+  "runs": [
+    {
+      "id": 1,
+      "name": "Mam+Slingers+ActiveSpear (+Cave on try 8)",
+      "actual_tries": 8,
+      "calc_pred_med": 8,
+      "delta": 0,
+      "towers_l3": { "mammoth": 1, "slingers": 6, "cave": 1 },
+      "cs_nodes": ["slingers_crew:1", "spear_heavy", "spear_volley", "spear_precise"],
+      "leftover_ke": 217
+    },
+    {
+      "id": 2,
+      "name": "Cave+Spear | Chief+Shields+Pierce",
+      "actual_tries": 22,
+      "calc_pred_med": 14,
+      "delta": 8,
+      "towers_l3": { "cave": 2, "spear_thrower": 2, "slingers": 6 },
+      "cs_nodes": ["spear_pierce", "cave_shields", "cave_chief"],
+      "leftover_ke": 223,
+      "note": "Played before cavemen rally-point drift bug fix"
+    },
+    {
+      "id": 3,
+      "name": "Cave+Spear | Slingers Stun+Rico+Shrap+Crew1",
+      "actual_tries": 9,
+      "calc_pred_med": 12,
+      "delta": -3,
+      "towers_l3": { "cave": 1, "spear_thrower": 1, "slingers": 6 },
+      "cs_nodes": ["slingers_crew:1", "slingers_stun", "slingers_ricochet", "slingers_shrapnel"],
+      "leftover_ke": 217
+    },
+    {
+      "id": 4,
+      "name": "Mam+Spear | Slam+SpCrew1",
+      "actual_tries": 14,
+      "calc_pred_med": 16,
+      "delta": -2,
+      "towers_l3": { "mammoth": 2, "spear_thrower": 2, "slingers": 6 },
+      "cs_nodes": ["spear_crew:1", "mammoth_slam"],
+      "leftover_ke": 399
+    },
+    {
+      "id": 5,
+      "name": "Cave+Spear | Torches+BigGame+Poison",
+      "actual_tries": 12,
+      "calc_pred_med": 21,
+      "delta": -9,
+      "towers_l3": { "cave": 2, "spear_thrower": 2, "slingers": 6 },
+      "cs_nodes": ["spear_poison", "spear_big_game", "cave_torches"],
+      "leftover_ke": 231
+    },
+    {
+      "id": 6,
+      "name": "Cave+Spear | Pierce only (3 CS)",
+      "actual_tries": 25,
+      "calc_pred_med": null,
+      "delta": null,
+      "towers_l3": { "cave": 3, "spear_thrower": 3, "slingers": 6 },
+      "cs_nodes": ["spear_pierce"],
+      "leftover_ke": 368,
+      "note": "Player noted likely faster with better placement; calculator predicted >35 fail"
+    }
+  ]
+}

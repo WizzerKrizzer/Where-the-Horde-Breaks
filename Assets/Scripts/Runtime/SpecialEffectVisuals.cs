@@ -9,11 +9,12 @@ namespace TowerDefense.Runtime
     // Gameplay stays where it was (RollingRock, TowerActor); this only draws. Sizes are TEMPORARY.
     internal sealed class SpecialEffectVisuals : MonoBehaviour
     {
-        private static readonly Color DustColor = PlaceholderPalette.Grey(.72f);
-        private static readonly Color CrackColor = PlaceholderPalette.Grey(.1f);
-        private static readonly Color ShockColor = PlaceholderPalette.Grey(.85f);
-        private static readonly Color ScorchColor = new(0.1f, 0.08f, 0.07f, 1f);
-        private static readonly Color RockColor = PlaceholderPalette.Grey(.42f);
+        // Warm stylized prehistoric palette (replaces flat greybox placeholders).
+        private static readonly Color DustColor = new(0.76f, 0.67f, 0.52f, 1f);
+        private static readonly Color CrackColor = new(0.16f, 0.11f, 0.08f, 1f);
+        private static readonly Color ShockColor = new(0.98f, 0.86f, 0.54f, 1f);
+        private static readonly Color ScorchColor = new(0.11f, 0.08f, 0.06f, 1f);
+        private static readonly Color RockColor = new(0.50f, 0.43f, 0.34f, 1f);
 
         private struct Part
         {
@@ -56,6 +57,7 @@ namespace TowerDefense.Runtime
             }
 
             QuakesShown++;
+            GameAudio.PlayRockQuake();
             center.y = 0f;
             var effect = Create("RockQuake", center, 1.6f);
             const int ringPieces = 28;
@@ -188,6 +190,26 @@ namespace TowerDefense.Runtime
             BurstsShown++;
             center.y = 0f;
             var effect = Create("SpearShock", center, 0.9f);
+            // Warm golden-white expanding shock ring for immediate impact readability.
+            var ringPieces = EffectsQuality.Pieces(18, keepOneAtMinimal: true);
+            for (var i = 0; i < ringPieces; i++)
+            {
+                var angle = i * Mathf.PI * 2f / Mathf.Max(1, ringPieces);
+                var outward = new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle));
+                var piece = effect.AddPart(PrimitiveType.Cube, ShockColor, unlit: true);
+                piece.localRotation = Quaternion.LookRotation(Vector3.Cross(Vector3.up, outward), Vector3.up);
+                effect.parts.Add(new Part
+                {
+                    Transform = piece,
+                    From = outward * radius * 0.22f + Vector3.up * 0.06f,
+                    To = outward * radius + Vector3.up * 0.06f,
+                    ScaleFrom = new Vector3(0.11f, 0.04f, radius * 0.14f),
+                    ScaleTo = new Vector3(0.03f, 0.02f, radius * 0.26f),
+                    Duration = 0.28f,
+                    Vanish = true
+                });
+            }
+
             var cracks = EffectsQuality.Pieces(Random.Range(5, 7));
             var turn = Random.Range(0f, 360f);
             for (var i = 0; i < cracks; i++)
@@ -245,6 +267,49 @@ namespace TowerDefense.Runtime
             }
         }
 
+        /// <summary>Short crisp white-gold flash and warm sparks on spear/weapon hit.</summary>
+        public static void SpawnImpactFlash(Vector3 position, bool special = false)
+        {
+            if (EffectsQuality.SkipAnimations)
+            {
+                return;
+            }
+
+            position.y = 0f;
+            var effect = Create("ImpactFlash", position + Vector3.up * 0.42f, 0.26f);
+            var flashColor = special ? new Color(1f, 0.88f, 0.45f, 1f) : new Color(1f, 0.96f, 0.84f, 1f);
+            var flash = effect.AddMesh(LowPolyShapes.Gem, flashColor, unlit: true);
+            flash.localRotation = Random.rotation;
+            effect.parts.Add(new Part
+            {
+                Transform = flash,
+                From = Vector3.zero,
+                To = Vector3.up * 0.12f,
+                ScaleFrom = Vector3.one * (special ? 0.42f : 0.28f),
+                ScaleTo = Vector3.one * 0.02f,
+                Duration = 0.14f,
+                Vanish = true
+            });
+
+            var sparkCount = EffectsQuality.Pieces(special ? 6 : 3);
+            for (var i = 0; i < sparkCount; i++)
+            {
+                var spark = effect.AddMesh(LowPolyShapes.Gem, ShockColor, unlit: true);
+                var dir = (Random.onUnitSphere + Vector3.up * 0.7f).normalized;
+                spark.localRotation = Quaternion.LookRotation(dir);
+                effect.parts.Add(new Part
+                {
+                    Transform = spark,
+                    From = dir * 0.08f,
+                    To = dir * Random.Range(0.45f, 0.85f),
+                    ScaleFrom = new Vector3(0.05f, 0.05f, 0.16f),
+                    ScaleTo = new Vector3(0.01f, 0.01f, 0.04f),
+                    Duration = 0.22f,
+                    Vanish = true
+                });
+            }
+        }
+
         /// <summary>Spectacular green healing explosion emitted by a Shaman.</summary>
         public static void SpawnHealPulse(Vector3 center, float radius)
         {
@@ -254,6 +319,7 @@ namespace TowerDefense.Runtime
             }
 
             BurstsShown++;
+            GameAudio.PlayShamanHeal();
             center.y = 0f;
             var effect = Create("ShamanHealPulse", center + Vector3.up * 0.08f, 0.78f);
             var targetRadius = Mathf.Max(0.8f, radius);

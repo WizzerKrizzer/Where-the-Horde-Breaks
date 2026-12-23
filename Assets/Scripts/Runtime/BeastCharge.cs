@@ -587,6 +587,7 @@ namespace TowerDefense.Runtime
             state = State.Charging;
             runSpeed = definition.chargeSpeed;
             hitTimer = 0f;
+            GameAudio.PlayMammothCharge();
             enemies.TakeAreaReport(reportId);
             enemies.TakeBlockedReport(reportId);
         }

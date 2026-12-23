@@ -262,7 +262,11 @@ namespace TowerDefense.Runtime
                 targetingMode = tower.TargetingMode,
                 x = tower.transform.position.x,
                 y = tower.transform.position.y,
-                z = tower.transform.position.z
+                z = tower.transform.position.z,
+                hasCustomRally = tower.HasCustomRallyPoint,
+                rallyX = tower.RallyPoint.x,
+                rallyY = tower.RallyPoint.y,
+                rallyZ = tower.RallyPoint.z
             }).ToList();
         }
 
@@ -281,10 +285,28 @@ namespace TowerDefense.Runtime
                 {
                     if (TryPlace(definition, new Vector3(record.x, record.y, record.z), checkGround: false))
                     {
-                        towers[towers.Count - 1].SetTargetingMode(record.targetingMode);
+                        var placed = towers[towers.Count - 1];
+                        placed.SetTargetingMode(record.targetingMode);
+                        if (record.hasCustomRally)
+                        {
+                            placed.ApplySavedRallyPoint(new Vector3(record.rallyX, record.rallyY, record.rallyZ));
+                        }
                     }
                 }
             }
+        }
+
+        public struct TowerDamageBreakdown
+        {
+            public float Health;
+            public float Armor;
+            public float Fire;
+            public float Poison;
+            public float Runners;
+            public float Brutes;
+            public float Shamans;
+
+            public bool HasBreakdown => Health > 0.5f || Armor > 0.5f || Fire > 0.5f || Poison > 0.5f;
         }
 
         public float TotalDamageDealt => towers.Sum(tower => tower != null ? tower.DamageDealt : 0f);
@@ -292,6 +314,29 @@ namespace TowerDefense.Runtime
         public float GetDamageDealt(TowerDefinition definition)
         {
             return towers.Where(tower => tower.Definition == definition).Sum(tower => tower.DamageDealt);
+        }
+
+        public TowerDamageBreakdown GetDamageBreakdown(TowerDefinition definition)
+        {
+            var breakdown = new TowerDamageBreakdown();
+            for (var i = 0; i < towers.Count; i++)
+            {
+                var tower = towers[i];
+                if (tower == null || tower.Definition != definition)
+                {
+                    continue;
+                }
+
+                breakdown.Health += tower.HealthDamageDealt;
+                breakdown.Armor += tower.ArmorDamageDealt;
+                breakdown.Fire += tower.FireDamageDealt;
+                breakdown.Poison += tower.PoisonDamageDealt;
+                breakdown.Runners += tower.RunnerDamageDealt;
+                breakdown.Brutes += tower.BruteDamageDealt;
+                breakdown.Shamans += tower.ShamanDamageDealt;
+            }
+
+            return breakdown;
         }
 
         public bool TrySelectNearest(Vector3 position, float radius = 1.15f)

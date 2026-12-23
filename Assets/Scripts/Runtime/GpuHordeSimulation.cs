@@ -85,6 +85,7 @@ namespace TowerDefense.Runtime
             public float ArmorBreakTimer;
             public uint BurnSourceId;
             public float HealCooldownTimer;
+            public float PoisonWeakness;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -232,6 +233,7 @@ namespace TowerDefense.Runtime
             // Bit 0: the burn is poison, drawn green (the poison cloud, 2026-11-28).
             public uint MarkFlags;
             public uint BurnSourceId;
+            public float PoisonWeakness;
         }
 
         private struct PendingBombWave
@@ -275,6 +277,8 @@ namespace TowerDefense.Runtime
             public uint MarkFlags;
             public float ArmorDamageBonus;
             public uint BurnSourceId;
+            public float PoisonSlowMultiplier;
+            public float PoisonWeakness;
         }
 
         private readonly struct TargetQueryKey : IEquatable<TargetQueryKey>
@@ -2169,7 +2173,9 @@ namespace TowerDefense.Runtime
             float heavyDamageMultiplier = 1f,
             bool poison = false,
             float armorDamageBonus = 0f,
-            uint burnSourceId = 0u)
+            uint burnSourceId = 0u,
+            float poisonSlowMultiplier = 1f,
+            float poisonWeakness = 0f)
         {
             if (disposed || queuedProjectiles.Count >= MaxProjectileCommands || damage <= 0f)
             {
@@ -2201,7 +2207,9 @@ namespace TowerDefense.Runtime
                 Padding = new Vector2(Mathf.Clamp(hitDamageKeep, 0.01f, 1f), Mathf.Max(1f, heavyDamageMultiplier)),
                 MarkFlags = poison ? 1u : 0u,
                 ArmorDamageBonus = Mathf.Max(0f, armorDamageBonus),
-                BurnSourceId = burnSourceId
+                BurnSourceId = burnSourceId,
+                PoisonSlowMultiplier = Mathf.Clamp(poisonSlowMultiplier, 0.2f, 1f),
+                PoisonWeakness = Mathf.Clamp01(poisonWeakness)
             });
             return true;
         }
@@ -2535,7 +2543,8 @@ namespace TowerDefense.Runtime
             bool poison = false,
             bool ignoreArmor = false,
             bool heavySlowInsteadOfStun = false,
-            uint burnSourceId = 0u)
+            uint burnSourceId = 0u,
+            float poisonWeakness = 0f)
         {
             if (disposed || radius <= 0f || queuedAreaEffects.Count >= MaxAreaCommands)
             {
@@ -2566,7 +2575,8 @@ namespace TowerDefense.Runtime
                     ? new Vector2(pushAxis.x, pushAxis.z).normalized * Mathf.Max(0.1f, pushForward)
                     : Vector2.zero,
                 MarkFlags = (poison ? 1u : 0u) | (ignoreArmor ? 2u : 0u) | (heavySlowInsteadOfStun ? 4u : 0u),
-                BurnSourceId = burnSourceId
+                BurnSourceId = burnSourceId,
+                PoisonWeakness = Mathf.Clamp01(poisonWeakness)
             };
             if (propagationRadius > 0f && knockback > 0f && maxTargets == 0)
             {

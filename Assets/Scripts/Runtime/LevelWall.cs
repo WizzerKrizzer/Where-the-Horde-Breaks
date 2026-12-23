@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using TowerDefense.Data;
 using TowerDefense.Simulation;
 using UnityEngine;
@@ -12,8 +13,9 @@ namespace TowerDefense.Runtime
     /// </summary>
     public sealed class LevelWall : MonoBehaviour, ICombatTarget, IOrientedCombatTarget
     {
-        // The wall of the map that is loaded now; GameSession sets it up at the start of every run.
+        // The walls of the map that is loaded now; GameSession sets them up at the start of every run.
         public static LevelWall Active { get; private set; }
+        public static readonly List<LevelWall> ActiveAll = new();
 
         private const float Depth = 0.9f;
         private EnemyManager enemies;
@@ -52,6 +54,88 @@ namespace TowerDefense.Runtime
             var point = route.Sample(distance);
             var ahead = route.Sample(Mathf.Min(route.TotalLength, distance + 0.5f)) - point;
             ahead.y = 0f;
+            return CreateAt(parent, point, ahead, wallHealth, roadWidth);
+        }
+
+        /// <summary>
+        /// Builds one wall per unique exit on the route (primary, secondary, tertiary),
+        /// each `distanceFromEnd` metres before its exit with identical `wallHealth`.
+        /// </summary>
+        public static void CreateForRoute(Transform parent, PathRoute route, float distanceFromEnd, float wallHealth, float roadWidth)
+        {
+            if (route == null || !route.HasUsableRoute)
+            {
+                return;
+            }
+
+            var endpoints = new List<Vector3>(3);
+            TryCreateWallForPolyline(parent, route.Waypoints, distanceFromEnd, wallHealth, roadWidth, endpoints);
+            TryCreateWallForPolyline(parent, route.SecondaryWaypoints, distanceFromEnd, wallHealth, roadWidth, endpoints);
+            TryCreateWallForPolyline(parent, route.TertiaryWaypoints, distanceFromEnd, wallHealth, roadWidth, endpoints);
+        }
+
+        private static void TryCreateWallForPolyline(
+            Transform parent,
+            IReadOnlyList<Vector3> polyline,
+            float distanceFromEnd,
+            float wallHealth,
+            float roadWidth,
+            List<Vector3> usedEndpoints)
+        {
+            if (polyline == null || polyline.Count < 2)
+            {
+                return;
+            }
+
+            var exit = polyline[polyline.Count - 1];
+            exit.y = 0f;
+            for (var i = 0; i < usedEndpoints.Count; i++)
+            {
+                if ((usedEndpoints[i] - exit).sqrMagnitude <= 4f)
+                {
+                    return;
+                }
+            }
+
+            usedEndpoints.Add(exit);
+            SampleFromEnd(polyline, Mathf.Max(0f, distanceFromEnd), out var point, out var ahead);
+            CreateAt(parent, point, ahead, wallHealth, roadWidth);
+        }
+
+        private static void SampleFromEnd(IReadOnlyList<Vector3> polyline, float distanceFromEnd, out Vector3 point, out Vector3 forward)
+        {
+            var remaining = distanceFromEnd;
+            for (var i = polyline.Count - 1; i >= 1; i--)
+            {
+                var to = polyline[i];
+                var from = polyline[i - 1];
+                to.y = from.y = 0f;
+                var seg = to - from;
+                var len = seg.magnitude;
+                if (len <= 0.0001f)
+                {
+                    continue;
+                }
+
+                if (remaining <= len || i == 1)
+                {
+                    var t = Mathf.Clamp01(1f - remaining / len);
+                    point = Vector3.Lerp(from, to, t);
+                    forward = seg / len;
+                    return;
+                }
+
+                remaining -= len;
+            }
+
+            point = polyline[polyline.Count - 1];
+            point.y = 0f;
+            forward = Vector3.right;
+        }
+
+        private static LevelWall CreateAt(Transform parent, Vector3 point, Vector3 ahead, float wallHealth, float roadWidth)
+        {
+            ahead.y = 0f;
             var go = new GameObject("LevelWall");
             go.transform.SetParent(parent, false);
             go.transform.position = new Vector3(point.x, 0f, point.z);
@@ -63,8 +147,74 @@ namespace TowerDefense.Runtime
             wall.baseHealth = wall.maxHealth;
             wall.health = wall.maxHealth;
             wall.BuildVisual();
-            Active = wall;
+            ActiveAll.Add(wall);
+            if (Active == null)
+            {
+                Active = wall;
+            }
+
             return wall;
+        }
+
+        public static void ConfigureAll(bool isBuilt, float extraHealth)
+        {
+            for (var i = ActiveAll.Count - 1; i >= 0; i--)
+            {
+                if (ActiveAll[i] == null)
+                {
+                    ActiveAll.RemoveAt(i);
+                    continue;
+                }
+
+                ActiveAll[i].Configure(isBuilt, extraHealth);
+            }
+        }
+
+        public static void BeginRunAll(EnemyManager enemyManager)
+        {
+            for (var i = ActiveAll.Count - 1; i >= 0; i--)
+            {
+                if (ActiveAll[i] == null)
+                {
+                    ActiveAll.RemoveAt(i);
+                    continue;
+                }
+
+                ActiveAll[i].BeginRun(enemyManager);
+            }
+        }
+
+        public static bool AnyWallHit()
+        {
+            if (ActiveAll.Count == 0)
+            {
+                return true;
+            }
+
+            for (var i = 0; i < ActiveAll.Count; i++)
+            {
+                var w = ActiveAll[i];
+                if (w == null || !w.IsBuilt || w.CurrentHealth < w.MaximumHealth - 0.01f)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        public static bool AnyWallBroken()
+        {
+            for (var i = 0; i < ActiveAll.Count; i++)
+            {
+                var w = ActiveAll[i];
+                if (w != null && w.IsBuilt && !w.IsAlive)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         /// <summary>Whether it is bought, and the health its upgrades add to the level's own.</summary>
@@ -152,9 +302,10 @@ namespace TowerDefense.Runtime
                 enemies?.UnregisterCombatTarget(this);
             }
 
+            ActiveAll.Remove(this);
             if (Active == this)
             {
-                Active = null;
+                Active = ActiveAll.Count > 0 ? ActiveAll[0] : null;
             }
         }
 

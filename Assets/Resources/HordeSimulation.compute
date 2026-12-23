@@ -91,6 +91,7 @@ struct AgentState
     float armorBreakTimer;
     uint burnSourceId;
     float healCooldownTimer;
+    float poisonWeakness;
 };
 
 struct XpbdPair
@@ -240,6 +241,7 @@ struct AreaEffectCommand
     // Bit 2: heavy enemies (Orc Brutes, bosses) receive a heavy slow instead of stun (Mammoth Slam).
     uint markFlags;
     uint burnSourceId;
+    float poisonWeakness;
 };
 
 // Throws sideways off the axis, a little forward, with some scatter per body so the spread is even.
@@ -285,6 +287,8 @@ struct ProjectileCommand
     // Extra damage multiplier against enemy armour (e.g. +0.40 to +0.60 for Spear Throwers).
     float armorDamageBonus;
     uint burnSourceId;
+    float poisonSlowMultiplier;
+    float poisonWeakness;
 };
 
 // Bodies thrown by a blast fly in an arc. In the air they pass over the crowd without
@@ -1524,6 +1528,7 @@ void ApplyAreaEffect(uint3 id : SV_DispatchThreadID)
             int healCellRadius = max(1, (int)ceil(command.radius / _CellSize));
             float healRadiusSq = command.radius * command.radius;
             uint healedCount = 0u;
+            float totalHealed = 0.0;
             bool healDone = false;
             [loop]
             for (int healPass = 0; healPass < 2 && !healDone; healPass++)
@@ -1582,12 +1587,59 @@ void ApplyAreaEffect(uint3 id : SV_DispatchThreadID)
                                 state.healCooldownTimer = SHAMAN_HEAL_COOLDOWN;
                                 _StatesRead[agentIndex] = state;
                                 EmitEvent(agentIndex, 9u, healed);
+                                totalHealed += healed;
                                 healedCount++;
                                 if (healedCount >= command.maxTargets)
                                 {
                                     healDone = true;
                                     break;
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+            if (totalHealed > 0.001)
+            {
+                float shamanShare = totalHealed * 0.05;
+                [loop]
+                for (int oy = -healCellRadius; oy <= healCellRadius; oy++)
+                {
+                    [loop]
+                    for (int ox = -healCellRadius; ox <= healCellRadius; ox++)
+                    {
+                        int2 cell = healCell + int2(ox, oy);
+                        if (!IsInside(cell))
+                        {
+                            continue;
+                        }
+
+                        uint cellIndex = CellIndex(cell);
+                        uint count = min(_CellCountsRead[cellIndex], _CellCapacity);
+                        [loop]
+                        for (uint slot = 0u; slot < count; slot++)
+                        {
+                            uint agentIndex = _CellAgentsRead[cellIndex * _CellCapacity + slot];
+                            AgentState state = _StatesRead[agentIndex];
+                            if (state.status != 1u || state.health <= 0.0 ||
+                                (state.combatFlags & SHAMAN_FLAG) == 0u ||
+                                state.health >= state.maxHealth - 0.001)
+                            {
+                                continue;
+                            }
+
+                            float2 offset = state.position - healCenter;
+                            if (dot(offset, offset) > healRadiusSq)
+                            {
+                                continue;
+                            }
+
+                            float shHealed = min(shamanShare, state.maxHealth - state.health);
+                            if (shHealed > 0.001)
+                            {
+                                state.health += shHealed;
+                                _StatesRead[agentIndex] = state;
+                                EmitEvent(agentIndex, 9u, shHealed);
                             }
                         }
                     }
@@ -1727,6 +1779,10 @@ void ApplyAreaEffect(uint3 id : SV_DispatchThreadID)
                             state.burnSourceId = command.burnSourceId;
                         }
                         state.flags = (command.markFlags & 1u) != 0u ? (state.flags | 8u) : (state.flags & 0xFFFFFFF7u);
+                        if ((command.markFlags & 1u) != 0u && command.poisonWeakness > 0.0)
+                        {
+                            state.poisonWeakness = max(state.poisonWeakness, saturate(command.poisonWeakness));
+                        }
                     }
 
                     if (state.status == 1 && applySlow)
@@ -2095,7 +2151,7 @@ void ApplyProjectile(uint3 id : SV_DispatchThreadID)
                     float totalDealt = appliedDamage + armorDealt;
                     if (totalDealt > 0.0)
                     {
-                        EmitEvent(command.projectileId, 12u, totalDealt);
+                        EmitDetailedEvent(command.projectileId, 12u, totalDealt, state.definitionIndex, (int)round(armorDealt * 100.0));
                     }
                     if (command.knockback > 0.0 && CanBePushed(state, 0.0))
                     {
@@ -2134,6 +2190,23 @@ void ApplyProjectile(uint3 id : SV_DispatchThreadID)
                             }
                             // Bit 3 of flags: the burn is poison.
                             state.flags = (command.markFlags & 1u) != 0u ? (state.flags | 8u) : (state.flags & 0xFFFFFFF7u);
+                            if ((command.markFlags & 1u) != 0u)
+                            {
+                                if (command.poisonWeakness > 0.0)
+                                {
+                                    state.poisonWeakness = max(state.poisonWeakness, saturate(command.poisonWeakness));
+                                }
+                                if (command.poisonSlowMultiplier > 0.0 && command.poisonSlowMultiplier < 0.995)
+                                {
+                                    float poisonResist = saturate(state.slowResistance);
+                                    float poisonSlowDur = command.burnDuration * (1.0 - poisonResist);
+                                    if (poisonSlowDur > 0.001)
+                                    {
+                                        state.slowMultiplier = min(state.slowMultiplier, command.poisonSlowMultiplier);
+                                        state.slowTimer = max(state.slowTimer, poisonSlowDur);
+                                    }
+                                }
+                            }
                         }
                     }
                     if (heavyBonus > 1.0)
@@ -2269,7 +2342,7 @@ void Simulate(uint3 id : SV_DispatchThreadID)
         state.burnTimer -= simulationDelta;
         if (state.burnSourceId != 0u && tickBurnDamage > 0.0)
         {
-            EmitEvent(state.burnSourceId, 13u, tickBurnDamage);
+            EmitDetailedEvent(state.burnSourceId, 13u, tickBurnDamage, state.definitionIndex, ((state.flags & 8u) != 0u) ? 2 : 1);
         }
 
         if (state.health <= 0.0)
@@ -2288,6 +2361,7 @@ void Simulate(uint3 id : SV_DispatchThreadID)
             state.burnTimer = 0.0;
             state.burnDamagePerSecond = 0.0;
             state.burnSourceId = 0u;
+            state.poisonWeakness = 0.0;
             state.flags &= 0xFFFFFFF7u;
         }
     }
@@ -2994,7 +3068,7 @@ void IntegrateXpbdBody(uint index, AgentState state, float4 control, float simul
                 ? state.wallDamageMultiplier
                 : state.alliedDamageMultiplier;
             uint damageUnits = max(1u, (uint)round(
-                state.attackDamage * max(0.0, targetMultiplier) * 1024.0));
+                state.attackDamage * ((state.burnTimer > 0.0 && (state.flags & 8u) != 0u) ? (1.0 - saturate(state.poisonWeakness)) : 1.0) * max(0.0, targetMultiplier) * 1024.0));
             InterlockedAdd(_DynamicTargetDamage[targetIndex], damageUnits);
             uint previousAttacker;
             InterlockedExchange(_DynamicTargetLastAttacker[targetIndex], index + 1u, previousAttacker);
@@ -3083,11 +3157,15 @@ void IntegrateXpbdBody(uint index, AgentState state, float4 control, float simul
             state.attackTimer -= simulationDelta;
             if (state.attackTimer <= 0.0 && state.attackDamage > 0.0)
             {
+                float weakMult = (state.burnTimer > 0.0 && (state.flags & 8u) != 0u)
+                    ? (1.0 - saturate(state.poisonWeakness))
+                    : 1.0;
+                float effectiveAtk = state.attackDamage * weakMult;
                 float targetMultiplier = target.kind == 0u
                     ? state.wallDamageMultiplier
                     : state.alliedDamageMultiplier;
                 uint damageUnits = max(1u, (uint)round(
-                    state.attackDamage * max(0.0, targetMultiplier) * 1024.0));
+                    effectiveAtk * max(0.0, targetMultiplier) * 1024.0));
                 InterlockedAdd(_DynamicTargetDamage[targetIndex], damageUnits);
                 uint previousAttacker;
                 InterlockedExchange(_DynamicTargetLastAttacker[targetIndex], index + 1u, previousAttacker);
@@ -3102,12 +3180,12 @@ void IntegrateXpbdBody(uint index, AgentState state, float4 control, float simul
                     state.flags = (state.flags & ~(15u << BLOW_SHIFT_LANDED)) | (coming << BLOW_SHIFT_LANDED) | (next << BLOW_SHIFT_COMING)
                         | BLOW_LANDED_FLAG;
                     BruteSplash(index, targetIndex, target.position - state.position,
-                        max(1u, (uint)round(state.attackDamage * max(0.0, state.alliedDamageMultiplier) * 1024.0)),
+                        max(1u, (uint)round(effectiveAtk * max(0.0, state.alliedDamageMultiplier) * 1024.0)),
                         state.combatFlags);
                 }
 
                 // Spiked hides (user, 2026-11-27): a share of the blow itself comes back too.
-                float thornShare = target.thornsFraction * state.attackDamage * max(0.0, targetMultiplier);
+                float thornShare = target.thornsFraction * effectiveAtk * max(0.0, targetMultiplier);
                 if (target.thornsDamage > 0.0 || thornShare > 0.0)
                 {
                     float thornDamage = (max(0.0, target.thornsDamage - state.armor) + thornShare) *
@@ -3188,7 +3266,7 @@ void IntegrateXpbdBody(uint index, AgentState state, float4 control, float simul
                     ? state.wallDamageMultiplier
                     : state.alliedDamageMultiplier;
                 uint damageUnits = max(1u, (uint)round(
-                    state.attackDamage * max(0.0, targetMultiplier) * 1024.0));
+                    state.attackDamage * ((state.burnTimer > 0.0 && (state.flags & 8u) != 0u) ? (1.0 - saturate(state.poisonWeakness)) : 1.0) * max(0.0, targetMultiplier) * 1024.0));
                 InterlockedAdd(_DynamicTargetDamage[rtIndex], damageUnits);
                 uint previousAttacker;
                 InterlockedExchange(_DynamicTargetLastAttacker[rtIndex], index + 1u, previousAttacker);

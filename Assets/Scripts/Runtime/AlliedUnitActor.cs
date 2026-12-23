@@ -14,6 +14,7 @@ namespace TowerDefense.Runtime
         private readonly List<EnemyActor> blockers = new();
         private Vector3 rallyPoint;
         private Vector3 formationOffset;
+        private bool relocatingPost;
         private float health;
         private float maxHealth;
         private float attackCooldown;
@@ -108,6 +109,7 @@ namespace TowerDefense.Runtime
         }
         private const float CavemanPatrolSpeed = 0.7f;
         private Vector3 postAlong = Vector3.forward;
+        private int postBranch;
         private float postHalfWidth = 12f;
         private Vector3 patrolTarget;
         private float patrolPause;
@@ -142,26 +144,23 @@ namespace TowerDefense.Runtime
             health = maxHealth;
             trackedHordeIndex = -1;
             reachedPost = false;
+            relocatingPost = false;
             hasCaveExit = false;
             smoothVelocity = Vector3.zero;
             attackCooldown = Random.Range(0f, Mathf.Max(0.1f, towerDefinition.alliedUnitAttackInterval));
             transform.position = position;
             Slot = formationIndex;
             formationOffset = GetFormationOffset(formationIndex, towerDefinition);
-            rallyPoint = enemies != null
-                ? towerDefinition.barracksUnitType == AlliedUnitType.Archer ? enemies.GetPathSidePosition(position, 1.85f) + formationOffset : enemies.GetNearestPathPosition(position) + formationOffset
+            var rallyAnchor = ownerTower != null && ownerTower.HasCustomRallyPoint
+                ? ownerTower.RallyPoint
                 : position;
+            rallyPoint = enemies != null
+                ? towerDefinition.barracksUnitType == AlliedUnitType.Archer ? enemies.GetPathSidePosition(rallyAnchor, 1.85f) + formationOffset : enemies.GetNearestPathPosition(rallyAnchor) + formationOffset
+                : rallyAnchor;
             if (enemies != null && towerDefinition.barracksUnitType == AlliedUnitType.Caveman)
             {
                 formationOffset = Vector3.zero;
-                rallyPoint = RoadPost(position, formationIndex);
-                postAlong = RoadAlong(rallyPoint);
-                if (enemies.Route != null && enemies.Route.TotalLength > 0f)
-                {
-                    var postCenter = enemies.Route.Sample(enemies.EstimatePathDistance(rallyPoint));
-                    postHalfWidth = HalfWidthAt(enemies.Route, postCenter, Vector3.Cross(Vector3.up, postAlong));
-                }
-                patrolTarget = rallyPoint;
+                AssignCavemanPost(rallyAnchor, formationIndex);
                 patrolPause = Random.Range(0.5f, 2.5f);
                 patrolSide = formationIndex % 2 == 0 ? 1 : -1;
             }
@@ -765,70 +764,170 @@ namespace TowerDefense.Runtime
             patrolPause = Random.Range(1.2f, 3.5f);
         }
 
-        private Vector3 RoadAlong(Vector3 point)
+        public void BeginRelocatePost()
+        {
+            relocatingPost = true;
+        }
+
+        public void RelocatePost(Vector3 newAnchor)
+        {
+            if (enemies == null)
+            {
+                relocatingPost = false;
+                return;
+            }
+
+            if (IsCaveman)
+            {
+                AssignCavemanPost(newAnchor, Slot);
+                reachedPost = false;
+                trackedHordeIndex = -1;
+            }
+            else
+            {
+                rallyPoint = newAnchor + formationOffset;
+            }
+
+            relocatingPost = false;
+        }
+
+        private void AssignCavemanPost(Vector3 anchor, int slot)
+        {
+            rallyPoint = RoadPost(anchor, slot, out postBranch);
+            postAlong = RoadAlong(rallyPoint, postBranch);
+            if (enemies.Route != null && enemies.Route.GetBranchLength(postBranch) > 0f)
+            {
+                var dist = enemies.Route.EstimateBranchDistance(postBranch, rallyPoint, out _);
+                var postCenter = enemies.Route.SampleBranch(postBranch, dist);
+                postHalfWidth = HalfWidthAt(enemies.Route, postCenter, Vector3.Cross(Vector3.up, postAlong));
+            }
+            patrolTarget = rallyPoint;
+        }
+
+        private static int FindNearestBranch(PathRoute route, Vector3 near, out float bestDistance)
+        {
+            var bestBranch = 0;
+            bestDistance = 0f;
+            var bestSq = float.MaxValue;
+            for (var b = 0; b < 3; b++)
+            {
+                if (route.GetBranchLength(b) <= 0f)
+                {
+                    continue;
+                }
+
+                var d = route.EstimateBranchDistance(b, near, out var sq);
+                if (sq < bestSq)
+                {
+                    bestSq = sq;
+                    bestBranch = b;
+                    bestDistance = d;
+                }
+            }
+
+            return bestBranch;
+        }
+
+        private Vector3 RoadAlong(Vector3 point, int branch)
         {
             var route = enemies != null ? enemies.Route : null;
-            if (route == null || route.TotalLength <= 0f)
+            if (route == null)
             {
                 return Vector3.forward;
             }
 
-            var distance = enemies.EstimatePathDistance(point);
-            var along = route.Sample(Mathf.Min(route.TotalLength, distance + 0.5f)) - route.Sample(Mathf.Max(0f, distance - 0.5f));
+            var length = route.GetBranchLength(branch);
+            if (length <= 0f)
+            {
+                return Vector3.forward;
+            }
+
+            var distance = route.EstimateBranchDistance(branch, point, out _);
+            var along = route.SampleBranch(branch, Mathf.Min(length, distance + 0.5f)) -
+                        route.SampleBranch(branch, Mathf.Max(0f, distance - 0.5f));
             along.y = 0f;
             return along.sqrMagnitude < 0.001f ? Vector3.forward : along.normalized;
         }
 
-        // The post for `slot` on the stretch of road nearest `near`. On a road wide enough for three
-        // across, posts fan out from its middle (centre, right, left, further right, further left)
-        // and the next row stands behind the first. On a narrower road they zig-zag down it, left and
-        // right in turn, so each meets its own edge of the stream instead of queueing behind the one
-        // in front. A post too close to another caveman's (a second cave nearby) moves on down the road.
-        private Vector3 RoadPost(Vector3 near, int slot)
+        // The post for `slot` on the stretch of road nearest `near`. Posts fan out across the road
+        // and expand symmetrically around the rally point (row 0, then -1/+1, -2/+2, ...) so
+        // cavemen — even from multiple caves sharing one rally point — gather right around the
+        // assigned spot instead of drifting far down the road toward the gate.
+        private Vector3 RoadPost(Vector3 near, int slot, out int branch)
         {
             var route = enemies.Route;
             if (route == null || route.TotalLength <= 0f)
             {
+                branch = 0;
                 return enemies.GetNearestPathPosition(near);
             }
 
-            var start = enemies.EstimatePathDistance(near);
-            for (var shift = 0; shift < 12; shift++)
+            branch = FindNearestBranch(route, near, out var start);
+            var branchLength = route.GetBranchLength(branch);
+            var basePerRow = LanesPerRow(route, branch, start, out var basePerSide);
+            var rowSpacing = basePerSide >= 1 ? CavemanRowSpacing : CavemanZigZagStep;
+            var fallback = PostAt(route, branch, start, slot % basePerRow, near.y);
+
+            const int maxRing = 4;
+            for (var ring = 0; ring <= maxRing; ring++)
             {
-                var distance = Mathf.Min(route.TotalLength, start + shift * CavemanRowSpacing);
-                var post = PostAt(route, distance, slot, near.y);
-                if (!IsPostTaken(post))
+                var rowStart = ring == 0 ? 0 : -ring;
+                var rowStep = ring == 0 ? 1 : ring * 2;
+                for (var row = rowStart; row <= ring; row += rowStep)
                 {
-                    return post;
+                    var distance = Mathf.Clamp(start + row * rowSpacing, 0f, branchLength);
+                    var perRow = LanesPerRow(route, branch, distance, out _);
+                    for (var laneTry = 0; laneTry < perRow; laneTry++)
+                    {
+                        var laneIndex = (slot + laneTry) % perRow;
+                        var post = PostAt(route, branch, distance, laneIndex, near.y);
+                        if (!IsPostTaken(post))
+                        {
+                            return post;
+                        }
+                    }
                 }
             }
 
-            return PostAt(route, start, slot, near.y);
+            return fallback;
         }
 
-        private static Vector3 PostAt(PathRoute route, float distance, int slot, float height)
+        private static int LanesPerRow(PathRoute route, int branch, float distance, out int perSide)
         {
-            var along = route.Sample(Mathf.Min(route.TotalLength, distance + 0.5f)) - route.Sample(Mathf.Max(0f, distance - 0.5f));
+            var length = route.GetBranchLength(branch);
+            var along = route.SampleBranch(branch, Mathf.Min(length, distance + 0.5f)) -
+                        route.SampleBranch(branch, Mathf.Max(0f, distance - 0.5f));
             along.y = 0f;
             along = along.sqrMagnitude < 0.001f ? Vector3.forward : along.normalized;
             var across = Vector3.Cross(Vector3.up, along);
-            var halfWidth = HalfWidthAt(route, route.Sample(distance), across);
+            var halfWidth = HalfWidthAt(route, route.SampleBranch(branch, distance), across);
+            perSide = Mathf.FloorToInt(Mathf.Max(0f, halfWidth - CavemanRoadMargin) / CavemanLaneSpacing);
+            return perSide >= 1 ? 1 + 2 * perSide : 2;
+        }
+
+        private static Vector3 PostAt(PathRoute route, int branch, float distance, int laneIndex, float height)
+        {
+            var length = route.GetBranchLength(branch);
+            var along = route.SampleBranch(branch, Mathf.Min(length, distance + 0.5f)) -
+                        route.SampleBranch(branch, Mathf.Max(0f, distance - 0.5f));
+            along.y = 0f;
+            along = along.sqrMagnitude < 0.001f ? Vector3.forward : along.normalized;
+            var across = Vector3.Cross(Vector3.up, along);
+            var center = route.SampleBranch(branch, distance);
+            var halfWidth = HalfWidthAt(route, center, across);
             var perSide = Mathf.FloorToInt(Mathf.Max(0f, halfWidth - CavemanRoadMargin) / CavemanLaneSpacing);
-            float lane, down;
+            float lane;
             if (perSide >= 1)
             {
                 var perRow = 1 + 2 * perSide;
-                var place = slot % perRow;
+                var place = laneIndex % perRow;
                 lane = (place + 1) / 2 * CavemanLaneSpacing * (place % 2 == 1 ? 1f : -1f);
-                down = slot / perRow * CavemanRowSpacing;
             }
             else
             {
-                lane = (slot % 2 == 0 ? -1f : 1f) * Mathf.Max(0f, Mathf.Min(halfWidth * 0.55f, halfWidth - CavemanRoadMargin * 0.6f));
-                down = slot * CavemanZigZagStep;
+                lane = (laneIndex % 2 == 0 ? -1f : 1f) * Mathf.Max(0f, Mathf.Min(halfWidth * 0.55f, halfWidth - CavemanRoadMargin * 0.6f));
             }
 
-            var center = route.Sample(Mathf.Min(route.TotalLength, distance + down));
             center.y = height;
             return center + across * lane;
         }
@@ -850,7 +949,7 @@ namespace TowerDefense.Runtime
         {
             foreach (var other in AllUnits)
             {
-                if (other == null || other == this || !other.IsAlive || !other.IsCaveman)
+                if (other == null || other == this || !other.IsAlive || !other.IsCaveman || other.relocatingPost)
                 {
                     continue;
                 }

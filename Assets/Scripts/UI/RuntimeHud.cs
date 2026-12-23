@@ -39,9 +39,12 @@ namespace TowerDefense.UI
         private Text towerText;
         private GameObject activeWeaponSlot;
         private Image activeWeaponIcon;
+        private RawImage activeWeaponPicture;
+        private string activeWeaponPictureKey;
         private Image activeWeaponCooldownFill;
         private Text activeWeaponCooldownText;
         private Text activeWeaponLabel;
+        private static Font cachedUiFont;
         // Beside the pointer while the rock is being aimed, so the player knows to pick a direction.
         private Text rockAimHint;
         private GameObject selectedTowerPanel;
@@ -79,19 +82,39 @@ namespace TowerDefense.UI
         private const float LinkWidth = 6f;
         private static readonly Dictionary<long, Texture2D> LinkGradients = new();
         private Button statsToggleButton;
+        private Button effectsToggleButton;
+        private Text effectsToggleLabel;
+        private Text pauseEffectsLabel;
+        private Button audioToggleButton;
+        private Text audioToggleLabel;
         private Button debugSpawnToggleButton;
         private GameObject debugSpawnPanel;
         private bool debugSpawnPanelVisible;
         private GameObject statsPanel;
         private bool statsPanelVisible;
         private GameObject modalBackdrop;
+        private Image screenFlashImage;
+        private Color screenFlashColor;
+        private float screenFlashAlpha;
+        private float screenFlashFadeSpeed = 2.4f;
+        private UiBurstEffect hudEffects;
+        private bool wasSessionFinished;
+        private int lastTrackedLives = -1;
+        private int lastTrackedEssence = -1;
+        private float displayedEssence = -1f;
+        private float resultRevealElapsed;
 
         public static RuntimeHud Create(GameSession gameSession, PlayerInputRouter inputRouter, TowerManager towerManager, EnemyManager enemyManager, ActiveWeaponController activeWeaponController)
         {
             var canvasObject = new GameObject("RuntimeHud");
             var canvas = canvasObject.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            canvasObject.AddComponent<CanvasScaler>().uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            var scaler = canvasObject.AddComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(880f, 495f);
+            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
+            scaler.matchWidthOrHeight = 0.5f;
+            scaler.dynamicPixelsPerUnit = 2f;
             canvasObject.AddComponent<GraphicRaycaster>();
             EnsureEventSystem();
 
@@ -130,9 +153,47 @@ namespace TowerDefense.UI
             CreateBotControlPanel(parent);
             CreatePlaytestPanel(parent);
             CreateTopRightToggles(parent);
+            CreateScreenFlashOverlay(parent);
+            hudEffects = UiBurstEffect.Ensure(parent);
             currentProcess = System.Diagnostics.Process.GetCurrentProcess();
             previousProcessCpuTime = currentProcess.TotalProcessorTime;
             previousProcessSampleTime = Time.realtimeSinceStartupAsDouble;
+        }
+
+        private void OnDestroy()
+        {
+            EffectsQuality.Changed -= RefreshEffectsLabels;
+        }
+
+        private void CreateScreenFlashOverlay(Transform parent)
+        {
+            var go = new GameObject("ScreenFlash", typeof(RectTransform), typeof(Image));
+            go.transform.SetParent(parent, false);
+            var rect = (RectTransform)go.transform;
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.one;
+            rect.offsetMin = Vector2.zero;
+            rect.offsetMax = Vector2.zero;
+            screenFlashImage = go.GetComponent<Image>();
+            screenFlashImage.color = new Color(1f, 1f, 1f, 0f);
+            screenFlashImage.raycastTarget = false;
+        }
+
+        private void TriggerScreenFlash(Color color, float peakAlpha, float fadeSpeed = 2.2f)
+        {
+            if (EffectsQuality.SkipAnimations || screenFlashImage == null) return;
+            screenFlashColor = color;
+            screenFlashAlpha = Mathf.Clamp01(peakAlpha);
+            screenFlashFadeSpeed = Mathf.Max(0.5f, fadeSpeed);
+            screenFlashImage.color = new Color(color.r, color.g, color.b, screenFlashAlpha);
+        }
+
+        private void UpdateScreenFlash()
+        {
+            if (screenFlashImage == null || screenFlashAlpha <= 0.001f) return;
+            var dt = Mathf.Min(Time.unscaledDeltaTime, 0.05f);
+            screenFlashAlpha = Mathf.Max(0f, screenFlashAlpha - screenFlashFadeSpeed * dt * (0.35f + screenFlashAlpha));
+            screenFlashImage.color = new Color(screenFlashColor.r, screenFlashColor.g, screenFlashColor.b, screenFlashAlpha);
         }
 
         private void Update()
@@ -145,6 +206,8 @@ namespace TowerDefense.UI
             ClearSelectedUiButton();
             HandleHudShortcuts();
             UpdateUpgradeHoverDelay();
+            TickUpgradeTreeMotion();
+            UpdateScreenFlash();
             FrameTimingManager.CaptureFrameTimings();
 
             UpdateStatusCard();
@@ -482,6 +545,10 @@ namespace TowerDefense.UI
             resultContinueButton = CreateAnchoredButton("ContinueButton", resultPanel.transform, "CONTINUE", new Vector2(104f, 22f), new Vector2(96f, 26f), new Vector2(0.5f, 0f), 11);
             resultContinueButton.onClick.AddListener(() => session.ContinueAfterWin());
             TintButton(resultContinueButton, HudGo);
+            var resultAnim = resultPanel.AddComponent<UiPanelAnimator>();
+            resultAnim.StartScale = 0.88f;
+            resultAnim.SlideY = 18f;
+            resultAnim.Speed = 16f;
             resultPanel.SetActive(false);
         }
 
@@ -498,15 +565,12 @@ namespace TowerDefense.UI
             TintButton(resumeButton, HudGo);
             // Effects (user, 2026-11-09): one setting, Full / Reduced / Minimal, for crowded fights.
             var effectsButton = CreateButton("EffectsButton", pausePanel.transform, EffectsButtonLabel(), new Vector2(0f, -86f), new Vector2(160f, 24f), 11);
-            var effectsLabel = effectsButton.GetComponentInChildren<Text>();
-            effectsButton.onClick.AddListener(() =>
-            {
-                EffectsQuality.Set(EffectsQuality.Next(EffectsQuality.Current));
-                if (effectsLabel != null)
-                {
-                    effectsLabel.text = EffectsButtonLabel();
-                }
-            });
+            pauseEffectsLabel = effectsButton.GetComponentInChildren<Text>();
+            effectsButton.onClick.AddListener(CycleEffectsQuality);
+            var pauseAnim = pausePanel.AddComponent<UiPanelAnimator>();
+            pauseAnim.StartScale = 0.92f;
+            pauseAnim.SlideY = -12f;
+            pauseAnim.PlayOpenSound = true;
             var surrenderButton = CreateButton("SurrenderButton", pausePanel.transform, "SURRENDER", new Vector2(0f, -116f), new Vector2(160f, 24f), 11);
             surrenderButton.onClick.AddListener(SurrenderFromPause);
             TintButton(surrenderButton, new Color32(110, 42, 38, 255));
@@ -521,6 +585,49 @@ namespace TowerDefense.UI
         private static string EffectsButtonLabel()
         {
             return $"EFFECTS: {EffectsQuality.Label(EffectsQuality.Current)}";
+        }
+
+        private static string CompactEffectsLabel()
+        {
+            return EffectsQuality.Current switch
+            {
+                EffectsQuality.Level.Reduced => "FX: MED",
+                EffectsQuality.Level.Minimal => "FX: MIN",
+                _ => "FX: FULL"
+            };
+        }
+
+        private void CycleEffectsQuality()
+        {
+            EffectsQuality.Set(EffectsQuality.Next(EffectsQuality.Current));
+            RefreshEffectsLabels();
+        }
+
+        private void RefreshEffectsLabels()
+        {
+            if (pauseEffectsLabel != null)
+            {
+                pauseEffectsLabel.text = EffectsButtonLabel();
+            }
+
+            if (effectsToggleLabel != null)
+            {
+                effectsToggleLabel.text = CompactEffectsLabel();
+            }
+        }
+
+        private void ToggleAudioMute()
+        {
+            GameAudio.Muted = !GameAudio.Muted;
+            if (audioToggleLabel != null)
+            {
+                audioToggleLabel.text = GameAudio.Muted ? "SFX: OFF" : "SFX: ON";
+            }
+
+            if (!GameAudio.Muted)
+            {
+                GameAudio.PlayClick();
+            }
         }
 
         private static float StableTreeAngle(string first, string second)
@@ -833,7 +940,11 @@ namespace TowerDefense.UI
             TintButton(startBattleButton, HudGo);
             startBattleButton.GetComponentInChildren<Text>().fontStyle = FontStyle.Bold;
             RegisterBlockingButton(startBattleButton);
-            startBattleButton.onClick.AddListener(() => session.StartLevel());
+            startBattleButton.onClick.AddListener(() =>
+            {
+                GameAudio.PlayBattleStart();
+                session.StartLevel();
+            });
             startBattleButton.gameObject.SetActive(false);
         }
 
@@ -877,10 +988,29 @@ namespace TowerDefense.UI
             RegisterBlockingButton(playtestToggleButton);
             playtestToggleButton.onClick.AddListener(TogglePlaytestPanel);
 
+            effectsToggleButton = CreateAnchoredButton("EffectsToggle", parent, CompactEffectsLabel(), new Vector2(-600f, -18f), new Vector2(64f, 22f), new Vector2(1f, 1f), 9);
+            RegisterBlockingButton(effectsToggleButton);
+            effectsToggleLabel = effectsToggleButton.GetComponentInChildren<Text>();
+            effectsToggleButton.onClick.AddListener(CycleEffectsQuality);
+            EffectsQuality.Changed += RefreshEffectsLabels;
+
+            audioToggleButton = CreateAnchoredButton("AudioToggle", parent, GameAudio.Muted ? "SFX: OFF" : "SFX: ON", new Vector2(-670f, -18f), new Vector2(62f, 22f), new Vector2(1f, 1f), 9);
+            RegisterBlockingButton(audioToggleButton);
+            audioToggleLabel = audioToggleButton.GetComponentInChildren<Text>();
+            audioToggleButton.onClick.AddListener(ToggleAudioMute);
+
             // One row, right to left. PERF has no button (F3).
             TintButton(upgradeToggleButton, new Color32(120, 96, 34, 255));
             debugSpawnToggleButton.GetComponentInChildren<Text>().text = "SPAWN [N]";
-            LayoutMenuRow((devToggleButton, 48f), (debugSpawnToggleButton, 72f), (playtestToggleButton, 78f), (statsToggleButton, 70f), (codexToggleButton, 82f), (upgradeToggleButton, 92f));
+            LayoutMenuRow(
+                (devToggleButton, 42f),
+                (debugSpawnToggleButton, 66f),
+                (playtestToggleButton, 74f),
+                (statsToggleButton, 64f),
+                (effectsToggleButton, 58f),
+                (audioToggleButton, 56f),
+                (codexToggleButton, 78f),
+                (upgradeToggleButton, 88f));
             performanceToggleButton.gameObject.SetActive(false);
         }
 
@@ -1050,23 +1180,52 @@ namespace TowerDefense.UI
                 return;
             }
 
-            resultPanel.SetActive(session.Finished && !session.DevBestBotRunning);
-            if (!session.Finished || session.DevBestBotRunning)
+            var showResult = session.Finished && !session.DevBestBotRunning;
+            if (showResult && !wasSessionFinished)
+            {
+                resultRevealElapsed = 0f;
+                if (session.Won)
+                {
+                    GameAudio.PlayVictory();
+                    TriggerScreenFlash(new Color(0.95f, 0.78f, 0.30f, 1f), 0.32f, 1.5f);
+                    if (hudEffects != null)
+                    {
+                        hudEffects.SpawnRing(new Vector2(0f, 10f), PtWin, 120f, 440f, 0.65f);
+                        hudEffects.SpawnSparks(new Vector2(0f, 20f), PtWin, 22, 240f, 9f, 0.75f);
+                        hudEffects.SpawnSparks(new Vector2(0f, 20f), NodeFrameMaxed, 14, 190f, 7f, 0.65f);
+                    }
+                    if (resultTitle != null) UiPunch.Ensure(resultTitle.gameObject)?.PunchScale(0.26f, 0.42f);
+                }
+                else
+                {
+                    GameAudio.PlayDefeat();
+                    TriggerScreenFlash(new Color(0.84f, 0.22f, 0.18f, 1f), 0.30f, 2.1f);
+                    UiPunch.Ensure(resultPanel)?.ShakeHorizontal(7f, 0.24f);
+                }
+            }
+            wasSessionFinished = showResult;
+
+            resultPanel.SetActive(showResult);
+            if (!showResult)
             {
                 return;
             }
 
+            resultRevealElapsed += Mathf.Min(Time.unscaledDeltaTime, 0.05f);
             PlaceResultButtons(session.Won);
             resultTitle.text = session.Won ? "VICTORY" : "DEFEAT";
             resultTitle.color = session.Won ? PtWin : HudHard;
             resultStripe.color = session.Won ? PtWin : HudHard;
-            var earnedText = FormatRunCurrencyDeltas();
+            var countProgress = EffectsQuality.SkipAnimations ? 1f : Mathf.Clamp01(resultRevealElapsed / 0.50f);
+            var easedProgress = 1f - Mathf.Pow(1f - countProgress, 3f);
+            var earnedText = FormatRunCurrencyDeltas(easedProgress);
             var testingText = session.RewardTestingEnabled ? $"\nTesting rewards: x{session.RewardTestMultiplier}" : string.Empty;
             var stage = session.Playtest.FindStage(session.PlaytestCurrentStageKey);
             var tryText = stage != null && stage.attempts > 0 ? $"\nTry {stage.attempts} in this playthrough" : string.Empty;
             var activeWave = session.ActiveWave;
             var total = activeWave != null ? activeWave.totalEnemyCount : 0;
-            var kills = total > 0 ? $"{session.EnemiesKilled} / {total}" : session.EnemiesKilled.ToString();
+            var shownKills = Mathf.RoundToInt(session.EnemiesKilled * easedProgress);
+            var kills = total > 0 ? $"{shownKills} / {total}" : shownKills.ToString();
             var headline = session.Won
                 ? "The wave is broken."
                 : (session.InChallenge && !string.IsNullOrEmpty(session.LastChallengeResult) ? session.LastChallengeResult : "The horde broke through.");
@@ -1087,7 +1246,7 @@ namespace TowerDefense.UI
             resultUpgradesButton.GetComponent<RectTransform>().anchoredPosition = new Vector2(won ? 0f : 54f, 22f);
         }
 
-        private string FormatRunCurrencyDeltas()
+        private string FormatRunCurrencyDeltas(float progress = 1f)
         {
             if (session.LastRunCurrencyDeltas == null || session.LastRunCurrencyDeltas.Count == 0)
             {
@@ -1107,8 +1266,9 @@ namespace TowerDefense.UI
                     text.Append("   ");
                 }
 
+                var shown = progress >= 0.999f ? delta.Value : Mathf.Max(1, Mathf.RoundToInt(delta.Value * progress));
                 text.Append('+');
-                text.Append(delta.Value);
+                text.Append(shown);
                 text.Append(' ');
                 text.Append(FormatCurrencySymbol(delta.Key));
             }
@@ -1484,12 +1644,29 @@ namespace TowerDefense.UI
             rect.anchorMax = new Vector2(0.5f, 0f);
             rect.pivot = new Vector2(0.5f, 0f);
             rect.anchoredPosition = new Vector2(0f, 12f);
-            rect.sizeDelta = new Vector2(72f, 86f);
+            rect.sizeDelta = new Vector2(78f, 88f);
 
-            var slotCard = CreateImage("SlotCard", root.transform, new Vector2(0f, 43f), new Vector2(68f, 86f), HudPanel);
+            var slotCard = CreateImage("SlotCard", root.transform, new Vector2(0f, 44f), new Vector2(78f, 88f), HudPanel);
             slotCard.raycastTarget = false;
-            activeWeaponIcon = CreateImage("Icon", root.transform, new Vector2(0f, 30f), new Vector2(50f, 50f), PlaceholderPalette.Grey(.486f, 1f));
-            activeWeaponCooldownFill = CreateImage("CooldownFill", root.transform, new Vector2(0f, 30f), new Vector2(50f, 50f), PlaceholderPalette.Grey(.0f, 0.65f));
+            var slotBorder = CreateImage("SlotBorder", root.transform, new Vector2(0f, 48f), new Vector2(54f, 54f), new Color32(255, 255, 255, 26));
+            slotBorder.raycastTarget = false;
+            activeWeaponIcon = CreateImage("Icon", root.transform, new Vector2(0f, 48f), new Vector2(50f, 50f), PlaceholderPalette.Grey(.486f, 1f));
+            activeWeaponIcon.raycastTarget = false;
+
+            var picGo = new GameObject("WeaponPicture");
+            picGo.transform.SetParent(root.transform, false);
+            var picRect = picGo.AddComponent<RectTransform>();
+            picRect.anchorMin = new Vector2(0.5f, 0f);
+            picRect.anchorMax = new Vector2(0.5f, 0f);
+            picRect.pivot = new Vector2(0.5f, 0.5f);
+            picRect.anchoredPosition = new Vector2(0f, 48f);
+            picRect.sizeDelta = new Vector2(44f, 44f);
+            activeWeaponPicture = picGo.AddComponent<RawImage>();
+            activeWeaponPicture.raycastTarget = false;
+            activeWeaponPicture.enabled = false;
+
+            activeWeaponCooldownFill = CreateImage("CooldownFill", root.transform, new Vector2(0f, 48f), new Vector2(50f, 50f), PlaceholderPalette.Grey(.0f, 0.65f));
+            activeWeaponCooldownFill.raycastTarget = false;
             activeWeaponCooldownFill.type = Image.Type.Filled;
             activeWeaponCooldownFill.fillMethod = Image.FillMethod.Vertical;
             activeWeaponCooldownFill.fillOrigin = (int)Image.OriginVertical.Bottom;
@@ -1507,21 +1684,24 @@ namespace TowerDefense.UI
             hintShadow.effectDistance = new Vector2(1.5f, -1.5f);
             rockAimHint.gameObject.SetActive(false);
 
-            activeWeaponLabel = CreateText("Label", root.transform, new Vector2(0f, 11f), TextAnchor.MiddleCenter, 10);
+            activeWeaponLabel = CreateText("Label", root.transform, new Vector2(0f, 11f), TextAnchor.MiddleCenter, 9);
             activeWeaponLabel.GetComponent<RectTransform>().anchorMin = new Vector2(0.5f, 0f);
             activeWeaponLabel.GetComponent<RectTransform>().anchorMax = new Vector2(0.5f, 0f);
             activeWeaponLabel.GetComponent<RectTransform>().pivot = new Vector2(0.5f, 0.5f);
-            activeWeaponLabel.GetComponent<RectTransform>().sizeDelta = new Vector2(110f, 18f);
+            activeWeaponLabel.GetComponent<RectTransform>().sizeDelta = new Vector2(76f, 16f);
             activeWeaponLabel.text = "Active";
             activeWeaponLabel.fontSize = 8;
             activeWeaponLabel.fontStyle = FontStyle.Bold;
             activeWeaponLabel.color = PtDim;
 
-            activeWeaponCooldownText = CreateText("CooldownText", root.transform, new Vector2(0f, 51f), TextAnchor.MiddleCenter, 13);
+            activeWeaponCooldownText = CreateText("CooldownText", root.transform, new Vector2(0f, 48f), TextAnchor.MiddleCenter, 13);
             activeWeaponCooldownText.GetComponent<RectTransform>().anchorMin = new Vector2(0.5f, 0f);
             activeWeaponCooldownText.GetComponent<RectTransform>().anchorMax = new Vector2(0.5f, 0f);
             activeWeaponCooldownText.GetComponent<RectTransform>().pivot = new Vector2(0.5f, 0.5f);
-            activeWeaponCooldownText.GetComponent<RectTransform>().sizeDelta = new Vector2(70f, 22f);
+            activeWeaponCooldownText.GetComponent<RectTransform>().sizeDelta = new Vector2(56f, 22f);
+            var cdShadow = activeWeaponCooldownText.gameObject.AddComponent<Shadow>();
+            cdShadow.effectColor = new Color(0f, 0f, 0f, 0.85f);
+            cdShadow.effectDistance = new Vector2(1f, -1f);
         }
 
         private void UpdateActiveWeaponSlot()
@@ -1532,6 +1712,25 @@ namespace TowerDefense.UI
             }
 
             activeWeaponIcon.color = activeWeapon.IsReady ? (Color)new Color32(120, 96, 34, 255) : PtTrack;
+            if (activeWeaponPicture != null)
+            {
+                var desiredKey = activeWeapon.Rock ? "rock" : "javelin";
+                if (activeWeaponPictureKey != desiredKey)
+                {
+                    activeWeaponPictureKey = desiredKey;
+                    if (SkillTreePixelIcons.TryGet(desiredKey, out var tex))
+                    {
+                        activeWeaponPicture.texture = tex;
+                        activeWeaponPicture.enabled = true;
+                    }
+                    else
+                    {
+                        activeWeaponPicture.enabled = false;
+                    }
+                }
+
+                activeWeaponPicture.color = activeWeapon.IsReady ? Color.white : new Color(1f, 1f, 1f, 0.45f);
+            }
             if (activeWeaponLabel != null)
             {
                 activeWeaponLabel.text = activeWeapon.Rock
@@ -1615,6 +1814,12 @@ namespace TowerDefense.UI
             button.colors = CreateButtonColors();
             button.navigation = new Navigation { mode = Navigation.Mode.None };
             button.onClick.AddListener(ClearSelectedUiButton);
+
+            // Duolingo + osu!lazer tactile spring feel and subtle bottom bevel shadow.
+            go.AddComponent<UiTactileButton>();
+            var shadow = go.AddComponent<Shadow>();
+            shadow.effectColor = new Color(0f, 0f, 0f, 0.42f);
+            shadow.effectDistance = new Vector2(0f, -2f);
 
             var text = CreateText("Label", go.transform, Vector2.zero, TextAnchor.MiddleCenter, fontSize);
             ConfigureCenteredRect(text.GetComponent<RectTransform>(), Vector2.zero, size, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
@@ -1722,7 +1927,7 @@ namespace TowerDefense.UI
             rect.sizeDelta = new Vector2(760f, 200f);
 
             var text = go.AddComponent<Text>();
-            text.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            text.font = GetUiFont();
             text.fontSize = fontSize;
             text.color = PtText;
             text.alignment = anchor;
@@ -1730,6 +1935,24 @@ namespace TowerDefense.UI
             text.verticalOverflow = VerticalWrapMode.Overflow;
             text.raycastTarget = false;
             return text;
+        }
+
+        private static Font GetUiFont()
+        {
+            if (cachedUiFont != null)
+            {
+                return cachedUiFont;
+            }
+
+            cachedUiFont = Font.CreateDynamicFontFromOSFont(
+                new[] { "Segoe UI", "Inter", "Roboto", "Helvetica Neue", "Arial" },
+                24);
+            if (cachedUiFont == null)
+            {
+                cachedUiFont = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            }
+
+            return cachedUiFont;
         }
 
         private static void ConfigureCenteredRect(RectTransform rect, Vector2 anchoredPosition, Vector2 size, Vector2 anchor, Vector2 pivot)

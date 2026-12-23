@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Text;
 using TowerDefense.Data;
+using TowerDefense.Runtime;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -77,12 +78,39 @@ namespace TowerDefense.UI
             }
 
             statusLevelText.text = number > 0 ? $"LEVEL {number}  ·  {level.displayName}" : level.displayName;
+            if (lastTrackedLives >= 0 && session.Lives < lastTrackedLives && !session.IsPlanning)
+            {
+                GameAudio.PlayLifeLost();
+                TriggerScreenFlash(new Color(0.84f, 0.22f, 0.18f, 1f), 0.20f, 3.2f);
+                if (statusLivesText != null) UiPunch.Ensure(statusLivesText.gameObject)?.ShakeHorizontal(4f, 0.22f);
+            }
+            lastTrackedLives = session.Lives;
             statusLivesText.text = $"<color=#D65A4E>♥</color> {session.Lives}";
             statusLivesText.supportRichText = true;
 
             var profile = session.Profile;
+            var actualEssence = profile.GetCurrency(CurrencyType.KillEssence);
+            if (displayedEssence < 0f || EffectsQuality.SkipAnimations)
+            {
+                displayedEssence = actualEssence;
+            }
+            else
+            {
+                if (lastTrackedEssence >= 0 && actualEssence > lastTrackedEssence && statusCurrencyText != null)
+                {
+                    UiPunch.Ensure(statusCurrencyText.gameObject)?.PunchScale(0.08f, 0.18f);
+                }
+                var dt = Mathf.Min(Time.unscaledDeltaTime, 0.05f);
+                displayedEssence = Mathf.Lerp(displayedEssence, actualEssence, 1f - Mathf.Exp(-14f * dt));
+                if (Mathf.Abs(displayedEssence - actualEssence) < 0.6f)
+                {
+                    displayedEssence = actualEssence;
+                }
+            }
+            lastTrackedEssence = actualEssence;
+
             var currency = new StringBuilder();
-            AppendCurrency(currency, profile, CurrencyType.KillEssence, "E8BC46", true);
+            AppendCurrencyAmount(currency, CurrencyType.KillEssence, Mathf.RoundToInt(displayedEssence), "E8BC46", true);
             AppendCurrency(currency, profile, CurrencyType.VictorySigil, "6FB0E8", false);
             AppendCurrency(currency, profile, CurrencyType.ChallengeToken, "B07CE0", false);
             AppendCurrency(currency, profile, CurrencyType.BossCore, "D65A4E", false);
@@ -108,13 +136,22 @@ namespace TowerDefense.UI
             {
                 var total = Mathf.Max(1, activeWave.totalEnemyCount);
                 statusWaveText.text = $"GOBLINS  {session.EnemiesKilled} killed  ·  {enemies.ActiveEnemyCount} on the road  ·  {enemies.TotalSpawned}/{total} came";
-                statusWaveFill.rectTransform.sizeDelta = new Vector2(Mathf.Max(2f, (StatusCardWidth - 24f) * Mathf.Clamp01(enemies.TotalSpawned / (float)total)), 3f);
+                var targetWidth = Mathf.Max(2f, (StatusCardWidth - 24f) * Mathf.Clamp01(enemies.TotalSpawned / (float)total));
+                var currentWidth = statusWaveFill.rectTransform.sizeDelta.x;
+                var nextWidth = EffectsQuality.SkipAnimations
+                    ? targetWidth
+                    : Mathf.Lerp(currentWidth, targetWidth, 1f - Mathf.Exp(-12f * Mathf.Min(Time.unscaledDeltaTime, 0.05f)));
+                statusWaveFill.rectTransform.sizeDelta = new Vector2(nextWidth, 3f);
             }
         }
 
         private static void AppendCurrency(StringBuilder text, Save.PlayerProfile profile, CurrencyType currency, string hex, bool always)
         {
-            var amount = profile.GetCurrency(currency);
+            AppendCurrencyAmount(text, currency, profile.GetCurrency(currency), hex, always);
+        }
+
+        private static void AppendCurrencyAmount(StringBuilder text, CurrencyType currency, int amount, string hex, bool always)
+        {
             if (amount == 0 && !always)
             {
                 return;
@@ -217,7 +254,7 @@ namespace TowerDefense.UI
         private void CreateChallengeCard(Transform parent)
         {
             const float rowHeight = 24f;
-            challengeCard = CreateCard("ChallengeCard", parent, new Vector2(-8f, 50f), new Vector2(ChallengeCardWidth, 24f + 4 * (rowHeight + 3f)), new Vector2(1f, 0f));
+            challengeCard = CreateCard("ChallengeCard", parent, new Vector2(-8f, 54f), new Vector2(ChallengeCardWidth, 24f + 4 * (rowHeight + 3f)), new Vector2(1f, 0f));
             input.RegisterBlockingUiRect((RectTransform)challengeCard.transform);
             PtLabel(challengeCard.transform, 10f, 5f, 200f, 12f, "CHALLENGES", 9, PtDim, TextAnchor.MiddleLeft, true);
             for (var i = 0; i < 4; i++)
@@ -234,7 +271,7 @@ namespace TowerDefense.UI
                 challengeRewardTexts.Add(reward);
             }
 
-            challengeDetailCard = CreateCard("ChallengeDetailCard", parent, new Vector2(-8f, 160f), new Vector2(ChallengeCardWidth, 60f), new Vector2(1f, 0f));
+            challengeDetailCard = CreateCard("ChallengeDetailCard", parent, new Vector2(-8f, 164f), new Vector2(ChallengeCardWidth, 60f), new Vector2(1f, 0f));
             challengeDetailRect = (RectTransform)challengeDetailCard.transform;
             PtBox(challengeDetailCard.transform, 0f, 0f, ChallengeCardWidth, 2f, PtChallenge);
             challengeStatusText = PtLabel(challengeDetailCard.transform, 10f, 8f, ChallengeCardWidth - 20f, 200f, string.Empty, 9, PtText, TextAnchor.UpperLeft);

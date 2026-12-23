@@ -109,9 +109,10 @@ GORGE_BRUTE = EnemyType(
     float(_L2["bruteSlowResistance"]),
     reward_mass=float(_L2["bruteRewardMass"]),
 )
+SPLIT_VALLEY_RUNNER = EnemyType(8.0, 14.0, 4.0, 1.0, 2.0, 1.0, armor=0.0)
 SPLIT_VALLEY_BRUTE = EnemyType(
-    130.0,
     165.0,
+    210.0,
     1.65,
     float(_L2["bruteWallDamage"]) / 1.8,
     8.0,
@@ -119,13 +120,13 @@ SPLIT_VALLEY_BRUTE = EnemyType(
     4.0,
     3.0,
     True,
-    8.0,
+    65.0,
     0.75,
     reward_mass=4.0,
 )
 SHAMAN_TYPE = EnemyType(
-    45.0,
-    45.0,
+    85.0,
+    85.0,
     2.35,
     0.5,
     2.0,
@@ -166,6 +167,8 @@ class Level:
     shaman_type: EnemyType = SHAMAN_TYPE
     # Optional explicit wave entries: (kind, count, start_time, duration, entrance_offset)
     wave_entries: tuple = ()
+    exits: int = 1               # number of road ends (each with its own wall)
+    fork_at: float = None        # pos where the road splits toward the exits
 
 
 LEVEL1 = Level("Level 1", 200, 0, 20.0, 61.5, 8.5)
@@ -184,34 +187,38 @@ LEVEL2 = Level(
     phase1_runner_share=float(_L2.get("phase1RunnerShare", 0.3)),
 )
 # Level 3 (Split Valley): matches BuildSplitValleyWaveEntries and CreateLevelThree*Path 1:1.
-# Unified pos coordinate: wall_at = 102.4 m (Entrance B = 0.0 m, Entrance A = 11.7 m, Entrance C Ambush = 50.3 m).
-# All 3 streams converge at the Final Neck (~82.9 m), 19.5 m before the wall.
+# Unified pos coordinate: Entrance B = 0.0 m, Entrance A = 11.7 m, Entrance C Ambush = 50.3 m.
+# Streams meet at (21, 2) (~82.9 m), fork at (29.5, 2) (91.4 m) into two symmetric ~25 m branches:
+# North Exit (47.5, 19.2) wall at ~113.9 m, South Exit (40.8, -15.0) wall at ~114.2 m (avg 114.0 m).
 LEVEL3 = Level(
     "Level 3",
-    1040,
-    88,
+    1360,
+    110,
     38.0,
-    102.4,
+    114.0,
     2.5,
     (11.7, 0.0, 50.3),
     gap_at=None,
     cave_at=82.5,
     brute_type=SPLIT_VALLEY_BRUTE,
-    shamans=36,
+    runner_type=SPLIT_VALLEY_RUNNER,
+    shamans=48,
     shaman_type=SHAMAN_TYPE,
+    exits=2,
+    fork_at=91.4,
     wave_entries=(
         # Entrance A (top left, offset 11.7 m): continuous 0-38 s
-        (RUNNER, 410, 0.0, 38.0, 11.7),
-        (BRUTE,   36, 1.5, 28.5, 11.7),
-        (SHAMAN,  14, 5.0, 31.0, 11.7),
+        (RUNNER, 520, 0.0, 38.0, 11.7),
+        (BRUTE,   44, 1.5, 28.5, 11.7),
+        (SHAMAN,  18, 5.0, 31.0, 11.7),
         # Entrance B (bottom left, offset 0.0 m): continuous 0-38 s
-        (RUNNER, 410, 0.0, 38.0, 0.0),
-        (BRUTE,   36, 1.5, 28.5, 0.0),
-        (SHAMAN,  14, 5.0, 31.0, 0.0),
+        (RUNNER, 520, 0.0, 38.0, 0.0),
+        (BRUTE,   44, 1.5, 28.5, 0.0),
+        (SHAMAN,  18, 5.0, 31.0, 0.0),
         # Entrance C (southern ambush, offset 50.3 m): starts at 22 s
-        (RUNNER, 220, 22.0, 16.0, 50.3),
-        (BRUTE,   16, 22.2, 11.8, 50.3),
-        (SHAMAN,   8, 22.8, 13.7, 50.3),
+        (RUNNER, 320, 22.0, 16.0, 50.3),
+        (BRUTE,   22, 22.2, 11.8, 50.3),
+        (SHAMAN,  12, 22.8, 13.7, 50.3),
     ),
 )
 
@@ -252,6 +259,8 @@ class Stats:
     armor_damage_bonus: float = 0.0
     poison_dps: float = 0.0
     poison_seconds: float = 0.0
+    poison_slow: float = 0.0
+    poison_weaken: float = 0.0
     # caves
     caves: int = 0
     cavemen: int = 1
@@ -555,22 +564,25 @@ def run(level, st, model, seed, max_seconds=200.0, dt=0.1, smooth=False):
     slow_mult = [1.0] * total
     burn_dps = [0.0] * total
     burn_until = [0.0] * total
+    poison_weaken_until = [0.0] * total
     held = [False] * total
     reserved = [0.0] * total
     wall_hit_clock = [0.0] * total
     shaman_heal_clock = [0.0] * total
     healed_until = [0.0] * total
 
+    exits = max(1, level.exits)
+    branch = [i % exits for i in range(total)]
     has_wall = st.wall > 0 and level.allow_wall
-    wall = st.wall if has_wall else 0.0
-    broken_at = None
+    walls = [st.wall if has_wall else 0.0] * exits
+    broken_at = [None] * exits
     end = level.wall_at + level.end_after_wall
     # Towers: the first at the wall (reaching its pile), each next one a gap further up the road.
     is_canyon = level.name in ("Level 2", "Level 3")
     reach = model.l2_reach if is_canyon else 1.0
     w_s = (model.window + model.range_gain * st.sling_range_bonus) * reach
     w_t = (model.window * 9.5 / 6.5 + model.range_gain * st.thrower_range_bonus) * reach
-    sources = []   # [ready, rate, kind, lo, hi, target]
+    sources = []   # [ready, rate, kind, lo, hi, target, branch]
     spot = 0
     order = []
     for i in range(st.throwers):
@@ -588,12 +600,13 @@ def run(level, st, model, seed, max_seconds=200.0, dt=0.1, smooth=False):
             rate_k = 1 / st.sling_interval * model.tower_eff * (model.l2_tower_eff if is_canyon else 1)
         else:
             rate_k = 1 / st.thrower_interval * model.thrower_eff
-        sources.append([0.0, rate_k, kind, lo, hi, None])
+        src_branch = (spot % exits) if (exits > 1 and level.fork_at is not None and hi > level.fork_at) else None
+        sources.append([0.0, rate_k, kind, lo, hi, None, src_branch])
         spot += 1
     if level.allow_spear and st.spear > 0 and st.auto_rate:
-        sources.append([0.0, st.auto_rate, "spear", 0.0, 1e9, None])
+        sources.append([0.0, st.auto_rate, "spear", 0.0, 1e9, None, None])
     if level.allow_spear and st.spear > 0:
-        sources.append([0.0, st.spear_count / st.spear_cooldown * (model.auto_eff if st.auto else model.spear_eff * (model.l2_spear_eff if is_canyon else 1)), "spear", 0.0, 1e9, None])
+        sources.append([0.0, st.spear_count / st.spear_cooldown * (model.auto_eff if st.auto else model.spear_eff * (model.l2_spear_eff if is_canyon else 1)), "spear", 0.0, 1e9, None, None])
 
     # Caves: cavemen hold goblins at cave_at.
     cave_at = level.cave_at if level.cave_at is not None else level.wall_at - 10
@@ -722,11 +735,22 @@ def run(level, st, model, seed, max_seconds=200.0, dt=0.1, smooth=False):
                             else:
                                 wounded_runners.append(j)
                     targets_h = (wounded_brutes + wounded_runners)[:stp.heal_max_targets]
+                    total_healed = 0.0
                     for j in targets_h:
                         gain = min(max_hp[j] - hp[j], max_hp[j] * stp.heal_amount)
                         hp[j] += gain
                         healed_until[j] = t + stp.heal_interval - 0.05
+                        total_healed += gain
                         LAST["shaman_healed"] += gain
+                    if total_healed > 0.001:
+                        shaman_share = total_healed * 0.05
+                        for j in live:
+                            if not alive[j] or kinds[j] != SHAMAN:
+                                continue
+                            if hp[j] < max_hp[j] - 0.01 and r_lo <= pos[j] <= r_hi:
+                                sh_gain = min(max_hp[j] - hp[j], shaman_share)
+                                hp[j] += sh_gain
+                                LAST["shaman_healed"] += sh_gain
                 # Ranged staff strike from 5.5 m against defenders (cavemen or fighting mammoth)
                 if stp.attack_range > 0.0 and not held[s_idx] and not mheld[s_idx]:
                     staff_dps = stp.blow * dt / stp.blow_interval
@@ -823,19 +847,22 @@ def run(level, st, model, seed, max_seconds=200.0, dt=0.1, smooth=False):
                     gap_budget -= emass
                 else:
                     np_ = level.gap_at - 0.01
-            if broken_at is None and has_wall and np_ >= level.wall_at:
+            if has_wall and broken_at[branch[i]] is None and np_ >= level.wall_at:
                 np_ = level.wall_at
             pos[i] = np_
             if np_ >= end:
                 return False, mass, kills, t
 
-        # The wall: the goblins standing at it hit it.
-        if has_wall and broken_at is None:
-            at = [i for i in live if alive[i] and pos[i] >= level.wall_at - 0.01]
-            for i in at[:model.wall_attackers]:
-                wall -= types[kinds[i]].wall_damage * dt
-            if wall <= 0:
-                broken_at = t
+        # The wall(s): the goblins standing at each exit's wall hit it.
+        if has_wall:
+            for b in range(exits):
+                if broken_at[b] is not None:
+                    continue
+                at = [i for i in live if alive[i] and branch[i] == b and pos[i] >= level.wall_at - 0.01]
+                for i in at[:model.wall_attackers]:
+                    walls[b] -= types[kinds[i]].wall_damage * dt
+                if walls[b] <= 0:
+                    broken_at[b] = t
 
         # Caves: held goblins hit the cavemen in front; the cavemen hit back.
         cur[0] = "cave"
@@ -849,6 +876,8 @@ def run(level, st, model, seed, max_seconds=200.0, dt=0.1, smooth=False):
                     c_idx = k % len(standing)
                     c = standing[c_idx]
                     raw_blow = tp.blow * dt / tp.blow_interval
+                    if poison_weaken_until[i] > t and st.poison_weaken > 0:
+                        raw_blow *= (1.0 - st.poison_weaken)
                     c[0] -= raw_blow * (1 - st.shield)
                     if st.thorns:
                         hit(i, raw_blow * st.thorns, ignore_armor=True)
@@ -896,7 +925,7 @@ def run(level, st, model, seed, max_seconds=200.0, dt=0.1, smooth=False):
             kind = src[2]
             cur[0] = kind
             while src[0] >= 1:
-                lo, hi = src[3], src[4]
+                lo, hi, src_branch = src[3], src[4], src[6]
                 # The goblin furthest along within reach that no other source is on.
                 k = bisect.bisect_left(positions, -hi) if hi < 1e8 else 0
                 tgt = None
@@ -904,6 +933,9 @@ def run(level, st, model, seed, max_seconds=200.0, dt=0.1, smooth=False):
                 best_shaman = None
                 while k < len(front) and pos[front[k]] >= lo:
                     i = front[k]
+                    if src_branch is not None and pos[i] > level.fork_at and branch[i] != src_branch:
+                        k += 1
+                        continue
                     if alive[i] and i not in taken and hp[i] - reserved[i] > 0:
                         if kind == "spear":
                             # Active spear targets front-most Brute or Shaman once in the main combat zone.
@@ -997,6 +1029,11 @@ def run(level, st, model, seed, max_seconds=200.0, dt=0.1, smooth=False):
                                     break
                                 burn_dps[j] = max(burn_dps[j], st.poison_dps)
                                 burn_until[j] = t + st.poison_seconds
+                                if st.poison_slow > 0:
+                                    eff_s = st.poison_seconds * (1.0 - min(1.0, max(0.0, types[kinds[j]].slow_resistance)))
+                                    apply_heavy_slow(j, 1.0 - st.poison_slow, eff_s)
+                                if st.poison_weaken > 0:
+                                    poison_weaken_until[j] = max(poison_weaken_until[j], t + st.poison_seconds)
                         dmg *= st.pierce_keep
                 else:
                     crit = bool(st.crit_chance) and proc("crit", st.crit_chance)

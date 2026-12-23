@@ -13,9 +13,10 @@ namespace TowerDefense.UI
         private static readonly Color StHeal = new Color32(78, 212, 168, 255);
         private static readonly Color StWall = new Color32(232, 168, 72, 255);
         private static readonly Color StDamageBar = new Color32(102, 168, 232, 255);
+        private static readonly Color StFire = new Color32(244, 134, 66, 255);
 
         private const float StWidth = 448f;
-        private const float StMaxHeight = 396f;
+        private const float StMaxHeight = 520f;
         private const float StRefreshInterval = 0.2f;
 
         private RectTransform statsDynamic;
@@ -133,23 +134,6 @@ namespace TowerDefense.UI
             var colGap = 8f;
             var colWidth = (innerWidth - colGap) * 0.5f;
             var towerRows = unlockedTowers != null ? unlockedTowers.Count : 0;
-            var damageRows = Mathf.Max(1, towerRows);
-
-            if (towerRows == 0)
-            {
-                PtBox(scrollContent, 0f, y, colWidth, 22f, PtCard);
-                PtLabel(scrollContent, 8f, y, colWidth - 16f, 22f, "No towers unlocked", 10, PtDim, TextAnchor.MiddleLeft);
-            }
-            else
-            {
-                for (var i = 0; i < towerRows; i++)
-                {
-                    var tower = unlockedTowers[i];
-                    var dmg = towers.GetDamageDealt(tower);
-                    var share = totalDamage > 0.5f ? dmg / totalDamage : 0f;
-                    BuildDamageRow(scrollContent, 0f, y + i * 24f, colWidth, tower.displayName, dmg, share, PtAccent);
-                }
-            }
 
             if (activeWeapon != null)
             {
@@ -158,7 +142,71 @@ namespace TowerDefense.UI
                 BuildDamageRow(scrollContent, colWidth + colGap, y, colWidth, activeWeapon.DisplayName, activeDmg, activeShare, StDamageBar);
             }
 
-            y += damageRows * 24f + 10f;
+            if (towerRows == 0)
+            {
+                PtBox(scrollContent, 0f, y, colWidth, 22f, PtCard);
+                PtLabel(scrollContent, 8f, y, colWidth - 16f, 22f, "No towers unlocked", 10, PtDim, TextAnchor.MiddleLeft);
+                y += 24f;
+            }
+            else
+            {
+                var towerY = y;
+                for (var i = 0; i < towerRows; i++)
+                {
+                    var tower = unlockedTowers[i];
+                    var dmg = towers.GetDamageDealt(tower);
+                    var share = totalDamage > 0.5f ? dmg / totalDamage : 0f;
+                    var breakdown = towers.GetDamageBreakdown(tower);
+                    var rowWidth = breakdown.HasBreakdown ? innerWidth : colWidth;
+                    if (i == 0 && breakdown.HasBreakdown && activeWeapon != null)
+                    {
+                        towerY += 24f;
+                    }
+                    BuildDamageRow(scrollContent, 0f, towerY, rowWidth, tower.displayName, dmg, share, PtAccent);
+                    towerY += 22f;
+
+                    if (breakdown.HasBreakdown)
+                    {
+                        var hpArmParts = new List<string>();
+                        if (breakdown.Health > 0.5f) hpArmParts.Add($"HP {FormatStatNumber(breakdown.Health)}");
+                        if (breakdown.Armor > 0.5f) hpArmParts.Add($"Arm {FormatStatNumber(breakdown.Armor)}");
+
+                        var enemyParts = new List<string>();
+                        if (breakdown.Runners > 0.5f) enemyParts.Add($"Run {FormatStatNumber(breakdown.Runners)}");
+                        if (breakdown.Brutes > 0.5f) enemyParts.Add($"Brute {FormatStatNumber(breakdown.Brutes)}");
+                        if (breakdown.Shamans > 0.5f) enemyParts.Add($"Sham {FormatStatNumber(breakdown.Shamans)}");
+
+                        var dotParts = new List<string>();
+                        if (breakdown.Fire > 0.5f) dotParts.Add($"Fire {FormatStatNumber(breakdown.Fire)}");
+                        if (breakdown.Poison > 0.5f) dotParts.Add($"Poison {FormatStatNumber(breakdown.Poison)}");
+
+                        var line1 = string.Join("  ·  ", hpArmParts);
+                        if (enemyParts.Count > 0)
+                        {
+                            line1 = string.IsNullOrEmpty(line1)
+                                ? string.Join("  ·  ", enemyParts)
+                                : $"{line1}   |   {string.Join("  ·  ", enemyParts)}";
+                        }
+
+                        var detailHeight = dotParts.Count > 0 ? 30f : 16f;
+                        PtBox(scrollContent, 0f, towerY, innerWidth, detailHeight, PtCardCurrent);
+                        PtLabel(scrollContent, 8f, towerY + 1f, innerWidth - 16f, 14f, line1, 9, PtDim, TextAnchor.MiddleLeft);
+                        if (dotParts.Count > 0)
+                        {
+                            var dotColor = breakdown.Poison >= breakdown.Fire ? StHeal : StFire;
+                            PtLabel(scrollContent, 8f, towerY + 15f, innerWidth - 16f, 14f, string.Join("  ·  ", dotParts), 9, dotColor, TextAnchor.MiddleLeft);
+                        }
+                        towerY += detailHeight + 3f;
+                    }
+                    else
+                    {
+                        towerY += 2f;
+                    }
+                }
+                y = Mathf.Max(y + 24f, towerY);
+            }
+
+            y += 8f;
 
             // Section 2: Enemy impact & Shaman healing.
             PtBox(scrollContent, 0f, y, innerWidth, 1f, PtTrack);

@@ -213,7 +213,10 @@ namespace TowerDefense.Data
         // Heavy Tusks: bonus melee damage (%) for the mammoth while fighting after its charge.
         TowerBeastMeleeDamagePercent,
         // Allows extra mammoths from the same pen to be active at once.
-        TowerBeastMaxActiveFlat
+        TowerBeastMaxActiveFlat,
+        // Poisoned Tips: poison slows enemies (%) and reduces the damage they deal (%).
+        TowerPoisonSlowPercent,
+        TowerPoisonDamageReductionPercent
     }
 
     /// <summary>The six eras of the campaign. TowerDefinition.eraIndex stores the value.</summary>

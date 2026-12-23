@@ -531,7 +531,7 @@ namespace TowerDefense.Runtime
                 devBestBotGameSeconds += Time.deltaTime;
                 devBestBotLevelGameSeconds += Time.deltaTime;
                 devBestBotCurrentAttemptSeconds += Time.deltaTime;
-                if (!devBestBotAttemptWallBroken && LevelWall.Active != null && LevelWall.Active.IsBuilt && !LevelWall.Active.IsAlive)
+                if (!devBestBotAttemptWallBroken && LevelWall.AnyWallBroken())
                 {
                     devBestBotAttemptWallBroken = true;
                     devBestBotAttemptWallBreakSeconds = devBestBotCurrentAttemptSeconds;

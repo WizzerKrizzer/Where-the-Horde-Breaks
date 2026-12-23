@@ -70,6 +70,9 @@ namespace TowerDefense.UI
         private Button devEnemyDmgTakenButton;
         private Button devEnemyDmgDealtButton;
         private Button devShamanHealsButton;
+        private Button devAudioMuteButton;
+        private Text devAudioVolumeText;
+        private Button[] devAudioGroupButtons;
 
         private GameObject devLevelMapsDropdown;
 
@@ -230,9 +233,15 @@ namespace TowerDefense.UI
                 session.ToggleDevAutoActive();
                 UpdateDevSpeedButtons();
             });
-            CreateButton("DevBotControl", content.transform, "BOT CONTROL (B)", new Vector2(0f, -242f), new Vector2(178f, 24f), 11)
+            devRewardTestingButton = CreateButton("DevRewardTesting", content.transform, "REWARDS: OFF", new Vector2(0f, -242f), new Vector2(178f, 24f), 11);
+            devRewardTestingButton.onClick.AddListener(() =>
+            {
+                session.ToggleRewardTesting();
+                UpdateDevSpeedButtons();
+            });
+            CreateButton("DevBotControl", content.transform, "BOT CONTROL (B)", new Vector2(0f, -270f), new Vector2(178f, 24f), 11)
                 .onClick.AddListener(ToggleBotControlPanel);
-            CreateButton("DevStopRun", content.transform, "STOP RUN", new Vector2(0f, -270f), new Vector2(178f, 24f), 11)
+            CreateButton("DevStopRun", content.transform, "STOP RUN", new Vector2(0f, -298f), new Vector2(178f, 24f), 11)
                 .onClick.AddListener(() =>
                 {
                     if (session.DevBestBotRunning)
@@ -245,44 +254,92 @@ namespace TowerDefense.UI
                     }
                 });
 
-            devLevelMapsButton = CreateButton("DevLevelMaps", content.transform, "LEVEL MAPS", new Vector2(0f, -298f), new Vector2(178f, 24f), 11);
+            devLevelMapsButton = CreateButton("DevLevelMaps", content.transform, "LEVEL MAPS", new Vector2(0f, -326f), new Vector2(178f, 24f), 11);
             devLevelMapsButton.onClick.AddListener(() => SetDevLevelMapsDropdownVisible(!devLevelMapsDropdownVisible));
 
-            CreateButton("RefundUpgrades", content.transform, "RESET UPGRADES", new Vector2(0f, -334f), new Vector2(178f, 24f), 12)
+            CreateButton("RefundUpgrades", content.transform, "RESET UPGRADES", new Vector2(0f, -362f), new Vector2(178f, 24f), 12)
                 .onClick.AddListener(() => session.RefundAndResetUpgrades());
-            CreateButton("ClearCurrencies", content.transform, "CLEAR CURRENCIES", new Vector2(0f, -362f), new Vector2(178f, 24f), 12)
+            CreateButton("ClearCurrencies", content.transform, "CLEAR CURRENCIES", new Vector2(0f, -390f), new Vector2(178f, 24f), 12)
                 .onClick.AddListener(() => session.ClearCurrencies());
-            CreateButton("ResetRewardProgress", content.transform, "RESET CLEAR REWARDS", new Vector2(0f, -390f), new Vector2(178f, 24f), 11)
+            CreateButton("ResetRewardProgress", content.transform, "RESET CLEAR REWARDS", new Vector2(0f, -418f), new Vector2(178f, 24f), 11)
                 .onClick.AddListener(() => session.ClearLevelRewardProgress());
 
             var overlayLabel = CreateText("DevOverlayTitle", content.transform, Vector2.zero, TextAnchor.MiddleCenter, 11);
-            ConfigureCenteredRect(overlayLabel.GetComponent<RectTransform>(), new Vector2(0f, -422f), new Vector2(178f, 18f), new Vector2(0.5f, 1f), new Vector2(0.5f, 0.5f));
+            ConfigureCenteredRect(overlayLabel.GetComponent<RectTransform>(), new Vector2(0f, -450f), new Vector2(178f, 18f), new Vector2(0.5f, 1f), new Vector2(0.5f, 0.5f));
             overlayLabel.text = "COMBAT NUMBERS";
-            devEnemyHpBarsButton = CreateButton("DevEnemyHpBars", content.transform, "ENEMY HP BARS: OFF", new Vector2(0f, -448f), new Vector2(178f, 24f), 10);
+            devEnemyHpBarsButton = CreateButton("DevEnemyHpBars", content.transform, "ENEMY HP BARS: OFF", new Vector2(0f, -476f), new Vector2(178f, 24f), 10);
             devEnemyHpBarsButton.onClick.AddListener(() =>
             {
                 CombatDebugOverlay.ShowEnemyHealthBars = !CombatDebugOverlay.ShowEnemyHealthBars;
                 UpdateDevSpeedButtons();
             });
-            devEnemyDmgTakenButton = CreateButton("DevEnemyDmgTaken", content.transform, "ENEMY DMG TAKEN: OFF", new Vector2(0f, -476f), new Vector2(178f, 24f), 10);
+            devEnemyDmgTakenButton = CreateButton("DevEnemyDmgTaken", content.transform, "ENEMY DMG TAKEN: OFF", new Vector2(0f, -504f), new Vector2(178f, 24f), 10);
             devEnemyDmgTakenButton.onClick.AddListener(() =>
             {
                 CombatDebugOverlay.ShowEnemyDamageTaken = !CombatDebugOverlay.ShowEnemyDamageTaken;
                 UpdateDevSpeedButtons();
             });
-            devEnemyDmgDealtButton = CreateButton("DevEnemyDmgDealt", content.transform, "ENEMY DMG DEALT: OFF", new Vector2(0f, -504f), new Vector2(178f, 24f), 10);
+            devEnemyDmgDealtButton = CreateButton("DevEnemyDmgDealt", content.transform, "ENEMY DMG DEALT: OFF", new Vector2(0f, -532f), new Vector2(178f, 24f), 10);
             devEnemyDmgDealtButton.onClick.AddListener(() =>
             {
                 CombatDebugOverlay.ShowEnemyDamageDealt = !CombatDebugOverlay.ShowEnemyDamageDealt;
                 UpdateDevSpeedButtons();
             });
-            devShamanHealsButton = CreateButton("DevShamanHeals", content.transform, "SHAMAN HEALS: OFF", new Vector2(0f, -532f), new Vector2(178f, 24f), 10);
+            devShamanHealsButton = CreateButton("DevShamanHeals", content.transform, "SHAMAN HEALS: OFF", new Vector2(0f, -560f), new Vector2(178f, 24f), 10);
             devShamanHealsButton.onClick.AddListener(() =>
             {
                 CombatDebugOverlay.ShowShamanHealing = !CombatDebugOverlay.ShowShamanHealing;
                 UpdateDevSpeedButtons();
             });
-            contentRect.sizeDelta = new Vector2(214f, 558f);
+
+            var audioLabel = CreateText("DevAudioLabel", content.transform, Vector2.zero, TextAnchor.MiddleCenter, 10);
+            ConfigureCenteredRect(audioLabel.GetComponent<RectTransform>(), new Vector2(0f, -592f), new Vector2(178f, 18f), new Vector2(0.5f, 1f), new Vector2(0.5f, 0.5f));
+            audioLabel.text = "AUDIO & SFX";
+
+            var volDownButton = CreateButton("DevVolDown", content.transform, "-", new Vector2(-68f, -618f), new Vector2(42f, 24f), 12);
+            volDownButton.onClick.AddListener(() =>
+            {
+                GameAudio.MasterVolume = Mathf.Round(Mathf.Clamp01(GameAudio.MasterVolume - 0.1f) * 10f) / 10f;
+                UpdateDevSpeedButtons();
+            });
+            devAudioVolumeText = CreateText("DevVolText", content.transform, Vector2.zero, TextAnchor.MiddleCenter, 10);
+            ConfigureCenteredRect(devAudioVolumeText.GetComponent<RectTransform>(), new Vector2(0f, -618f), new Vector2(88f, 24f), new Vector2(0.5f, 1f), new Vector2(0.5f, 0.5f));
+            var volUpButton = CreateButton("DevVolUp", content.transform, "+", new Vector2(68f, -618f), new Vector2(42f, 24f), 12);
+            volUpButton.onClick.AddListener(() =>
+            {
+                GameAudio.MasterVolume = Mathf.Round(Mathf.Clamp01(GameAudio.MasterVolume + 0.1f) * 10f) / 10f;
+                if (GameAudio.Muted && GameAudio.MasterVolume > 0f)
+                {
+                    GameAudio.Muted = false;
+                }
+                UpdateDevSpeedButtons();
+            });
+
+            devAudioMuteButton = CreateButton("DevAudioMute", content.transform, "AUDIO: ON", new Vector2(0f, -646f), new Vector2(178f, 24f), 10);
+            devAudioMuteButton.onClick.AddListener(() =>
+            {
+                GameAudio.Muted = !GameAudio.Muted;
+                UpdateDevSpeedButtons();
+            });
+
+            var audioGroups = GameAudio.DevAudioGroups;
+            devAudioGroupButtons = new Button[audioGroups.Length];
+            var audioY = -676f;
+            for (var i = 0; i < audioGroups.Length; i++)
+            {
+                var groupIndex = i;
+                var group = audioGroups[groupIndex];
+                var btn = CreateButton($"DevSfx_{groupIndex}", content.transform, $"{group.Label}: ON", new Vector2(0f, audioY), new Vector2(178f, 22f), 10);
+                btn.onClick.AddListener(() =>
+                {
+                    GameAudio.ToggleGroupMuted(GameAudio.DevAudioGroups[groupIndex]);
+                    UpdateDevSpeedButtons();
+                });
+                devAudioGroupButtons[groupIndex] = btn;
+                audioY -= 26f;
+            }
+
+            contentRect.sizeDelta = new Vector2(214f, Mathf.Abs(audioY) + 12f);
             // Last, so the open list draws over the buttons under it.
             CreateDevLevelMapsDropdown(content.transform);
 
@@ -528,6 +585,33 @@ namespace TowerDefense.UI
             {
                 devShamanHealsButton.GetComponentInChildren<Text>().text = CombatDebugOverlay.ShowShamanHealing ? "SHAMAN HEALS: ON" : "SHAMAN HEALS: OFF";
                 HighlightSpeedButton(devShamanHealsButton, CombatDebugOverlay.ShowShamanHealing);
+            }
+            if (devAudioVolumeText != null)
+            {
+                var pct = Mathf.RoundToInt(GameAudio.MasterVolume * 100f);
+                devAudioVolumeText.text = GameAudio.Muted ? $"VOL: {pct}% (M)" : $"VOL: {pct}%";
+            }
+            if (devAudioMuteButton != null)
+            {
+                var active = !GameAudio.Muted && GameAudio.MasterVolume > 0.0001f;
+                devAudioMuteButton.GetComponentInChildren<Text>().text = active ? "AUDIO: ON" : "AUDIO: MUTED";
+                HighlightSpeedButton(devAudioMuteButton, active);
+            }
+            if (devAudioGroupButtons != null)
+            {
+                var audioGroups = GameAudio.DevAudioGroups;
+                for (var i = 0; i < devAudioGroupButtons.Length && i < audioGroups.Length; i++)
+                {
+                    var btn = devAudioGroupButtons[i];
+                    if (btn == null)
+                    {
+                        continue;
+                    }
+
+                    var on = !GameAudio.IsGroupMuted(audioGroups[i]);
+                    btn.GetComponentInChildren<Text>().text = on ? $"{audioGroups[i].Label}: ON" : $"{audioGroups[i].Label}: OFF";
+                    HighlightSpeedButton(btn, on);
+                }
             }
             if (devBestBotButton != null)
             {

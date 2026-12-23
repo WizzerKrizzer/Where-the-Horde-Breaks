@@ -64,6 +64,8 @@ namespace TowerDefense.Data
         public CurrencyAmount[] budget;
         public bool disallowActiveWeapon;
         public bool disallowAutoThrow;
+        public string[] forbiddenTowerIds;
+        public bool useDescriptionAsRuleLine;
         public bool maxActiveWeaponTree;
         public bool maxWallTree;
         [Range(0, 1)] public float minActiveDamageShare;

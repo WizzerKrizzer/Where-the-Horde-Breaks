@@ -734,11 +734,11 @@ namespace TowerDefense.Runtime
         }
 
         /// <summary>Sets up to maxTargets horde goblins around center burning, or poisoned (2026-11-28).</summary>
-        public void BurnAround(Vector3 center, float radius, float damagePerSecond, float seconds, int maxTargets, int maxStacks, bool poison, Action<float> onBurnDamage = null)
+        public void BurnAround(Vector3 center, float radius, float damagePerSecond, float seconds, int maxTargets, int maxStacks, bool poison, Action<float> onBurnDamage = null, float poisonSlowFraction = 0f, float poisonDamageReductionFraction = 0f)
         {
             if (hordePrototype != null && hordePrototype.IsRunning)
             {
-                hordePrototype.BurnAround(center, radius, damagePerSecond, seconds, maxTargets, maxStacks, poison, onBurnDamage);
+                hordePrototype.BurnAround(center, radius, damagePerSecond, seconds, maxTargets, maxStacks, poison, onBurnDamage, poisonSlowFraction, poisonDamageReductionFraction);
             }
         }
 
@@ -1144,7 +1144,9 @@ namespace TowerDefense.Runtime
             float heavyDamageMultiplier = 1f,
             bool poison = false,
             float armorDamageBonus = 0f,
-            System.Action<float> onDealt = null)
+            System.Action<float> onDealt = null,
+            float poisonSlowFraction = 0f,
+            float poisonDamageReductionFraction = 0f)
         {
             return hordePrototype != null && hordePrototype.IsRunning && hordePrototype.QueueProjectile(
                 start,
@@ -1164,7 +1166,9 @@ namespace TowerDefense.Runtime
                 heavyDamageMultiplier,
                 poison,
                 armorDamageBonus,
-                onDealt);
+                onDealt,
+                poisonSlowFraction,
+                poisonDamageReductionFraction);
         }
 
         public uint CreateHordeProjectileId()

@@ -270,6 +270,8 @@ namespace TowerDefense.Runtime
         {
             Hits++;
             onDamage?.Invoke(dealt);
+            GameAudio.PlaySpearHit(crit);
+            SpecialEffectVisuals.SpawnImpactFlash(at, crit);
             if (crit)
             {
                 Crits++;
@@ -328,6 +330,7 @@ namespace TowerDefense.Runtime
             if (settings.SplashRadius > 0f && settings.SplashFraction > 0f && settings.SplashTargets > 0)
             {
                 Shocks++;
+                GameAudio.PlaySpearHit(true);
                 SpecialEffectVisuals.SpawnSpearShock(target, settings.SplashRadius);
                 if (enemies != null)
                 {

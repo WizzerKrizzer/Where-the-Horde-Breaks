@@ -65,7 +65,40 @@ namespace TowerDefense.Runtime
             mouth.y = spot.y;
             inside = front - facing * Depth * InsideBack;
             inside.y = spot.y;
+
+            // Warm hearth glow right outside the cave mouth so the cave reads clearly from high camera.
+            AddHearthFire(pivot.transform, front - facing * (Depth * 0.22f) + Vector3.up * 0.04f);
             return pivot;
+        }
+
+        private static void AddHearthFire(Transform parent, Vector3 worldPos)
+        {
+            var hearth = new GameObject("CaveHearth");
+            hearth.transform.position = worldPos;
+            hearth.transform.SetParent(parent, true);
+
+            // Warm ember bed disc.
+            var embers = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            embers.name = "Embers";
+            embers.transform.SetParent(hearth.transform, false);
+            embers.transform.localScale = new Vector3(0.92f, 0.04f, 0.92f);
+            foreach (var c in embers.GetComponents<Component>())
+            {
+                if (c != null && c.GetType().Name.Contains("Collider"))
+                {
+                    Object.Destroy(c);
+                }
+            }
+            var emberRenderer = embers.GetComponent<Renderer>();
+            emberRenderer.sharedMaterial = BootstrapMaterials.GetUnlit(new Color(0.95f, 0.42f, 0.12f, 1f));
+            emberRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+
+            // Flickering flame tongues via FlameVisual (reuses existing flame system).
+            var flameHolder = new GameObject("Flame");
+            flameHolder.transform.SetParent(hearth.transform, false);
+            flameHolder.transform.localPosition = Vector3.up * 0.06f;
+            flameHolder.transform.localScale = Vector3.one * 1.15f;
+            flameHolder.AddComponent<FlameVisual>();
         }
     }
 }

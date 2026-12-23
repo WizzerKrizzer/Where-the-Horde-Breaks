@@ -171,47 +171,186 @@ namespace TowerDefense.Progression
                 return false;
             }
 
-            // A bought node that needs this one maxed keeps every rank of it.
-            if (tree.nodes != null && tree.nodes.Any(other =>
-                    other != null && other.needsPrerequisitesMaxed && other.prerequisiteNodeIds != null &&
-                    other.prerequisiteNodeIds.Contains(nodeId) && IsPurchased(other.id)))
+            var dependents = CollectDependentPurchasedNodes(nodeId, onlyWhenDroppedByOneRank: true, currentRank);
+            for (var i = 0; i < dependents.Count; i++)
             {
-                return false;
+                var depNode = FindNode(dependents[i]);
+                if (depNode != null && IsNodeRefundBlocked != null && IsNodeRefundBlocked(depNode))
+                {
+                    return false;
+                }
             }
 
-            if (currentRank > 1)
-            {
-                return true;
-            }
-
-            return tree.nodes == null || !tree.nodes.Any(other =>
-                other?.prerequisiteNodeIds != null &&
-                other.prerequisiteNodeIds.Contains(nodeId) &&
-                IsPurchased(other.id));
+            return true;
         }
 
-        public bool TryRefundLatestRank(string nodeId)
+        public bool TryRefundLatestRank(string nodeId, List<string> refundedNodeIds = null)
         {
             if (!CanRefundLatestRank(nodeId))
             {
                 return false;
             }
 
-            var node = FindNode(nodeId);
-            var refundedRank = GetPurchasedRank(nodeId) - 1;
-            var costs = ScaleCosts(node, refundedRank);
-            foreach (var cost in costs)
+            var currentRank = GetPurchasedRank(nodeId);
+            var dependents = CollectDependentPurchasedNodes(nodeId, onlyWhenDroppedByOneRank: true, currentRank);
+            for (var i = dependents.Count - 1; i >= 0; i--)
             {
-                profile.AddCurrency(cost.currency, cost.amount);
+                RefundAllRanksInternal(dependents[i], refundedNodeIds);
             }
 
+            return RefundSingleRankInternal(nodeId, refundedNodeIds);
+        }
+
+        public bool CanRefundBranch(string nodeId)
+        {
+            if (ReadOnly)
+            {
+                return false;
+            }
+
+            var node = FindNode(nodeId);
+            if (node == null)
+            {
+                return false;
+            }
+
+            var refundSelf = !node.startsUnlocked && GetPurchasedRank(nodeId) > 0;
+            if (refundSelf && IsNodeRefundBlocked != null && IsNodeRefundBlocked(node))
+            {
+                return false;
+            }
+
+            var dependents = CollectDependentPurchasedNodes(nodeId, onlyWhenDroppedByOneRank: false, GetPurchasedRank(nodeId));
+            if (!refundSelf && dependents.Count == 0)
+            {
+                return false;
+            }
+
+            for (var i = 0; i < dependents.Count; i++)
+            {
+                var depNode = FindNode(dependents[i]);
+                if (depNode != null && IsNodeRefundBlocked != null && IsNodeRefundBlocked(depNode))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        public bool TryRefundBranch(string nodeId, List<string> refundedNodeIds = null)
+        {
+            if (!CanRefundBranch(nodeId))
+            {
+                return false;
+            }
+
+            var node = FindNode(nodeId);
+            var dependents = CollectDependentPurchasedNodes(nodeId, onlyWhenDroppedByOneRank: false, GetPurchasedRank(nodeId));
+            var refundedAny = false;
+            for (var i = dependents.Count - 1; i >= 0; i--)
+            {
+                refundedAny |= RefundAllRanksInternal(dependents[i], refundedNodeIds);
+            }
+
+            if (node != null && !node.startsUnlocked)
+            {
+                refundedAny |= RefundAllRanksInternal(nodeId, refundedNodeIds);
+            }
+
+            return refundedAny;
+        }
+
+        private List<string> CollectDependentPurchasedNodes(string rootId, bool onlyWhenDroppedByOneRank, int rootCurrentRank)
+        {
+            var result = new List<string>();
+            if (tree?.nodes == null || string.IsNullOrEmpty(rootId))
+            {
+                return result;
+            }
+
+            var visited = new HashSet<string> { rootId };
+            var queue = new Queue<string>();
+
+            for (var i = 0; i < tree.nodes.Length; i++)
+            {
+                var other = tree.nodes[i];
+                if (other == null || other.startsUnlocked || other.prerequisiteNodeIds == null ||
+                    !other.prerequisiteNodeIds.Contains(rootId) || !IsPurchased(other.id))
+                {
+                    continue;
+                }
+
+                if (onlyWhenDroppedByOneRank && rootCurrentRank > 1 && !other.needsPrerequisitesMaxed)
+                {
+                    continue;
+                }
+
+                if (visited.Add(other.id))
+                {
+                    result.Add(other.id);
+                    queue.Enqueue(other.id);
+                }
+            }
+
+            while (queue.Count > 0)
+            {
+                var parentId = queue.Dequeue();
+                for (var i = 0; i < tree.nodes.Length; i++)
+                {
+                    var other = tree.nodes[i];
+                    if (other == null || other.startsUnlocked || other.prerequisiteNodeIds == null ||
+                        !other.prerequisiteNodeIds.Contains(parentId) || !IsPurchased(other.id))
+                    {
+                        continue;
+                    }
+
+                    if (visited.Add(other.id))
+                    {
+                        result.Add(other.id);
+                        queue.Enqueue(other.id);
+                    }
+                }
+            }
+
+            return result;
+        }
+
+        private bool RefundAllRanksInternal(string nodeId, List<string> refundedNodeIds)
+        {
+            var refundedAny = false;
+            while (GetPurchasedRank(nodeId) > 0 && RefundSingleRankInternal(nodeId, refundedNodeIds))
+            {
+                refundedAny = true;
+            }
+
+            return refundedAny;
+        }
+
+        private bool RefundSingleRankInternal(string nodeId, List<string> refundedNodeIds)
+        {
+            var node = FindNode(nodeId);
+            var currentRank = GetPurchasedRank(nodeId);
+            if (node == null || node.startsUnlocked || currentRank <= 0)
+            {
+                return false;
+            }
+
+            var refundedRank = currentRank - 1;
+            var costs = ScaleCosts(node, refundedRank);
             var purchaseIndex = profile.purchasedUpgradeIds.LastIndexOf(nodeId);
             if (purchaseIndex < 0)
             {
                 return false;
             }
 
+            foreach (var cost in costs)
+            {
+                profile.AddCurrency(cost.currency, cost.amount);
+            }
+
             profile.purchasedUpgradeIds.RemoveAt(purchaseIndex);
+            refundedNodeIds?.Add(nodeId);
             return true;
         }
 

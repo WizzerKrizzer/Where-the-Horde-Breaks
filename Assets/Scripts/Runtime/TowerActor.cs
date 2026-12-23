@@ -20,6 +20,9 @@ namespace TowerDefense.Runtime
         private readonly List<EnemyActor> blockers = new();
         private GameObject auraDisc;
         private GameObject selectionDisc;
+        private GameObject rallyMarker;
+        private bool hasCustomRallyPoint;
+        private Vector3 rallyPoint;
         private Transform barrierHealthFill;
         private TowerTargetingMode targetingMode = TowerTargetingMode.First;
         // Spear Throwers: the hunters standing on the rock (greybox markers) and whose throw is next.
@@ -38,6 +41,13 @@ namespace TowerDefense.Runtime
         public float DamageMultiplier => damageMultiplier;
         public float FireRateMultiplier => fireRateMultiplier;
         public float DamageDealt { get; private set; }
+        public float HealthDamageDealt { get; private set; }
+        public float ArmorDamageDealt { get; private set; }
+        public float FireDamageDealt { get; private set; }
+        public float PoisonDamageDealt { get; private set; }
+        public float RunnerDamageDealt { get; private set; }
+        public float BruteDamageDealt { get; private set; }
+        public float ShamanDamageDealt { get; private set; }
         public Vector3 Position => transform.position;
 
         /// <summary>Where its range is measured from: the middle of its building (user, 2026-11-18).</summary>
@@ -63,6 +73,9 @@ namespace TowerDefense.Runtime
         public float ThornsDamage => definition != null ? Mathf.Max(0f, definition.thornsDamage) : 0f;
         public TowerTargetingMode TargetingMode => targetingMode;
         public bool CanChangeTargeting => definition != null && definition.behavior == TowerBehavior.Projectile;
+        public bool CanSetRallyPoint => definition != null && definition.behavior == TowerBehavior.Barracks;
+        public bool HasCustomRallyPoint => hasCustomRallyPoint;
+        public Vector3 RallyPoint => rallyPoint;
 
         public void SetDamageMultiplier(float multiplier)
         {
@@ -103,6 +116,11 @@ namespace TowerDefense.Runtime
             }
             else if (towerDefinition.behavior == TowerBehavior.Barracks)
             {
+                hasCustomRallyPoint = false;
+                rallyPoint = enemies?.Route != null
+                    ? enemies.Route.GetNearestRoadPoint(transform.position, out _)
+                    : transform.position;
+                rallyPoint.y = transform.position.y;
                 CreateCave();
                 FillBarracksImmediately();
             }
@@ -179,6 +197,11 @@ namespace TowerDefense.Runtime
             if (selectionDisc != null)
             {
                 Destroy(selectionDisc);
+            }
+
+            if (rallyMarker != null)
+            {
+                Destroy(rallyMarker);
             }
         }
 
@@ -913,7 +936,9 @@ namespace TowerDefense.Runtime
                         heavyDamageMultiplier: definition.heavyDamageMultiplier,
                         poison: poisoned,
                         armorDamageBonus: definition.armorDamageBonus,
-                        onDealt: RecordDamage);
+                        onDealt: RecordDamage,
+                        poisonSlowFraction: poisoned ? definition.poisonSlowFraction : 0f,
+                        poisonDamageReductionFraction: poisoned ? definition.poisonDamageReductionFraction : 0f);
                     firstSegment = false;
                 };
             if (EffectsQuality.SkipAnimations)
@@ -923,7 +948,9 @@ namespace TowerDefense.Runtime
                 if (poisoned && definition.poisonCloudTargets > 0)
                 {
                     enemies.BurnAround(predictedTarget, GroupSpecialRadius, definition.poisonDamagePerSecond, definition.poisonSeconds,
-                        definition.poisonCloudTargets + 1, 3, poison: true, onBurnDamage: RecordDamage);
+                        definition.poisonCloudTargets + 1, 3, poison: true, onBurnDamage: RecordDamage,
+                        poisonSlowFraction: definition.poisonSlowFraction,
+                        poisonDamageReductionFraction: definition.poisonDamageReductionFraction);
                 }
                 return;
             }
@@ -956,7 +983,9 @@ namespace TowerDefense.Runtime
             }
 
             enemies.BurnAround(at, GroupSpecialRadius, definition.poisonDamagePerSecond, definition.poisonSeconds,
-                definition.poisonCloudTargets + 1, 3, poison: true, onBurnDamage: RecordDamage);
+                definition.poisonCloudTargets + 1, 3, poison: true, onBurnDamage: RecordDamage,
+                poisonSlowFraction: definition.poisonSlowFraction,
+                poisonDamageReductionFraction: definition.poisonDamageReductionFraction);
         }
 
         private IEnumerator ReleaseHordeReservationAfterFlight(int targetIndex, float damage, float delay)
@@ -1266,6 +1295,97 @@ namespace TowerDefense.Runtime
                 selectionDisc.transform.position = RangeCenter + Vector3.up * 0.24f;
                 selectionDisc.transform.localScale = new Vector3(definition.range * 2f, 0.035f, definition.range * 2f);
             }
+
+            if (CanSetRallyPoint)
+            {
+                EnsureRallyMarkerVisual();
+                rallyMarker.SetActive(selected);
+                if (selected)
+                {
+                    UpdateRallyMarkerPosition();
+                }
+            }
+            else if (rallyMarker != null)
+            {
+                rallyMarker.SetActive(false);
+            }
+        }
+
+        public bool TrySetRallyPoint(Vector3 worldPoint)
+        {
+            if (!CanSetRallyPoint || enemies?.Route == null)
+            {
+                return false;
+            }
+
+            var range = Mathf.Max(1f, definition.range);
+            var delta = worldPoint - RangeCenter;
+            delta.y = 0f;
+            if (delta.sqrMagnitude > range * range)
+            {
+                return false;
+            }
+
+            var route = enemies.Route;
+            var snapped = route.IsInsideCorridor(worldPoint)
+                ? worldPoint
+                : route.GetNearestRoadPoint(worldPoint, out _);
+            snapped.y = transform.position.y;
+
+            // Reject clicks far off the road, or whose snapped road point falls outside the rally zone.
+            var clickToRoad = snapped - worldPoint;
+            clickToRoad.y = 0f;
+            var centerToRoad = snapped - RangeCenter;
+            centerToRoad.y = 0f;
+            if ((!route.IsInsideCorridor(worldPoint) && clickToRoad.sqrMagnitude > 2.25f) ||
+                centerToRoad.sqrMagnitude > range * range)
+            {
+                return false;
+            }
+
+            ApplyRallyPoint(snapped);
+            return true;
+        }
+
+        public void ApplySavedRallyPoint(Vector3 savedPoint)
+        {
+            if (!CanSetRallyPoint)
+            {
+                return;
+            }
+
+            savedPoint.y = transform.position.y;
+            ApplyRallyPoint(savedPoint);
+        }
+
+        private void ApplyRallyPoint(Vector3 point)
+        {
+            hasCustomRallyPoint = true;
+            rallyPoint = point;
+            UpdateRallyMarkerPosition();
+            for (var i = 0; i < alliedUnits.Count; i++)
+            {
+                if (alliedUnits[i] != null && alliedUnits[i].IsAlive)
+                {
+                    alliedUnits[i].BeginRelocatePost();
+                }
+            }
+
+            for (var i = 0; i < alliedUnits.Count; i++)
+            {
+                if (alliedUnits[i] != null && alliedUnits[i].IsAlive)
+                {
+                    alliedUnits[i].RelocatePost(rallyPoint);
+                }
+            }
+        }
+
+        private void UpdateRallyMarkerPosition()
+        {
+            if (rallyMarker != null)
+            {
+                rallyMarker.transform.position = rallyPoint + Vector3.up * 0.28f;
+            }
         }
 
         public int PickBranchForBeast(BeastCharge requester, PathRoute route, float chargeLength)
@@ -1426,6 +1546,33 @@ namespace TowerDefense.Runtime
             DamageDealt += damage;
         }
 
+        public void RecordDamageBreakdown(float hpDamage, float armorDamage, float fireDamage, float poisonDamage, EnemyDefinition enemy)
+        {
+            if (hpDamage > 0f) HealthDamageDealt += hpDamage;
+            if (armorDamage > 0f) ArmorDamageDealt += armorDamage;
+            if (fireDamage > 0f) FireDamageDealt += fireDamage;
+            if (poisonDamage > 0f) PoisonDamageDealt += poisonDamage;
+
+            var total = hpDamage + armorDamage + fireDamage + poisonDamage;
+            if (total <= 0f || enemy == null)
+            {
+                return;
+            }
+
+            if (enemy.healsEnemies)
+            {
+                ShamanDamageDealt += total;
+            }
+            else if (enemy.role == EnemyRole.Heavy || enemy.cannotBePushed)
+            {
+                BruteDamageDealt += total;
+            }
+            else
+            {
+                RunnerDamageDealt += total;
+            }
+        }
+
         private void UpdateAuraVisual()
         {
             if (definition == null || definition.behavior != TowerBehavior.SlowAura)
@@ -1466,6 +1613,31 @@ namespace TowerDefense.Runtime
             selectionDisc.name = "TowerSelectionRange";
             selectionDisc.GetComponent<Renderer>().material = BootstrapMaterials.Get(PlaceholderPalette.Grey(.856f, 0.16f));
             selectionDisc.SetActive(false);
+        }
+
+        private void EnsureRallyMarkerVisual()
+        {
+            if (rallyMarker != null)
+            {
+                return;
+            }
+
+            rallyMarker = new GameObject("CaveRallyMarker");
+
+            var outer = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            outer.name = "OuterRing";
+            outer.transform.SetParent(rallyMarker.transform, false);
+            outer.transform.localScale = new Vector3(2.2f, 0.035f, 2.2f);
+            outer.GetComponent<Renderer>().material = BootstrapMaterials.Get(new Color(1f, 0.78f, 0.2f, 0.45f));
+
+            var center = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            center.name = "CenterDot";
+            center.transform.SetParent(rallyMarker.transform, false);
+            center.transform.localPosition = Vector3.up * 0.02f;
+            center.transform.localScale = new Vector3(0.65f, 0.04f, 0.65f);
+            center.GetComponent<Renderer>().material = BootstrapMaterials.Get(new Color(1f, 0.92f, 0.45f, 0.85f));
+
+            rallyMarker.SetActive(false);
         }
     }
 }

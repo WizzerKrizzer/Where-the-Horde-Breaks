@@ -171,6 +171,9 @@ def stats(r, extra=None):
     if g("spear_poison"):
         s.poison_dps = KNOBS["poison_dps"] + 0.4 * g("spear_poison_damage")
         s.poison_seconds = 3.0 + 0.4 * g("spear_poison_time")
+        sp_slow = g("spear_poison_slow")
+        s.poison_slow = (0.10 + 0.076 * (sp_slow - 1)) if sp_slow > 0 else 0.0
+        s.poison_weaken = 0.06 * g("spear_poison_weaken")
         if KNOBS["group"]:
             s.poison_cloud = KNOBS["poison_cloud"]
     s.caves = (g("cave_unlock") + g("cave_more") if g("cave_unlock") else 0) + extra.get("caves", 0)

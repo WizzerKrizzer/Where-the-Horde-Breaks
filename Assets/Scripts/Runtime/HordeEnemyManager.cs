@@ -1528,7 +1528,9 @@ namespace TowerDefense.Runtime
             float heavyDamageMultiplier = 1f,
             bool poison = false,
             float armorDamageBonus = 0f,
-            Action<float> onDealt = null)
+            Action<float> onDealt = null,
+            float poisonSlowFraction = 0f,
+            float poisonDamageReductionFraction = 0f)
         {
             if (onDealt != null && projectileId != 0u)
             {
@@ -1562,7 +1564,9 @@ namespace TowerDefense.Runtime
                 heavyDamageMultiplier,
                 poison,
                 armorDamageBonus,
-                burnSourceId: RegisterBurnSource(burnDamagePerSecond > 0f ? onDealt : null));
+                burnSourceId: RegisterBurnSource(burnDamagePerSecond > 0f ? onDealt : null),
+                poisonSlowMultiplier: poison && poisonSlowFraction > 0f ? Mathf.Clamp(1f - poisonSlowFraction, 0.2f, 1f) : 1f,
+                poisonWeakness: poison ? Mathf.Clamp01(poisonDamageReductionFraction) : 0f);
         }
 
         private uint RegisterBurnSource(Action<float> onBurnDamage)
@@ -1788,15 +1792,21 @@ namespace TowerDefense.Runtime
         }
 
         /// <summary>Sets up to maxTargets goblins within radius of center burning, or poisoned (2026-11-28). GPU horde only.</summary>
-        public void BurnAround(Vector3 center, float radius, float damagePerSecond, float seconds, int maxTargets, int maxStacks, bool poison, Action<float> onBurnDamage = null)
+        public void BurnAround(Vector3 center, float radius, float damagePerSecond, float seconds, int maxTargets, int maxStacks, bool poison, Action<float> onBurnDamage = null, float poisonSlowFraction = 0f, float poisonDamageReductionFraction = 0f)
         {
             if (radius <= 0f || damagePerSecond <= 0f || seconds <= 0f || maxTargets <= 0 || activeCount <= 0)
             {
                 return;
             }
 
+            var poisonSlowMult = poison && poisonSlowFraction > 0f ? Mathf.Clamp(1f - poisonSlowFraction, 0.2f, 1f) : 1f;
+            var poisonWeak = poison ? Mathf.Clamp01(poisonDamageReductionFraction) : 0f;
             gpuSimulation?.QueueAreaEffect(center, radius, 0f, 0f, maxTargets, damagePerSecond, seconds, maxStacks,
-                poison: poison, burnSourceId: RegisterBurnSource(onBurnDamage));
+                slowMultiplier: poisonSlowMult,
+                slowDuration: poison && poisonSlowFraction > 0f ? seconds : 0f,
+                slowCapacity: poison && poisonSlowFraction > 0f ? float.MaxValue : 0f,
+                poison: poison, burnSourceId: RegisterBurnSource(onBurnDamage),
+                poisonWeakness: poisonWeak);
         }
 
         /// <summary>Stuns one goblin for seconds (the slingers' stunning stone).</summary>
@@ -2246,6 +2256,18 @@ namespace TowerDefense.Runtime
                     if (burnDamageReports.TryGetValue((uint)eventIndex, out var onBurnDealt) && eventValue > 0f)
                     {
                         onBurnDealt(eventValue);
+                        if (onBurnDealt.Target is TowerActor burnTower)
+                        {
+                            var enemyDef = generation < (uint)totalSpawned ? definitions[(int)generation] : null;
+                            if (sourceIndex == 2)
+                            {
+                                burnTower.RecordDamageBreakdown(0f, 0f, 0f, eventValue, enemyDef);
+                            }
+                            else
+                            {
+                                burnTower.RecordDamageBreakdown(0f, 0f, eventValue, 0f, enemyDef);
+                            }
+                        }
                     }
 
                     continue;
@@ -2256,6 +2278,13 @@ namespace TowerDefense.Runtime
                     if (projectileDamageReports.TryGetValue((uint)eventIndex, out var onDealt) && eventValue > 0f)
                     {
                         onDealt(eventValue);
+                        if (onDealt.Target is TowerActor projTower)
+                        {
+                            var armorDmg = sourceIndex > 0 ? Mathf.Min(eventValue, sourceIndex * 0.01f) : 0f;
+                            var hpDmg = Mathf.Max(0f, eventValue - armorDmg);
+                            var enemyDef = generation < (uint)totalSpawned ? definitions[(int)generation] : null;
+                            projTower.RecordDamageBreakdown(hpDmg, armorDmg, 0f, 0f, enemyDef);
+                        }
                     }
 
                     continue;

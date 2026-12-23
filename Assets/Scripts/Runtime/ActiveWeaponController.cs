@@ -72,6 +72,13 @@ namespace TowerDefense.Runtime
         // see-through white line with a chevron tip, and a dashed outline where the rock falls.
         private static readonly Color RockAimColor = new(1f, 1f, 1f, 0.55f);
         private static readonly Color RockAimRingColor = new(1f, 1f, 1f, 0.4f);
+        // osu!-inspired shrinking reload approach circle around the spear cursor during combat.
+        private GameObject spearReticleRoot;
+        private LineRenderer spearInnerRing;
+        private LineRenderer spearApproachRing;
+        private Material spearReticleMaterial;
+        private bool spearWasCoolingDown;
+        private float spearReadyFlash;
         // The aiming hint shows until the player's first throw.
         public bool HasThrownRock { get; private set; }
         public int TotalDamageEvents { get; private set; }
@@ -132,6 +139,7 @@ namespace TowerDefense.Runtime
         private void Update()
         {
             cooldown -= Time.deltaTime;
+            UpdateSpearReticle();
             if (!CanFire || input == null || enemies == null)
             {
                 cooldown = Mathf.Max(0f, cooldown);
@@ -204,6 +212,7 @@ namespace TowerDefense.Runtime
 
         private void ThrowSpear(Vector3 point)
         {
+            GameAudio.PlaySpearThrow();
             var settings = new ThrownSpear.Settings
             {
                 Damage = Damage,
@@ -555,6 +564,114 @@ namespace TowerDefense.Runtime
             return Mathf.Min(
                 KnockbackPropagationRadius,
                 Mathf.Max(0f, farthestBoundaryDistance - Radius));
+        }
+
+        private void UpdateSpearReticle()
+        {
+            var show = CanFire && Spear && !DevAutoActiveEnabled && input != null && !input.GameplayInputBlocked && !EffectsQuality.SkipAnimations;
+            if (!show)
+            {
+                if (spearReticleRoot != null && spearReticleRoot.activeSelf)
+                {
+                    spearReticleRoot.SetActive(false);
+                }
+                spearWasCoolingDown = false;
+                return;
+            }
+
+            if (spearReticleRoot == null)
+            {
+                CreateSpearReticle();
+            }
+
+            if (spearReticleRoot == null)
+            {
+                return;
+            }
+
+            if (!spearReticleRoot.activeSelf)
+            {
+                spearReticleRoot.SetActive(true);
+            }
+
+            var pos = input.Current.PointerWorld;
+            pos.y = 0.22f;
+            spearReticleRoot.transform.position = pos;
+
+            var interval = Mathf.Max(0.05f, CooldownSeconds);
+            var remaining = Mathf.Clamp01(cooldown / interval);
+            if (remaining <= 0.001f && spearWasCoolingDown)
+            {
+                spearReadyFlash = 0.16f;
+            }
+            spearWasCoolingDown = remaining > 0.001f;
+
+            if (spearReadyFlash > 0f)
+            {
+                spearReadyFlash = Mathf.Max(0f, spearReadyFlash - Time.unscaledDeltaTime);
+            }
+
+            var baseRadius = Mathf.Clamp(SpearSplashRadius > 0.35f ? SpearSplashRadius : 0.72f, 0.55f, 2.2f);
+            var flashT = spearReadyFlash / 0.16f;
+            var innerColor = Color.Lerp(new Color(0.96f, 0.84f, 0.44f, 0.72f), Color.white, flashT);
+            var innerWidth = Mathf.Lerp(0.06f, 0.12f, flashT);
+            SetCirclePoints(spearInnerRing, baseRadius, innerColor, innerWidth);
+
+            // osu!-inspired approach circle: shrinks smoothly onto the inner ring as cooldown reaches 0.
+            var showApproach = remaining > 0.005f;
+            spearApproachRing.enabled = showApproach;
+            if (showApproach)
+            {
+                var approachRadius = baseRadius * (1f + remaining * 1.15f);
+                var approachColor = new Color(1f, 0.94f, 0.72f, Mathf.Lerp(0.75f, 0.22f, remaining));
+                SetCirclePoints(spearApproachRing, approachRadius, approachColor, 0.05f);
+            }
+        }
+
+        private void CreateSpearReticle()
+        {
+            spearReticleRoot = new GameObject("SpearReticle");
+            var shader = Shader.Find("Sprites/Default");
+            if (shader == null) return;
+            spearReticleMaterial = new Material(shader);
+
+            spearInnerRing = CreateReticleRing("InnerRing", spearReticleRoot.transform);
+            spearApproachRing = CreateReticleRing("ApproachRing", spearReticleRoot.transform);
+        }
+
+        private LineRenderer CreateReticleRing(string name, Transform parent)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            var lr = go.AddComponent<LineRenderer>();
+            lr.useWorldSpace = false;
+            lr.loop = true;
+            lr.positionCount = 28;
+            lr.sharedMaterial = spearReticleMaterial;
+            lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            lr.receiveShadows = false;
+            return lr;
+        }
+
+        private static void SetCirclePoints(LineRenderer lr, float radius, Color color, float width)
+        {
+            if (lr == null) return;
+            lr.startWidth = width;
+            lr.endWidth = width;
+            lr.startColor = color;
+            lr.endColor = color;
+            var count = lr.positionCount;
+            for (var i = 0; i < count; i++)
+            {
+                var angle = (i / (float)count) * Mathf.PI * 2f;
+                lr.SetPosition(i, new Vector3(Mathf.Cos(angle) * radius, 0f, Mathf.Sin(angle) * radius));
+            }
+        }
+
+        private void OnDestroy()
+        {
+            if (spearReticleRoot != null) Destroy(spearReticleRoot);
+            if (spearReticleMaterial != null) Destroy(spearReticleMaterial);
         }
 
         private static void RemovePrimitiveCollider(GameObject target)

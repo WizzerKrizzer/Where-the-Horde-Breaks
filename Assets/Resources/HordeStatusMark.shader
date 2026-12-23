@@ -77,6 +77,7 @@ Shader "TowerDefense/HordeStatusMark"
                 float armorBreakTimer;
                 uint burnSourceId;
                 float healCooldownTimer;
+                float poisonWeakness;
             };
 
             // Must stay at or below HordeEnemyManager.StunSpeedMultiplier plus a margin; ordinary

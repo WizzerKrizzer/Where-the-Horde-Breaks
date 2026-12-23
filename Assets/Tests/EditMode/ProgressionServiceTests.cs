@@ -70,7 +70,10 @@ namespace TowerDefense.Tests
             Assert.False(progression.CanPurchase("second"), "Opened before the first was full.");
             Assert.True(progression.TryPurchase("first"));
             Assert.True(progression.TryPurchase("second"));
-            Assert.False(progression.CanRefundLatestRank("first"), "The first lost a rank under the second.");
+            Assert.True(progression.CanRefundLatestRank("first"), "Refunding first cascades to second.");
+            Assert.True(progression.TryRefundLatestRank("first"));
+            Assert.AreEqual(2, progression.GetPurchasedRank("first"));
+            Assert.AreEqual(0, progression.GetPurchasedRank("second"));
         }
 
         // Heavier Stones went from 10 ranks to 8 (user, 2026-11-23): a save with more is sold back.
@@ -305,7 +308,7 @@ namespace TowerDefense.Tests
         }
 
         [Test]
-        public void TryRefundLatestRank_KeepsPurchasedDependentsValid()
+        public void TryRefundLatestRank_CascadesToPurchasedDependents()
         {
             var tree = ScriptableObject.CreateInstance<SkillTreeDefinition>();
             tree.nodes = new[]
@@ -330,10 +333,59 @@ namespace TowerDefense.Tests
             progression.TryPurchase("core");
             progression.TryPurchase("tower_limit");
 
-            Assert.False(progression.CanRefundLatestRank("core"));
-            Assert.False(progression.TryRefundLatestRank("core"));
-            Assert.True(progression.TryRefundLatestRank("tower_limit"));
+            Assert.True(progression.CanRefundLatestRank("core"));
             Assert.True(progression.TryRefundLatestRank("core"));
+            Assert.AreEqual(0, progression.GetPurchasedRank("core"));
+            Assert.AreEqual(0, progression.GetPurchasedRank("tower_limit"));
+            Assert.AreEqual(30, profile.GetCurrency(CurrencyType.KillEssence));
+        }
+
+        [Test]
+        public void TryRefundBranch_RefundsAllRanksAndDescendants()
+        {
+            var tree = ScriptableObject.CreateInstance<SkillTreeDefinition>();
+            tree.nodes = new[]
+            {
+                new SkillNodeDefinition
+                {
+                    id = "root",
+                    maxRanks = 3,
+                    costs = new[] { new CurrencyAmount(CurrencyType.KillEssence, 10) }
+                },
+                new SkillNodeDefinition
+                {
+                    id = "child",
+                    maxRanks = 2,
+                    prerequisiteNodeIds = new[] { "root" },
+                    costs = new[] { new CurrencyAmount(CurrencyType.KillEssence, 20) }
+                },
+                new SkillNodeDefinition
+                {
+                    id = "grandchild",
+                    maxRanks = 1,
+                    prerequisiteNodeIds = new[] { "child" },
+                    costs = new[] { new CurrencyAmount(CurrencyType.ChallengeToken, 2) }
+                }
+            };
+
+            var profile = new PlayerProfile();
+            profile.AddCurrency(CurrencyType.KillEssence, 200);
+            profile.AddCurrency(CurrencyType.ChallengeToken, 5);
+            var progression = new ProgressionService(tree, profile);
+
+            Assert.True(progression.TryPurchase("root"));
+            Assert.True(progression.TryPurchase("root"));
+            Assert.True(progression.TryPurchase("child"));
+            Assert.True(progression.TryPurchase("child"));
+            Assert.True(progression.TryPurchase("grandchild"));
+
+            Assert.True(progression.CanRefundBranch("root"));
+            Assert.True(progression.TryRefundBranch("root"));
+            Assert.AreEqual(0, progression.GetPurchasedRank("root"));
+            Assert.AreEqual(0, progression.GetPurchasedRank("child"));
+            Assert.AreEqual(0, progression.GetPurchasedRank("grandchild"));
+            Assert.AreEqual(200, profile.GetCurrency(CurrencyType.KillEssence));
+            Assert.AreEqual(5, profile.GetCurrency(CurrencyType.ChallengeToken));
         }
 
         [Test]

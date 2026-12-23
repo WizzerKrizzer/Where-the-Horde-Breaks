@@ -80,6 +80,7 @@ Shader "TowerDefense/HordeIndirect"
                 float armorBreakTimer;
                 uint burnSourceId;
                 float healCooldownTimer;
+                float poisonWeakness;
             };
 
             StructuredBuffer<AgentState> _AgentStates;

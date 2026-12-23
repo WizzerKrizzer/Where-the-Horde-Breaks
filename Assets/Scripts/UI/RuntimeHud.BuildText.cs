@@ -19,7 +19,18 @@ namespace TowerDefense.UI
             foreach (var record in profile.levelProgress)
             {
                 var won = record.firstVictoryAttempt > 0 ? $"first win on try {record.firstVictoryAttempt}" : "not won yet";
-                text.AppendLine($"{record.levelId}: {record.attempts} tries, {record.victories} wins, {won}");
+                var equiv = record.testSessionEquivalentAttempts > record.testSessionAttempts
+                    ? $" (equiv {record.testSessionEquivalentAttempts} tries" +
+                      (record.testSessionFirstVictoryEquivalentAttempt > 0
+                          ? $", first win ~try {record.testSessionFirstVictoryEquivalentAttempt})"
+                          : ")")
+                    : string.Empty;
+                text.AppendLine($"{record.levelId}: {record.attempts} tries, {record.victories} wins, {won}{equiv}");
+            }
+
+            if (session.RewardTestMultiplier > 1)
+            {
+                text.AppendLine($"Reward multiplier: x{session.RewardTestMultiplier}");
             }
 
             if (profile.completedChallengeIds.Count > 0)

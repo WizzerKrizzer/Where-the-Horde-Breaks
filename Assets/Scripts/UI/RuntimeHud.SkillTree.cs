@@ -53,7 +53,15 @@ namespace TowerDefense.UI
 
         private Vector2 upgradeTreePan;
 
+        private Vector2 upgradeTreePanVelocity;
+
         private float upgradeTreeZoom = 1f;
+
+        private float upgradeTreeTargetZoom = 1f;
+
+        private UiBurstEffect upgradeTreeEffects;
+
+        private UiPanelAnimator upgradeDetailAnimator;
 
         private const float UpgradeHoverDelay = 0.3f;
 
@@ -85,7 +93,7 @@ namespace TowerDefense.UI
             var hint = CreateText("UpgradeHint", upgradePanel.transform, Vector2.zero, TextAnchor.MiddleCenter, 11);
             ConfigureCenteredRect(hint.GetComponent<RectTransform>(), new Vector2(0f, -72f), new Vector2(680f, 20f), new Vector2(0.5f, 1f), new Vector2(0.5f, 0.5f));
             hint.color = PlaceholderPalette.Grey(.759f, 1f);
-            hint.text = "Hover for 0.3 seconds to inspect. Click a node to buy its next rank, Shift+click to buy as many as you can. Right-click refunds one rank. Drag to pan. Mouse wheel zooms.";
+            hint.text = "Hover for 0.3 seconds to inspect. Click a node to buy its next rank, Shift+click to buy as many as you can. Right-click refunds one rank, Shift+right-click refunds the whole branch. Drag to pan. Mouse wheel zooms.";
 
             var viewport = CreatePanel("UpgradeTreeViewport", upgradePanel.transform, new Vector2(0f, -94f), Vector2.zero, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f));
             viewport.GetComponent<Image>().color = PlaceholderPalette.Grey(.0f, 0.18f);
@@ -108,14 +116,23 @@ namespace TowerDefense.UI
             BuildUpgradeTreeLayout(nodes);
             upgradeTreeContent.sizeDelta = CalculateUpgradeTreeContentSize(nodes, upgradeTreeNodePositions);
             upgradeTreePan = Vector2.zero;
+            upgradeTreePanVelocity = Vector2.zero;
             upgradeTreeZoom = 1f;
+            upgradeTreeTargetZoom = 1f;
 
             CreateUpgradeLinks(upgradeTreeContent, nodes);
             for (var i = 0; i < nodes.Count; i++)
             {
                 CreateUpgradeNode(upgradeTreeContent, nodes[i]);
             }
+            upgradeTreeEffects = UiBurstEffect.Ensure(upgradeTreeContent);
             ApplyUpgradeTreeTransform();
+
+            var panelAnim = upgradePanel.AddComponent<UiPanelAnimator>();
+            panelAnim.StartScale = 0.97f;
+            panelAnim.SlideY = 0f;
+            panelAnim.Speed = 18f;
+            panelAnim.PlayOpenSound = true;
 
             upgradeDetailPanel = CreatePanel("UpgradeDetails", upgradePanel.transform, new Vector2(-14f, 44f), new Vector2(300f, 150f), new Vector2(1f, 0f), new Vector2(1f, 0f));
             var upgradeDetailImage = upgradeDetailPanel.GetComponent<Image>();
@@ -158,6 +175,10 @@ namespace TowerDefense.UI
             upgradeDetailCost.raycastTarget = false;
             upgradeDetailCost.fontStyle = FontStyle.Bold;
             ConfigureCenteredRect(upgradeDetailCost.GetComponent<RectTransform>(), new Vector2(0f, -61f), new Vector2(210f, 22f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
+            upgradeDetailAnimator = upgradeDetailPanel.AddComponent<UiPanelAnimator>();
+            upgradeDetailAnimator.StartScale = 0.94f;
+            upgradeDetailAnimator.SlideY = -6f;
+            upgradeDetailAnimator.Speed = 22f;
             upgradeDetailPanel.SetActive(false);
 
             CreateAnchoredButton("ResetUpgradeButton", upgradePanel.transform, "RESET", new Vector2(-140f, 18f), new Vector2(120f, 28f), new Vector2(0.5f, 0f), 13)
@@ -326,6 +347,13 @@ namespace TowerDefense.UI
             var position = GetUpgradeTreeNodePosition(node);
             var tile = NodeTileSize(node);
             var button = CreateAnchoredButton($"Node_{node.id}", parent, string.Empty, position, new Vector2(tile, tile), new Vector2(0.5f, 0.5f), 10);
+            var tactile = button.GetComponent<UiTactileButton>();
+            if (tactile != null)
+            {
+                tactile.HoverScale = 1.06f;
+                tactile.PressScale = 0.92f;
+                tactile.PlayClickSound = false;
+            }
             button.onClick.AddListener(() => PurchaseUpgradeNode(node));
             // The tile shows its own colour; the button only darkens it a little when pressed.
             var colors = button.colors;
@@ -469,6 +497,20 @@ namespace TowerDefense.UI
             selectedUpgradeNode = null;
             pendingHoveredUpgradeNode = null;
             hoveredUpgradeNode = node;
+
+            var allNodes = session.UpgradeNodes;
+            var revealedBefore = new HashSet<string>();
+            for (var i = 0; i < allNodes.Count; i++)
+            {
+                if (IsUpgradeNodeRevealed(allNodes[i]))
+                {
+                    revealedBefore.Add(allNodes[i].id);
+                }
+            }
+
+            var branchRoot = FindBranchRoot(allNodes, node);
+            var branchMaxedBefore = branchRoot != null && IsBranchFullyMaxed(allNodes, branchRoot);
+
             // Shift+click buys as many ranks as the currencies allow, up to all of them (user,
             // 2026-11-27). The level is rebuilt once, when the tree closes.
             var buyMax = UnityEngine.Input.GetKey(KeyCode.LeftShift) || UnityEngine.Input.GetKey(KeyCode.RightShift);
@@ -482,12 +524,132 @@ namespace TowerDefense.UI
                 }
             }
 
-            if (bought > 0)
+            var nodeObj = upgradeTreeContent != null ? upgradeTreeContent.Find($"Node_{node.id}") : null;
+            if (bought == 0)
             {
-                UpdateUpgradePanel();
+                GameAudio.PlayError();
+                if (nodeObj != null) UiPunch.Ensure(nodeObj.gameObject)?.ShakeHorizontal(5f, 0.20f);
+                if (upgradeDetailCost != null) UiPunch.Ensure(upgradeDetailCost.gameObject)?.ShakeHorizontal(4f, 0.20f);
+                UpdateSelectedUpgradeDetails();
+                return;
+            }
+
+            var newRank = session.GetUpgradeRank(node.id);
+            var maxRank = session.GetUpgradeMaxRank(node.id);
+            var maxedNow = maxRank > 0 && newRank >= maxRank;
+            var nodePos = GetUpgradeTreeNodePosition(node);
+            var kindColor = NodeKindColor(node);
+
+            UpdateUpgradePanel();
+
+            // Duolingo + osu!lazer tactile feedback on the node and its rank badge.
+            if (nodeObj != null)
+            {
+                UiPunch.Ensure(nodeObj.gameObject)?.PunchScale(maxedNow ? 0.24f : 0.16f, maxedNow ? 0.32f : 0.24f);
+                var badge = nodeObj.Find("RankBadge");
+                if (badge != null) UiPunch.Ensure(badge.gameObject)?.PunchScale(0.26f, 0.26f);
+            }
+
+            if (upgradeTreeEffects != null)
+            {
+                var tile = NodeTileSize(node);
+                var ringColor = maxedNow ? NodeFrameMaxed : Color.Lerp(kindColor, Color.white, 0.35f);
+                upgradeTreeEffects.SpawnRing(nodePos, ringColor, tile * 0.85f, tile * (maxedNow ? 2.15f : 1.55f), maxedNow ? 0.42f : 0.28f);
+                if (maxedNow)
+                {
+                    upgradeTreeEffects.SpawnSparks(nodePos, NodeFrameMaxed, 12, 145f, 7.5f, 0.48f);
+                }
+                else
+                {
+                    upgradeTreeEffects.SpawnSparks(nodePos, ringColor, 5, 95f, 5.5f, 0.30f);
+                }
+            }
+
+            // Detect newly unlocked child nodes / new branch!
+            var newlyRevealed = new List<SkillNodeDefinition>();
+            for (var i = 0; i < allNodes.Count; i++)
+            {
+                var candidate = allNodes[i];
+                if (!revealedBefore.Contains(candidate.id) && IsUpgradeNodeRevealed(candidate))
+                {
+                    newlyRevealed.Add(candidate);
+                }
+            }
+
+            if (newlyRevealed.Count > 0)
+            {
+                for (var i = 0; i < newlyRevealed.Count; i++)
+                {
+                    var child = newlyRevealed[i];
+                    var childPos = GetUpgradeTreeNodePosition(child);
+                    var delay = i * 0.055f;
+                    upgradeTreeEffects?.SpawnLinkWave(nodePos, childPos, Color.Lerp(kindColor, Color.white, 0.45f), 0.24f, delay);
+                    var childObj = upgradeTreeContent != null ? upgradeTreeContent.Find($"Node_{child.id}") : null;
+                    if (childObj != null)
+                    {
+                        UiPunch.Ensure(childObj.gameObject)?.PunchScale(0.24f, 0.32f);
+                    }
+                }
+            }
+
+            // Detect full branch mastery!
+            var branchMaxedNow = branchRoot != null && !branchMaxedBefore && IsBranchFullyMaxed(allNodes, branchRoot);
+            if (branchMaxedNow)
+            {
+                GameAudio.PlayBranchMaxed();
+                if (upgradeTreeEffects != null)
+                {
+                    var rootPos = GetUpgradeTreeNodePosition(branchRoot);
+                    upgradeTreeEffects.SpawnRing(rootPos, NodeFrameMaxed, 72f, 220f, 0.60f);
+                    upgradeTreeEffects.SpawnSparks(rootPos, NodeFrameMaxed, 20, 210f, 9f, 0.65f);
+                }
+            }
+            else if (newlyRevealed.Count > 0 && (maxRank <= 1 || newlyRevealed.Count >= 2))
+            {
+                GameAudio.PlayBranchUnlocked();
+            }
+            else
+            {
+                GameAudio.PlayUpgradePurchase(newRank, maxRank);
             }
 
             UpdateSelectedUpgradeDetails();
+        }
+
+        private SkillNodeDefinition FindBranchRoot(IReadOnlyList<SkillNodeDefinition> nodes, SkillNodeDefinition node)
+        {
+            if (node == null) return null;
+            var current = node;
+            var guard = 0;
+            while (current.prerequisiteNodeIds != null && current.prerequisiteNodeIds.Length > 0 && guard++ < 16)
+            {
+                var parent = FindNode(nodes, current.prerequisiteNodeIds[0]);
+                if (parent == null || parent.startsUnlocked)
+                {
+                    break;
+                }
+                current = parent;
+            }
+            return current;
+        }
+
+        private bool IsBranchFullyMaxed(IReadOnlyList<SkillNodeDefinition> nodes, SkillNodeDefinition root)
+        {
+            if (root == null) return false;
+            var count = 0;
+            for (var i = 0; i < nodes.Count; i++)
+            {
+                var candidate = nodes[i];
+                if (!session.IsUpgradeNodeAvailable(candidate)) continue;
+                if (FindBranchRoot(nodes, candidate) != root) continue;
+                count++;
+                var max = session.GetUpgradeMaxRank(candidate.id);
+                if (max > 0 && session.GetUpgradeRank(candidate.id) < max)
+                {
+                    return false;
+                }
+            }
+            return count >= 2;
         }
 
         private void RefundUpgradeNode(SkillNodeDefinition node)
@@ -495,9 +657,21 @@ namespace TowerDefense.UI
             selectedUpgradeNode = null;
             pendingHoveredUpgradeNode = null;
             hoveredUpgradeNode = node;
-            if (session.TryRefundUpgrade(node.id, deferReset: true))
+            var refundBranch = UnityEngine.Input.GetKey(KeyCode.LeftShift) || UnityEngine.Input.GetKey(KeyCode.RightShift);
+            var refunded = refundBranch
+                ? session.TryRefundUpgradeBranch(node.id, deferReset: true)
+                : session.TryRefundUpgrade(node.id, deferReset: true);
+            if (refunded)
             {
+                var remaining = session.GetUpgradeRank(node.id);
+                GameAudio.PlayUpgradeRefund(remaining);
+                var nodeObj = upgradeTreeContent != null ? upgradeTreeContent.Find($"Node_{node.id}") : null;
+                if (nodeObj != null) UiPunch.Ensure(nodeObj.gameObject)?.PunchScale(-0.12f, 0.20f);
                 UpdateUpgradePanel();
+            }
+            else
+            {
+                GameAudio.PlayError();
             }
 
             UpdateSelectedUpgradeDetails();
@@ -530,6 +704,16 @@ namespace TowerDefense.UI
                 }
             }
 
+            if (purchasedRanks > 0)
+            {
+                GameAudio.PlayUpgradePurchase(10, 10);
+                upgradeTreeEffects?.SpawnSparks(Vector2.zero, NodeFrameMaxed, 16, 180f, 8f, 0.5f);
+            }
+            else
+            {
+                GameAudio.PlayError();
+            }
+
             UpdateUpgradePanel();
             UpdateSelectedUpgradeDetails();
         }
@@ -537,14 +721,44 @@ namespace TowerDefense.UI
         private void OnUpgradeTreeDragged(Vector2 delta)
         {
             upgradeTreePan += delta;
+            var dt = Mathf.Max(0.008f, Time.unscaledDeltaTime);
+            upgradeTreePanVelocity = Vector2.Lerp(upgradeTreePanVelocity, delta / dt, 0.5f);
             ApplyUpgradeTreeTransform();
         }
 
         private void OnUpgradeTreeScrolled(float scrollDelta)
         {
-            var previousZoom = upgradeTreeZoom;
-            upgradeTreeZoom = Mathf.Clamp(upgradeTreeZoom + scrollDelta * 0.12f, GetMinimumUpgradeTreeZoom(), MaximumUpgradeTreeZoom);
-            if (!Mathf.Approximately(previousZoom, upgradeTreeZoom))
+            upgradeTreeTargetZoom = Mathf.Clamp(upgradeTreeTargetZoom + scrollDelta * 0.14f, GetMinimumUpgradeTreeZoom(), MaximumUpgradeTreeZoom);
+        }
+
+        private void TickUpgradeTreeMotion()
+        {
+            if (upgradePanel == null || !upgradePanel.activeSelf || EffectsQuality.SkipAnimations)
+            {
+                return;
+            }
+
+            var dt = Mathf.Min(Time.unscaledDeltaTime, 0.05f);
+            var changed = false;
+
+            if (!UnityEngine.Input.GetMouseButton(0) && upgradeTreePanVelocity.sqrMagnitude > 4f)
+            {
+                upgradeTreePan += upgradeTreePanVelocity * dt;
+                upgradeTreePanVelocity *= Mathf.Exp(-9.5f * dt);
+                changed = true;
+            }
+            else if (!UnityEngine.Input.GetMouseButton(0))
+            {
+                upgradeTreePanVelocity = Vector2.zero;
+            }
+
+            if (Mathf.Abs(upgradeTreeZoom - upgradeTreeTargetZoom) > 0.0005f)
+            {
+                upgradeTreeZoom = Mathf.Lerp(upgradeTreeZoom, upgradeTreeTargetZoom, 1f - Mathf.Exp(-16f * dt));
+                changed = true;
+            }
+
+            if (changed)
             {
                 ApplyUpgradeTreeTransform();
             }
@@ -609,10 +823,19 @@ namespace TowerDefense.UI
 
         private void SetUpgradePanelVisible(bool visible)
         {
+            var wasVisible = upgradePanel != null && upgradePanel.activeSelf;
             if (upgradePanel != null)
             {
                 upgradePanel.SetActive(visible);
             }
+
+            if (wasVisible && !visible)
+            {
+                GameAudio.PlayPanelClose();
+            }
+
+            upgradeTreePanVelocity = Vector2.zero;
+            upgradeTreeTargetZoom = upgradeTreeZoom;
 
             if (!visible)
             {
@@ -915,6 +1138,10 @@ namespace TowerDefense.UI
                 ? Mathf.Clamp(local.y, minY, maxY)
                 : (minY + maxY) * 0.5f;
             panelRect.anchoredPosition = new Vector2(x, y);
+            if (upgradeDetailAnimator != null)
+            {
+                upgradeDetailAnimator.SetBasePosition(new Vector2(x, y));
+            }
         }
 
         private string FormatUpgradeDetailBody(SkillNodeDefinition node, int rank, int maxRank)
@@ -1256,6 +1483,8 @@ namespace TowerDefense.UI
                 case UpgradeEffectType.TowerArmorDamagePercent: return $"{target} Armoured Damage %";
                 case UpgradeEffectType.TowerPoisonDamagePerSecondFlat: return $"{target} Poison Damage/sec";
                 case UpgradeEffectType.TowerPoisonSecondsFlat: return $"{target} Poison Seconds";
+                case UpgradeEffectType.TowerPoisonSlowPercent: return $"{target} Poison Slow %";
+                case UpgradeEffectType.TowerPoisonDamageReductionPercent: return $"{target} Poison Weaken %";
                 case UpgradeEffectType.TowerBeastArmorFlat: return $"{target} Armour";
                 case UpgradeEffectType.TowerBeastArmorDamagePercent: return $"{target} Armoured Damage %";
                 case UpgradeEffectType.TowerBeastMeleeDamagePercent: return $"{target} Melee Damage %";
