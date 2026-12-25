@@ -20,7 +20,7 @@ namespace TowerDefense.Runtime
         private static readonly Dictionary<string, Vector2[]> Measured = new()
         {
             { "slingers", new[] { new Vector2(-2.35f, -3.54f), new Vector2(-2.32f, -3.62f), new Vector2(-1.83f, -4.31f), new Vector2(-1.03f, -5.12f), new Vector2(-0.98f, -5.17f), new Vector2(0.04f, -5.50f), new Vector2(1.00f, -5.19f), new Vector2(1.72f, -4.68f), new Vector2(1.82f, -4.60f), new Vector2(2.28f, -3.76f), new Vector2(2.32f, -3.68f), new Vector2(2.35f, -1.71f), new Vector2(2.30f, -1.65f), new Vector2(0.38f, 0.30f), new Vector2(0.26f, 0.30f), new Vector2(-0.26f, 0.30f), new Vector2(-0.45f, 0.27f), new Vector2(-2.25f, -1.67f), new Vector2(-2.31f, -1.73f), new Vector2(-2.33f, -2.43f) } },
-            { "spear_thrower", new[] { new Vector2(-3.11f, -2.21f), new Vector2(-3.00f, -2.77f), new Vector2(-2.88f, -3.14f), new Vector2(-2.10f, -4.03f), new Vector2(-1.77f, -4.19f), new Vector2(-0.35f, -4.67f), new Vector2(0.24f, -4.68f), new Vector2(1.31f, -4.58f), new Vector2(2.04f, -4.25f), new Vector2(2.98f, -3.46f), new Vector2(3.11f, -3.08f), new Vector2(3.10f, -2.91f), new Vector2(2.90f, -1.63f), new Vector2(2.61f, -0.06f), new Vector2(2.58f, -0.02f), new Vector2(0.07f, 0.28f), new Vector2(-0.30f, 0.30f), new Vector2(-1.39f, 0.20f), new Vector2(-2.33f, -0.11f), new Vector2(-2.74f, -0.41f) } },
+            { "spear_thrower", new[] { new Vector2(-3.11f, -2.21f), new Vector2(-3.00f, -2.77f), new Vector2(-2.88f, -3.14f), new Vector2(-2.10f, -4.03f), new Vector2(-1.77f, -4.19f), new Vector2(-0.35f, -4.67f), new Vector2(0.24f, -4.68f), new Vector2(1.31f, -4.58f), new Vector2(2.04f, -4.25f), new Vector2(2.98f, -3.46f), new Vector2(3.11f, -3.08f), new Vector2(3.10f, -2.91f), new Vector2(2.90f, -1.63f), new Vector2(2.68f, -0.45f), new Vector2(2.33f, -0.15f), new Vector2(1.39f, 0.16f), new Vector2(0.07f, 0.28f), new Vector2(-0.30f, 0.30f), new Vector2(-1.39f, 0.20f), new Vector2(-2.33f, -0.11f), new Vector2(-2.74f, -0.41f) } },
             { "cave", new[] { new Vector2(-2.90f, -2.80f), new Vector2(-2.74f, -4.28f), new Vector2(-2.67f, -4.48f), new Vector2(-2.02f, -5.51f), new Vector2(-1.68f, -5.85f), new Vector2(-0.66f, -6.18f), new Vector2(0.25f, -6.20f), new Vector2(0.72f, -6.07f), new Vector2(1.64f, -5.59f), new Vector2(1.97f, -5.35f), new Vector2(2.27f, -4.97f), new Vector2(2.71f, -3.64f), new Vector2(2.90f, -2.60f), new Vector2(2.87f, -2.26f), new Vector2(2.71f, -1.99f), new Vector2(1.71f, -0.48f), new Vector2(1.04f, 0.17f), new Vector2(-0.46f, 0.30f), new Vector2(-1.41f, -0.13f), new Vector2(-2.71f, -2.01f) } },
             { "mammoth", new[] { new Vector2(-3.26f, -2.38f), new Vector2(-3.13f, -3.77f), new Vector2(-3.07f, -3.98f), new Vector2(-2.73f, -4.69f), new Vector2(-2.38f, -5.15f), new Vector2(-1.84f, -5.64f), new Vector2(-0.94f, -6.03f), new Vector2(0.41f, -6.30f), new Vector2(1.67f, -5.90f), new Vector2(2.43f, -5.23f), new Vector2(3.20f, -4.15f), new Vector2(3.26f, -4.03f), new Vector2(3.22f, -3.26f), new Vector2(3.05f, -1.96f), new Vector2(2.99f, -1.75f), new Vector2(2.14f, -0.88f), new Vector2(0.72f, -0.22f), new Vector2(-2.35f, 0.30f), new Vector2(-2.93f, 0.05f), new Vector2(-3.15f, -0.40f) } },
         };
@@ -28,7 +28,7 @@ namespace TowerDefense.Runtime
         private const int CircleCorners = 12;
         private static readonly Dictionary<TowerDefinition, Vector2[]> Greybox = new();
         // The road's edge is checked every this many metres along the border.
-        private const float EdgeStep = 0.25f;
+        private const float EdgeStep = 0.20f;
 
         /// <summary>The tower's border in its own frame (x across, y towards the road).</summary>
         public static Vector2[] Local(TowerDefinition definition)
@@ -154,16 +154,18 @@ namespace TowerDefense.Runtime
             return toRoad.sqrMagnitude > 1e-6f ? toRoad.normalized : Vector3.forward;
         }
 
-        /// <summary>True when any part of the border lies on the road.</summary>
+        /// <summary>True when any part of the border (or its centre) lies on the road.</summary>
         public static bool EntersRoad(Vector2[] border, PathRoute route, float y)
         {
-            if (route == null || border == null)
+            if (route == null || border == null || border.Length == 0)
             {
                 return false;
             }
 
+            var centre = Vector2.zero;
             for (var i = 0; i < border.Length; i++)
             {
+                centre += border[i];
                 var a = border[i];
                 var b = border[(i + 1) % border.Length];
                 var steps = Mathf.Max(1, Mathf.CeilToInt(Vector2.Distance(a, b) / EdgeStep));
@@ -177,7 +179,8 @@ namespace TowerDefense.Runtime
                 }
             }
 
-            return false;
+            centre /= border.Length;
+            return route.IsInsideCorridor(new Vector3(centre.x, y, centre.y));
         }
 
         /// <summary>True when two convex borders overlap (separating axes).</summary>

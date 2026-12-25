@@ -31,6 +31,7 @@ namespace TowerDefense.Runtime
             var camera = CreateCamera();
             mainCamera = camera;
             CreateLight();
+            DynamicLightManager.EnsureInitialized();
             var route = LoadLevelMap(content.Level);
 
             var input = gameObject.AddComponent<PlayerInputRouter>();
@@ -160,15 +161,15 @@ namespace TowerDefense.Runtime
             var go = light != null ? light.gameObject : new GameObject("Sun");
             light ??= go.AddComponent<Light>();
             light.type = LightType.Directional;
-            light.intensity = 1.05f;
-            light.color = Color.white;
+            light.intensity = 1.08f;
+            light.color = new Color(1.00f, 0.96f, 0.89f);
             light.shadows = LightShadows.Soft;
             light.shadowStrength = .7f;
             light.shadowBias = .035f;
             light.shadowNormalBias = .18f;
             go.transform.rotation = Quaternion.Euler(52f, -38f, 0f);
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
-            RenderSettings.ambientLight = PlaceholderPalette.Grey(.35f);
+            RenderSettings.ambientLight = new Color(0.38f, 0.36f, 0.33f);
             RenderSettings.sun = light;
             QualitySettings.shadows = ShadowQuality.All;
             QualitySettings.shadowDistance = 110f;
@@ -256,6 +257,14 @@ namespace TowerDefense.Runtime
                     level.tertiaryPathWaypointWidths,
                     roadWidth);
                 route.SetTertiaryWaypoints(level.tertiaryPathWaypoints, tertiaryWidths);
+            }
+            if (level?.quaternaryPathWaypoints != null && level.quaternaryPathWaypoints.Length > 1)
+            {
+                var quaternaryWidths = ResolveWaypointWidths(
+                    level.quaternaryPathWaypoints,
+                    level.quaternaryPathWaypointWidths,
+                    roadWidth);
+                route.SetQuaternaryWaypoints(level.quaternaryPathWaypoints, quaternaryWidths);
             }
 
             RoadSurface.Create(parent, route, level);
@@ -974,12 +983,20 @@ namespace TowerDefense.Runtime
             var levelThreeTripleAmbushWave = UnityEngine.Object.Instantiate(levelThreeWave);
             levelThreeTripleAmbushWave.id = "wave_03_triple_ambush";
             levelThreeTripleAmbushWave.entries = BuildSplitValleyTripleAmbushWaveEntries(levelThreeRunner, levelThreeBrute, levelThreeShaman);
-            levelThreeTripleAmbushWave.totalEnemyCount = 1652;
+            levelThreeTripleAmbushWave.totalEnemyCount = 2226;
 
             var levelThreeSurpriseWave = UnityEngine.Object.Instantiate(levelThreeWave);
             levelThreeSurpriseWave.id = "wave_03_surprise";
             levelThreeSurpriseWave.entries = BuildSplitValleySurpriseWaveEntries(levelThreeRunner, levelThreeBrute, levelThreeShaman);
             levelThreeSurpriseWave.totalEnemyCount = 3376;
+
+            var levelThreeSurpriseMap = UnityEngine.Object.Instantiate(levelThree);
+            levelThreeSurpriseMap.id = "level_03_surprise";
+            levelThreeSurpriseMap.pathWaypointWidths = CreateLevelThreeSurprisePrimaryWidths();
+            levelThreeSurpriseMap.secondaryPathWaypointWidths = CreateLevelThreeSurpriseSecondaryWidths();
+            levelThreeSurpriseMap.tertiaryPathWaypointWidths = CreateLevelThreeSurpriseAmbushWidths();
+            levelThreeSurpriseMap.quaternaryPathWaypoints = CreateLevelThreeSurpriseBypassPath();
+            levelThreeSurpriseMap.quaternaryPathWaypointWidths = CreateLevelThreeSurpriseBypassWidths();
 
             levelThree.challenges = new[]
             {
@@ -1023,11 +1040,12 @@ namespace TowerDefense.Runtime
                     description = "???",
                     useDescriptionAsRuleLine = true,
                     wave = levelThreeSurpriseWave,
+                    mapOverride = levelThreeSurpriseMap,
                     reward = new CurrencyAmount(CurrencyType.ChallengeToken, 5),
                     budget = new[]
                     {
                         new CurrencyAmount(CurrencyType.VictorySigil, 3),
-                        new CurrencyAmount(CurrencyType.KillEssence, 5200),
+                        new CurrencyAmount(CurrencyType.KillEssence, 4600),
                         new CurrencyAmount(CurrencyType.ChallengeToken, 15)
                     }
                 }
@@ -1801,6 +1819,11 @@ namespace TowerDefense.Runtime
             return new[] { 4.0f, 4.0f, 5.0f, 5.0f, 2.4f, 2.4f, 4.0f, 4.0f, 4.0f, 4.0f, 4.0f };
         }
 
+        private static float[] CreateLevelThreeSurprisePrimaryWidths()
+        {
+            return new[] { 7.0f, 7.0f, 7.0f, 7.0f, 7.0f, 7.0f, 7.0f, 7.0f, 7.0f, 7.0f, 7.0f };
+        }
+
         private static Vector3[] CreateLevelThreeSecondaryPath()
         {
             return new[]
@@ -1827,6 +1850,11 @@ namespace TowerDefense.Runtime
             return new[] { 4.0f, 4.0f, 4.0f, 5.0f, 5.0f, 4.2f, 4.2f, 4.0f, 4.0f, 4.0f, 4.0f, 4.0f, 4.0f, 4.0f };
         }
 
+        private static float[] CreateLevelThreeSurpriseSecondaryWidths()
+        {
+            return new[] { 7.0f, 7.0f, 7.0f, 7.0f, 7.0f, 7.0f, 7.0f, 7.0f, 7.0f, 7.0f, 7.0f, 7.0f, 7.0f, 7.0f };
+        }
+
         private static Vector3[] CreateLevelThreeAmbushPath()
         {
             return new[]
@@ -1848,6 +1876,34 @@ namespace TowerDefense.Runtime
         private static float[] CreateLevelThreeAmbushWidths()
         {
             return new[] { 3.6f, 3.6f, 4.2f, 4.2f, 4.0f, 4.0f, 4.0f, 4.0f, 4.0f, 4.0f, 4.0f };
+        }
+
+        private static float[] CreateLevelThreeSurpriseAmbushWidths()
+        {
+            return new[] { 7.0f, 7.0f, 7.0f, 7.0f, 7.0f, 7.0f, 7.0f, 7.0f, 7.0f, 7.0f, 7.0f };
+        }
+
+        // Narrow northern goat-track bypass (2 m wide, matching Level 2's narrow gap) for the Level 3
+        // Hard challenge ("Surprise"): branches off the western cauldron, arcs above the plateau and
+        // upper tower sites, and rejoins the upper exit right in front of the top wall.
+        private static Vector3[] CreateLevelThreeSurpriseBypassPath()
+        {
+            return new[]
+            {
+                new Vector3(-11.0f, 0f, 2.0f),
+                new Vector3(-5.5f, 0f, 7.8f),
+                new Vector3(2.0f, 0f, 13.0f),
+                new Vector3(11.5f, 0f, 16.5f),
+                new Vector3(21.5f, 0f, 18.0f),
+                new Vector3(31.5f, 0f, 17.5f),
+                new Vector3(39.5f, 0f, 15.8f),
+                new Vector3(42.0f, 0f, 15.0f)
+            };
+        }
+
+        private static float[] CreateLevelThreeSurpriseBypassWidths()
+        {
+            return new[] { 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f };
         }
 
         // Level 3 wave (38 s spawn):
@@ -1880,7 +1936,7 @@ namespace TowerDefense.Runtime
         }
 
         // Level 3 Easy challenge ("Triple Ambush"): southern ambush starts from 0 s with 3x its normal count.
-        //   Total: 1480 Runners + 120 Brutes + 52 Shamans = 1652 enemies across 38 s.
+        //   Total: 2000 Runners + 154 Brutes + 72 Shamans = 2226 enemies across 38 s.
         private static WaveEntry[] BuildSplitValleyTripleAmbushWaveEntries(
             EnemyDefinition runner,
             EnemyDefinition brute,
@@ -1889,19 +1945,19 @@ namespace TowerDefense.Runtime
             return new[]
             {
                 // Entrance A (top left): standard Level 3 stream.
-                new WaveEntry { enemy = runner, count = 410, entrance = 1, startTime = 0.0f, duration = 38.0f },
-                new WaveEntry { enemy = brute,  count = 36,  entrance = 1, startTime = 1.5f, duration = 28.5f },
-                new WaveEntry { enemy = shaman, count = 14,  entrance = 1, startTime = 5.0f, duration = 31.0f },
+                new WaveEntry { enemy = runner, count = 520, entrance = 1, startTime = 0.0f, duration = 38.0f },
+                new WaveEntry { enemy = brute,  count = 44,  entrance = 1, startTime = 1.5f, duration = 28.5f },
+                new WaveEntry { enemy = shaman, count = 18,  entrance = 1, startTime = 5.0f, duration = 31.0f },
 
                 // Entrance B (bottom left): standard Level 3 stream.
-                new WaveEntry { enemy = runner, count = 410, entrance = 2, startTime = 0.0f, duration = 38.0f },
-                new WaveEntry { enemy = brute,  count = 36,  entrance = 2, startTime = 1.5f, duration = 28.5f },
-                new WaveEntry { enemy = shaman, count = 14,  entrance = 2, startTime = 5.0f, duration = 31.0f },
+                new WaveEntry { enemy = runner, count = 520, entrance = 2, startTime = 0.0f, duration = 38.0f },
+                new WaveEntry { enemy = brute,  count = 44,  entrance = 2, startTime = 1.5f, duration = 28.5f },
+                new WaveEntry { enemy = shaman, count = 18,  entrance = 2, startTime = 5.0f, duration = 31.0f },
 
-                // Entrance C (southern ambush): active from the start with 3x normal count (660/48/24).
-                new WaveEntry { enemy = runner, count = 660, entrance = 3, startTime = 0.0f, duration = 38.0f },
-                new WaveEntry { enemy = brute,  count = 48,  entrance = 3, startTime = 1.5f, duration = 28.5f },
-                new WaveEntry { enemy = shaman, count = 24,  entrance = 3, startTime = 5.0f, duration = 31.0f }
+                // Entrance C (southern ambush): active from the start with 3x normal count (960/66/36).
+                new WaveEntry { enemy = runner, count = 960, entrance = 3, startTime = 0.0f, duration = 38.0f },
+                new WaveEntry { enemy = brute,  count = 66,  entrance = 3, startTime = 1.5f, duration = 28.5f },
+                new WaveEntry { enemy = shaman, count = 36,  entrance = 3, startTime = 5.0f, duration = 31.0f }
             };
         }
 
@@ -1917,28 +1973,29 @@ namespace TowerDefense.Runtime
         {
             return new[]
             {
-                // Phase 1 (0-10 s): normal Level 3 pace on entrances A & B.
+                // Phase 1 (0-14 s): all western brutes spawn in the first 14 s (normal speed) with
+                // lighter goblins & shamans mixed in, so they finish reaching the walls together
+                // with the last goblins (~68-70 s).
                 new WaveEntry { enemy = runner, count = 108, entrance = 1, startTime = 0.0f,  duration = 10.0f },
-                new WaveEntry { enemy = brute,  count = 11,  entrance = 1, startTime = 1.5f,  duration = 8.5f  },
+                new WaveEntry { enemy = brute,  count = 74,  entrance = 1, startTime = 0.5f,  duration = 13.5f },
                 new WaveEntry { enemy = shaman, count = 3,   entrance = 1, startTime = 5.0f,  duration = 5.0f  },
 
                 new WaveEntry { enemy = runner, count = 108, entrance = 2, startTime = 0.0f,  duration = 10.0f },
-                new WaveEntry { enemy = brute,  count = 11,  entrance = 2, startTime = 1.5f,  duration = 8.5f  },
+                new WaveEntry { enemy = brute,  count = 74,  entrance = 2, startTime = 0.5f,  duration = 13.5f },
                 new WaveEntry { enemy = shaman, count = 3,   entrance = 2, startTime = 5.0f,  duration = 5.0f  },
 
-                // Phase 2 (10-30 s): dam bursts on entrances A & B.
-                new WaveEntry { enemy = runner, count = 1100, entrance = 1, startTime = 10.0f, duration = 20.0f },
-                new WaveEntry { enemy = brute,  count = 63,   entrance = 1, startTime = 10.0f, duration = 20.0f },
-                new WaveEntry { enemy = shaman, count = 27,   entrance = 1, startTime = 10.0f, duration = 20.0f },
+                // Phase 2 (10-40 s): goblins & shamans pour from western entrances A & B.
+                new WaveEntry { enemy = runner, count = 1100, entrance = 1, startTime = 10.0f, duration = 30.0f },
+                new WaveEntry { enemy = shaman, count = 27,   entrance = 1, startTime = 10.0f, duration = 26.0f },
 
-                new WaveEntry { enemy = runner, count = 1100, entrance = 2, startTime = 10.0f, duration = 20.0f },
-                new WaveEntry { enemy = brute,  count = 63,   entrance = 2, startTime = 10.0f, duration = 20.0f },
-                new WaveEntry { enemy = shaman, count = 27,   entrance = 2, startTime = 10.0f, duration = 20.0f },
+                new WaveEntry { enemy = runner, count = 1100, entrance = 2, startTime = 10.0f, duration = 30.0f },
+                new WaveEntry { enemy = shaman, count = 27,   entrance = 2, startTime = 10.0f, duration = 26.0f },
 
-                // Phase 3 (22-30 s, final 8 s): hidden southern entrance C suddenly gushes out.
-                new WaveEntry { enemy = runner, count = 704, entrance = 3, startTime = 22.0f, duration = 8.0f },
-                new WaveEntry { enemy = brute,  count = 32,  entrance = 3, startTime = 22.0f, duration = 8.0f },
-                new WaveEntry { enemy = shaman, count = 16,  entrance = 3, startTime = 22.0f, duration = 8.0f }
+                // Phase 3: southern ambush (shorter route) — brutes lead 22-26 s, goblins follow 24-40 s
+                // so they reach the lower wall together (~55 s).
+                new WaveEntry { enemy = runner, count = 704, entrance = 3, startTime = 24.0f, duration = 16.0f },
+                new WaveEntry { enemy = brute,  count = 32,  entrance = 3, startTime = 22.0f, duration = 4.0f  },
+                new WaveEntry { enemy = shaman, count = 16,  entrance = 3, startTime = 24.0f, duration = 13.0f }
             };
         }
 

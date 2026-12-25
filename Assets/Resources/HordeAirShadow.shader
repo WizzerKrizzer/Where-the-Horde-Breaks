@@ -8,7 +8,7 @@ Shader "TowerDefense/HordeAirShadow"
     // triangles and neighbouring shadows from darkening the ground twice.
     Properties
     {
-        _ShadowColor ("Shadow Color", Color) = (0, 0, 0, 0.42)
+        _ShadowColor ("Shadow Color", Color) = (0.06, 0.05, 0.07, 0.38)
         _PackingScale ("Dense Packing Silhouette Scale", Range(1, 1.25)) = 1.18
         _VisualScaleMultiplier ("Visual Scale Multiplier", Range(0.1, 2)) = 1
         _ShadowHeight ("Ground Height", Float) = 0.03
@@ -43,7 +43,7 @@ Shader "TowerDefense/HordeAirShadow"
             #pragma fragment Frag
             #include "UnityCG.cginc"
 
-            static const float3 ShadowDirection = float3(-0.147, 0.985, 0.093);
+            static const float3 ShadowDirection = float3(-0.24, 0.955, 0.155);
 
             struct AgentState
             {

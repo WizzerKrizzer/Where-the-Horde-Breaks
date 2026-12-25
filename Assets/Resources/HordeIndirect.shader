@@ -107,6 +107,10 @@ Shader "TowerDefense/HordeIndirect"
             float _ModelEnabled;
             float _OutlineWidth;
             float4 _OutlineColor;
+            float4 _TdLightPosRadius[8];
+            float4 _TdLightColor[8];
+            int _TdLightCount;
+            static const float3 HordeKeyLight = float3(-0.533, 0.775, 0.339);
 
             struct Attributes
             {
@@ -134,6 +138,7 @@ Shader "TowerDefense/HordeIndirect"
                 float3 world : TEXCOORD7;
                 // War paint (HordeGoblinLooks.cginc): rgb and how much on this vertex.
                 float4 paint : TEXCOORD9;
+                float hitFlash : TEXCOORD10;
             };
 
             // How far towards the camera the held weapon is drawn, metres (the brute's club, 0 for the
@@ -176,7 +181,7 @@ Shader "TowerDefense/HordeIndirect"
                 {
                     localVertex = GoblinLocal(agentIndex, input.vertexID, input.held, localNormal,
                         outline / max(state.scale, 0.01), _DisableAnimations > 0.5 ? 0.0 : state.animationDistance, _DisableAnimations > 0.5 ? 0.0 : state.locomotionSpeed, state.facing,
-                        state.scale, _DisableAnimations > 0.5 ? false : ((state.flags & 2u) != 0u), state.attackTimer, state.attackInterval, state.flags, hidden);
+                        state.scale, _DisableAnimations > 0.5 ? false : ((state.flags & 2u) != 0u), state.attackTimer, state.attackInterval, state.flags, state.mass, hidden);
                 }
 
                 localVertex.xz *= _PackingScale;
@@ -218,13 +223,31 @@ Shader "TowerDefense/HordeIndirect"
                 output.burn = state.burnTimer > 0.0 && state.burnDamagePerSecond > 0.0
                     ? ((state.flags & 8u) != 0u ? 2.0 : 1.0)
                     : (state.slowTimer > 0.0 && state.slowMultiplier <= 0.06 ? 3.0 : 0.0);
+                float hitFrac = (float)((state.flags >> 16u) & 255u) / 255.0;
+                output.hitFlash = saturate((hitFrac - 0.5) * 2.0);
                 return output;
+            }
+
+            float3 EvaluateDynamicLights(float3 worldPos)
+            {
+                float3 acc = float3(0.0, 0.0, 0.0);
+                int count = min(_TdLightCount, 8);
+                [loop]
+                for (int i = 0; i < count; i++)
+                {
+                    float3 delta = _TdLightPosRadius[i].xyz - worldPos;
+                    float radius = max(0.01, _TdLightPosRadius[i].w);
+                    float atten = saturate(1.0 - length(delta) / radius);
+                    acc += _TdLightColor[i].rgb * (_TdLightColor[i].a * atten * atten);
+                }
+                return acc;
             }
 
             fixed4 Frag(Varyings input) : SV_Target
             {
                 float normalTint = input.tint >= 3.5 ? 1.0 : saturate(input.tint);
                 float individualVariation = lerp(0.94, 1.06, input.variation);
+                float3 dynLight = EvaluateDynamicLights(input.world);
 
                 if (_ModelEnabled > 0.5)
                 {
@@ -233,7 +256,7 @@ Shader "TowerDefense/HordeIndirect"
                     float3 facet = normalize(cross(ddy(input.world), ddx(input.world)));
                     if (dot(facet, _WorldSpaceCameraPos - input.world) < 0.0) facet = -facet;
                     // Strong steps between the facets, so a body keeps its shape up close.
-                    float facetLight = (0.46 + 0.62 * saturate(dot(facet, normalize(float3(0.35, 0.8, 0.25))))) *
+                    float facetLight = (0.46 + 0.62 * saturate(dot(facet, HordeKeyLight))) *
                         lerp(0.94, 1.06, input.variation);
                     float3 albedo = tex2D(_MainTex, input.uv).rgb;
                     float3 shades[5] = {
@@ -259,10 +282,12 @@ Shader "TowerDefense/HordeIndirect"
                     {
                         albedo = lerp(albedo, input.burn > 1.5 ? _PoisonColor.rgb : _BurnColor.rgb, 0.62);
                     }
-                    return float4(albedo * facetLight, 1.0);
+                    float3 lit = albedo * (facetLight + dynLight);
+                    lit = lerp(lit, float3(1.0, 0.96, 0.86), input.hitFlash * 0.68);
+                    return float4(lit, 1.0);
                 }
 
-                float directionalLight = 0.68 + saturate(dot(normalize(input.normal), normalize(float3(0.35, 0.8, 0.25)))) * 0.32;
+                float directionalLight = 0.68 + saturate(dot(normalize(input.normal), HordeKeyLight)) * 0.32;
                 float light = lerp(0.84, directionalLight, saturate(_LightingVariation)) * individualVariation;
                 float4 enemyColor = lerp(_BaseColor, _SlowColor, normalTint);
                 if (_UseSpeedColors > 0.5)
@@ -288,7 +313,9 @@ Shader "TowerDefense/HordeIndirect"
                     enemyColor.rgb = lerp(enemyColor.rgb, input.burn > 1.5 ? _PoisonColor.rgb : _BurnColor.rgb, 0.62);
                 }
                 // Light changes the brightness only; multiplying the alpha too made bodies see-through.
-                return float4(enemyColor.rgb * light, enemyColor.a);
+                float3 litPlaceholder = enemyColor.rgb * (light + dynLight);
+                litPlaceholder = lerp(litPlaceholder, float3(1.0, 0.96, 0.86), input.hitFlash * 0.68);
+                return float4(litPlaceholder, enemyColor.a);
             }
 
             struct OutlineVaryings

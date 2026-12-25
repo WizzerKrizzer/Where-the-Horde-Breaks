@@ -16,6 +16,8 @@ namespace TowerDefense.Data
         public float[] secondaryPathWaypointWidths;
         public Vector3[] tertiaryPathWaypoints;
         public float[] tertiaryPathWaypointWidths;
+        public Vector3[] quaternaryPathWaypoints;
+        public float[] quaternaryPathWaypointWidths;
         public bool useSquarePathCorners;
         public bool useCircularArena;
         public float arenaRadius = 30f;

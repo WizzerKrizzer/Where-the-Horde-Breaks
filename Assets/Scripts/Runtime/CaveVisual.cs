@@ -68,8 +68,12 @@ namespace TowerDefense.Runtime
 
             // Warm hearth glow right outside the cave mouth so the cave reads clearly from high camera.
             AddHearthFire(pivot.transform, front - facing * (Depth * 0.22f) + Vector3.up * 0.04f);
+            // Soft ground-contact darkening under the cave rock footprint.
+            GroundContactShadow.AttachDisc(pivot.transform, Vector3.zero, (Depth * 0.62f) / scale, (Depth * 0.60f) / scale, 1.15f, 0.022f / scale);
             return pivot;
         }
+
+        private static Material hearthGlowMaterial;
 
         private static void AddHearthFire(Transform parent, Vector3 worldPos)
         {
@@ -92,6 +96,38 @@ namespace TowerDefense.Runtime
             var emberRenderer = embers.GetComponent<Renderer>();
             emberRenderer.sharedMaterial = BootstrapMaterials.GetUnlit(new Color(0.95f, 0.42f, 0.12f, 1f));
             emberRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+
+            // Additive warm ground glow disc via StyleGlow.shader.
+            var glowShader = Shader.Find("TowerDefense/StyleGlow");
+            if (glowShader != null)
+            {
+                if (hearthGlowMaterial == null)
+                {
+                    hearthGlowMaterial = new Material(glowShader) { name = "CaveHearthGlow" };
+                    hearthGlowMaterial.SetColor("_Color", new Color(1f, 0.46f, 0.12f, 0.52f));
+                    hearthGlowMaterial.SetFloat("_Flicker", 0.28f);
+                }
+
+                var glow = new GameObject("HearthGlow");
+                glow.transform.SetParent(hearth.transform, false);
+                glow.transform.localPosition = Vector3.up * 0.025f;
+                glow.transform.localScale = Vector3.one * 3.4f;
+                glow.AddComponent<MeshFilter>().sharedMesh = LowPolyShapes.Disc;
+                var glowRenderer = glow.AddComponent<MeshRenderer>();
+                glowRenderer.sharedMaterial = hearthGlowMaterial;
+                glowRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                glowRenderer.receiveShadows = false;
+            }
+
+            // Flickering dynamic point light illuminating nearby cavemen, cave rocks, and road.
+            DynamicLightManager.RegisterEmitter(
+                hearth.transform,
+                Vector3.up * 0.55f,
+                new Color(1f, 0.52f, 0.16f),
+                radius: 4.8f,
+                intensity: 0.72f,
+                flickerAmount: 0.22f,
+                flickerSpeed: 8.5f);
 
             // Flickering flame tongues via FlameVisual (reuses existing flame system).
             var flameHolder = new GameObject("Flame");

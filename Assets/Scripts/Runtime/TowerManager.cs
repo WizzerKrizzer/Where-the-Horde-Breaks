@@ -154,7 +154,9 @@ namespace TowerDefense.Runtime
             }
 
             if (checkGround && definition.behavior != TowerBehavior.Barrier &&
-                (IsTooCloseToPath(position) || TowerFootprints.EntersRoad(border, route, position.y)))
+                (border != null && border.Length >= 3
+                    ? TowerFootprints.EntersRoad(border, route, position.y)
+                    : IsTooCloseToPath(position)))
             {
                 return "Too close to enemy path";
             }
@@ -207,6 +209,10 @@ namespace TowerDefense.Runtime
             tower.Initialize(definition, enemies, GetDamageMultiplier(definition));
             tower.SetFireRateMultiplier(GetFireRateMultiplier(definition));
             towers.Add(tower);
+            if (checkGround)
+            {
+                GameAudio.PlayTowerPlace(position);
+            }
             return true;
         }
 
@@ -233,9 +239,11 @@ namespace TowerDefense.Runtime
                 ClearSelectedTower();
             }
 
+            var removedPos = tower.transform.position;
             towers.Remove(tower);
             borders.Remove(tower);
             Destroy(tower.gameObject);
+            GameAudio.PlayTowerRemove(removedPos);
             return true;
         }
 
@@ -441,6 +449,7 @@ namespace TowerDefense.Runtime
             if (selectedTower != null)
             {
                 selectedTower.SetSelected(true);
+                GameAudio.PlayTowerSelect(selectedTower.transform.position);
             }
         }
 
@@ -509,12 +518,17 @@ namespace TowerDefense.Runtime
                     continue;
                 }
 
-                if ((tower.transform.position - position).sqrMagnitude < 1.1f)
+                if (borders.TryGetValue(tower, out var other) && border != null && border.Length >= 3)
                 {
-                    return true;
+                    if (TowerFootprints.Overlap(border, other))
+                    {
+                        return true;
+                    }
+
+                    continue;
                 }
 
-                if (borders.TryGetValue(tower, out var other) && TowerFootprints.Overlap(border, other))
+                if ((tower.transform.position - position).sqrMagnitude < 1.1f)
                 {
                     return true;
                 }

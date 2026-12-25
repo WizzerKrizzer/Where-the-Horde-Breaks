@@ -67,6 +67,7 @@ Shader "TowerDefense/HordeCorpse"
     // The live walk's stride (HordeGoblin.cginc), to start the fall from the step it died in.
     float _StrideMetres;
     float _ModelBaseScale;
+    float _HeldFixed;
     // Corpse culling (GpuHordeSimulation, optimization 2026-11-16): instance n draws the slot at
     // _CorpseVisible[_CorpseVisibleOffset + n]; without it (the brutes' small ring) instance n is slot n.
     StructuredBuffer<uint> _CorpseVisible;
@@ -147,19 +148,31 @@ Shader "TowerDefense/HordeCorpse"
         return v * c + cross(axis, v) * s + axis * dot(axis, v) * (1.0 - c);
     }
 
-    // The goblin a corpse was (the low 16 bits of its number), for what it wore.
+    // The goblin a corpse was (the low 16 bits of its number), for what it wore and held.
     uint CorpseAgent(uint instance)
     {
         return (uint)_Aux[_CorpseBase + instance * CORPSE_STRIDE + 11u] & 0xFFFFu;
     }
 
-    // What a dead body does not show (what it held, hair it did not wear): one point, nothing posed.
-    bool CorpseHides(uint slot, float2 held)
+    float CorpseHeld(uint agentIndex)
     {
-        return _ModelEnabled > 0.5 && (held.x > 0.5 || !GoblinWears(CorpseAgent(slot), held.y));
+        if (_HeldFixed > 0.5) return _HeldFixed;
+        float pick = frac(sin((float)agentIndex * 31.7171) * 43758.5453);
+        if (_HeldFixed < -0.5) return 1.0 + floor(pick * 2.999);
+        return pick < 0.5 ? 1.0 : (pick < 0.7 ? 2.0 : (pick < 0.85 ? 3.0 : 0.0));
     }
 
-    CorpsePose PoseCorpse(uint instance, float3 vertex, float3 normal, uint vertexID, float outline)
+    // Hide only items this goblin did not hold and hair/hats it did not wear.
+    // The held weapon itself stays visible and drops onto the ground beside the corpse.
+    bool CorpseHides(uint slot, float2 held)
+    {
+        if (_ModelEnabled <= 0.5) return false;
+        uint agent = CorpseAgent(slot);
+        float holding = CorpseHeld(agent);
+        return (held.x > 0.5 && abs(held.x - holding) > 0.5) || !GoblinWears(agent, held.y);
+    }
+
+    CorpsePose PoseCorpse(uint instance, float3 vertex, float3 normal, uint vertexID, float2 held, float outline)
     {
         uint offset = _CorpseBase + instance * CORPSE_STRIDE;
         float2 start = float2(AuxFloat(offset), AuxFloat(offset + 1u));
@@ -293,6 +306,64 @@ Shader "TowerDefense/HordeCorpse"
                 startPose = (uint)min(floor(cycle * _WalkPoses), _WalkPoses - 1.0);
             }
             float3 standing = _PoseTex.Load(int3(vertexID, startPose, 0)).xyz;
+            // Held weapon drop: detaches at death, arcs with a tumble + 1 bounce, settles at y = 0.04 beside the corpse.
+            if (held.x > 0.5)
+            {
+                float wRand1 = frac(sin((float)instance * 43.17 + 1.3) * 43758.5453);
+                float wRand2 = frac(sin((float)instance * 91.53 + 2.7) * 43758.5453);
+                float wRand3 = frac(sin((float)instance * 17.89 + 5.1) * 43758.5453);
+                float modelSize = scale * _VisualScaleMultiplier;
+                float3 wLocal = standing + normal * (outline / max(scale, 0.01));
+                float2 wFwd = float2(cos(heading), sin(heading));
+                wLocal = float3(wLocal.x * wFwd.y + wLocal.z * wFwd.x, wLocal.y, -wLocal.x * wFwd.x + wLocal.z * wFwd.y);
+                float3 wNorm = float3(normal.x * wFwd.y + normal.z * wFwd.x, normal.y, -normal.x * wFwd.x + normal.z * wFwd.y);
+                float3 wPivot = float3(0.0, _BodyHeight * 0.55, 0.0);
+                float3 wRel = wLocal - wPivot;
+                float scatterAngle = heading + (wRand1 - 0.5) * 4.2;
+                float2 scatterDir = float2(cos(scatterAngle), sin(scatterAngle));
+                float scatterDist = lerp(0.45, 1.05, wRand2) * max(0.7, modelSize / 0.36);
+                float vUp = lerp(2.1, 3.3, wRand3) + max(0.0, rise) * 0.35;
+                float startY = max(0.08, startHeight + _BodyHeight * 0.55 * modelSize);
+                float tHit1 = (vUp + sqrt(vUp * vUp + 2.0 * AIR_GRAVITY * max(0.0, startY - 0.04))) / AIR_GRAVITY;
+                float vBounce = vUp * 0.28;
+                float tBounce = (2.0 * vBounce) / AIR_GRAVITY;
+                float tSettle = tHit1 + tBounce;
+                float wY;
+                float wProgress;
+                if (t < tHit1)
+                {
+                    wY = max(0.04, startY + vUp * t - 0.5 * AIR_GRAVITY * t * t);
+                    wProgress = saturate(t / max(0.05, tSettle));
+                }
+                else if (t < tSettle)
+                {
+                    float tb = t - tHit1;
+                    wY = max(0.04, 0.04 + vBounce * tb - 0.5 * AIR_GRAVITY * tb * tb);
+                    wProgress = saturate(t / max(0.05, tSettle));
+                }
+                else
+                {
+                    wY = 0.04;
+                    wProgress = 1.0;
+                }
+                float2 wBasePos = lerp(start, rest, min(1.0, along * 0.55));
+                float2 wPos = wBasePos + scatterDir * (scatterDist * (1.0 - (1.0 - wProgress) * (1.0 - wProgress)));
+                float3 spinAxis = normalize(float3(scatterDir.y, 0.35, -scatterDir.x));
+                float spinAngle = lerp(3.8, 7.2, wRand1) * wProgress;
+                float3 flatAxis = float3(scatterDir.y, 0.0, -scatterDir.x);
+                float3 spunRel = RotateAxis(wRel, spinAxis, spinAngle);
+                // Flatten smoothly onto ground on settle so the weapon rests naturally.
+                spunRel = lerp(spunRel, RotateAxis(wRel, flatAxis, 1.5707963), smoothstep(0.65, 1.0, wProgress));
+                float3 wWorld = spunRel * modelSize + float3(wPos.x, wY, wPos.y);
+                wWorld.y = max(wWorld.y, 0.02);
+                pose.sunk = CorpseSunk(t);
+                wWorld.y -= pose.sunk * (0.45 * _BodyHeight * modelSize + 0.1);
+                pose.world = wWorld;
+                pose.normal = normalize(RotateAxis(wNorm, spinAxis, spinAngle));
+                pose.height = max(0.0, wY - 0.04);
+                pose.valid *= pose.sunk < 0.999 ? 1.0 : 0.0;
+                return pose;
+            }
             float3 lying = _PoseTex.Load(int3(vertexID, row, 0)).xyz;
             float3 lyingNormal = _PoseTex.Load(int3(vertexID, row + 1u, 0)).xyz;
             float3 n;
@@ -438,7 +509,7 @@ Shader "TowerDefense/HordeCorpse"
                     return output;
                 }
 
-                CorpsePose pose = PoseCorpse(slot, input.vertex.xyz, input.normal, input.vertexID, 0.0);
+                CorpsePose pose = PoseCorpse(slot, input.vertex.xyz, input.normal, input.vertexID, input.held, 0.0);
                 float3 world = pose.world;
                 world.y += (1.0 - pose.valid) * -100000.0;
                 uint agent = CorpseAgent(slot);
@@ -457,13 +528,14 @@ Shader "TowerDefense/HordeCorpse"
             {
                 CorpseDither(input.position, input.share);
                 // The same soft key light as the living horde, so a corpse reads as a body.
-                float light = 0.68 + saturate(dot(normalize(input.normal), normalize(float3(0.35, 0.8, 0.25)))) * 0.32;
+                static const float3 CorpseKeyLight = float3(-0.533, 0.775, 0.339);
+                float light = 0.68 + saturate(dot(normalize(input.normal), CorpseKeyLight)) * 0.32;
                 if (_ModelEnabled > 0.5)
                 {
                     // Lit like a living goblin (flat facets), its colours a little dulled.
                     float3 facet = normalize(cross(ddy(input.world), ddx(input.world)));
                     if (dot(facet, _WorldSpaceCameraPos - input.world) < 0.0) facet = -facet;
-                    float facetLight = 0.46 + 0.62 * saturate(dot(facet, normalize(float3(0.35, 0.8, 0.25))));
+                    float facetLight = 0.46 + 0.62 * saturate(dot(facet, CorpseKeyLight));
                     float3 skin = tex2D(_MainTex, input.uv).rgb;
                     float green = saturate((skin.g - max(skin.r, skin.b)) * 8.0);
                     skin = lerp(skin, input.paint.rgb, saturate(input.paint.a) * green * 0.9);
@@ -536,7 +608,7 @@ Shader "TowerDefense/HordeCorpse"
 
                 uint slot = _CorpseBase + corpse * CORPSE_STRIDE;
                 float3 lying = float3(AuxFloat(slot + 2u), 0.3, AuxFloat(slot + 3u));
-                CorpsePose pose = PoseCorpse(corpse, input.vertex.xyz, input.normal, input.vertexID,
+                CorpsePose pose = PoseCorpse(corpse, input.vertex.xyz, input.normal, input.vertexID, input.held,
                     OutlineWidthAt(lying, _OutlineWidth));
                 float3 world = pose.world;
                 world.y += (1.0 - pose.valid) * -100000.0;
@@ -574,7 +646,7 @@ Shader "TowerDefense/HordeCorpse"
             #pragma vertex Vert
             #pragma fragment Frag
 
-            static const float3 ShadowDirection = float3(-0.147, 0.985, 0.093);
+            static const float3 ShadowDirection = float3(-0.24, 0.955, 0.155);
             float4 _ShadowColor;
 
             struct Attributes
@@ -605,7 +677,7 @@ Shader "TowerDefense/HordeCorpse"
                     return output;
                 }
 
-                CorpsePose pose = PoseCorpse(slot, input.vertex.xyz, input.normal, input.vertexID, 0.0);
+                CorpsePose pose = PoseCorpse(slot, input.vertex.xyz, input.normal, input.vertexID, input.held, 0.0);
                 // The goblin model always has a shadow, lying down too; the placeholder only in the air.
                 // Its shadow goes as it sinks.
                 float strength = pose.valid * (1.0 - pose.sunk) * (_ModelEnabled > 0.5 ? 1.0 : saturate(pose.height / 0.25));

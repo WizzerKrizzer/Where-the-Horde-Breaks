@@ -54,6 +54,7 @@ namespace TowerDefense.Runtime
             surface.AddRoute(route.Waypoints, route.WaypointHalfWidths, route.UseSquareCorners);
             surface.AddRoute(route.SecondaryWaypoints, route.SecondaryWaypointHalfWidths, route.UseSquareCorners);
             surface.AddRoute(route.TertiaryWaypoints, route.TertiaryWaypointHalfWidths, route.UseSquareCorners);
+            surface.AddRoute(route.QuaternaryWaypoints, route.QuaternaryWaypointHalfWidths, route.UseSquareCorners);
             var center = level != null ? level.groundCenter : new Vector3(0, 0, 1.5f);
             var size = level != null ? level.groundSize : new Vector3(82, .1f, 50);
             var min = new Vector2(center.x - size.x * .5f, center.z - size.z * .5f);

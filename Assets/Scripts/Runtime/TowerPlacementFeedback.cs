@@ -172,6 +172,12 @@ namespace TowerDefense.Runtime
 
             foreach (var renderer in ghost.GetComponentsInChildren<Renderer>(true))
             {
+                if (renderer.gameObject.name == GroundContactShadow.ObjectName)
+                {
+                    Destroy(renderer.gameObject);
+                    continue;
+                }
+
                 var materials = renderer.materials;
                 foreach (var material in materials)
                 {

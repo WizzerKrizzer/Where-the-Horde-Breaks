@@ -55,6 +55,10 @@ namespace TowerDefense.Tests
             var baked = new Mesh();
             foreach (var renderer in built.GetComponentsInChildren<Renderer>())
             {
+                if (renderer.gameObject.name == GroundContactShadow.ObjectName)
+                {
+                    continue;
+                }
                 Mesh mesh;
                 Matrix4x4 toWorld;
                 if (renderer is SkinnedMeshRenderer skinned)

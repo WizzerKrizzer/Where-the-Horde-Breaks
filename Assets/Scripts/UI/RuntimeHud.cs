@@ -162,6 +162,7 @@ namespace TowerDefense.UI
 
         private void OnDestroy()
         {
+            GameAudio.UpgradeMenuOpen = false;
             EffectsQuality.Changed -= RefreshEffectsLabels;
         }
 
@@ -216,7 +217,14 @@ namespace TowerDefense.UI
             UpdateTowerCard();
             UpdateSelectedTowerPanel();
             UpdateActiveWeaponSlot();
+            var savedSpeedBeforeDevSync = selectedTestSpeed;
+            var hitstopWasActive = TimeFeedback.IsActive;
             UpdateDevSpeedButtons();
+            if (hitstopWasActive)
+            {
+                selectedTestSpeed = savedSpeedBeforeDevSync;
+            }
+            TimeFeedback.Tick(selectedTestSpeed, pausePanelVisible);
             UpdateBotControlPanel();
             UpdateResultPanel();
             UpdateDevAutoPurchasePanel();
@@ -740,11 +748,16 @@ namespace TowerDefense.UI
 
             if (visible && !pausePanelVisible)
             {
-                timeScaleBeforePause = Mathf.Approximately(Time.timeScale, 0f) ? 1f : Time.timeScale;
+                var wasHitstop = TimeFeedback.IsActive;
+                TimeFeedback.Clear();
+                timeScaleBeforePause = wasHitstop
+                    ? Mathf.Max(0.1f, selectedTestSpeed)
+                    : (Mathf.Approximately(Time.timeScale, 0f) ? 1f : Time.timeScale);
                 Time.timeScale = 0f;
             }
             else if (!visible && pausePanelVisible)
             {
+                TimeFeedback.Clear();
                 Time.timeScale = timeScaleBeforePause <= 0f ? 1f : timeScaleBeforePause;
                 Time.maximumDeltaTime = Mathf.Max(0.3333333f, 0.1f * Time.timeScale);
             }
@@ -759,6 +772,7 @@ namespace TowerDefense.UI
 
         private void SurrenderFromPause()
         {
+            TimeFeedback.Clear();
             var restoreScale = timeScaleBeforePause <= 0f ? 1f : timeScaleBeforePause;
             pausePanelVisible = false;
             if (pausePanel != null)
@@ -833,6 +847,7 @@ namespace TowerDefense.UI
         private void CreateSelectedTowerPanel(Transform parent)
         {
             selectedTowerPanel = CreatePanel("SelectedTowerPanel", parent, new Vector2(186f, 8f), new Vector2(286f, 158f), new Vector2(0f, 0f), new Vector2(0f, 0f));
+            input.RegisterBlockingUiRect(selectedTowerPanel.GetComponent<RectTransform>());
             AddTopStripe(selectedTowerPanel, PtAccent);
 
             selectedTowerTitle = CreateText("SelectedTowerTitle", selectedTowerPanel.transform, Vector2.zero, TextAnchor.MiddleLeft, 13);
@@ -1278,6 +1293,7 @@ namespace TowerDefense.UI
 
         private void SetTestSpeed(float speed)
         {
+            TimeFeedback.Clear();
             selectedTestSpeed = Mathf.Clamp(speed, 0.1f, 20f);
             if (pausePanelVisible)
             {

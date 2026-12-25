@@ -7,7 +7,7 @@ namespace TowerDefense.Runtime
     // quake, burning trail and shattering, and the slingers' bouncing and bursting stones. Plain
     // primitives that move, grow and shrink, like the spear's dust, until the real art comes.
     // Gameplay stays where it was (RollingRock, TowerActor); this only draws. Sizes are TEMPORARY.
-    internal sealed class SpecialEffectVisuals : MonoBehaviour
+    public sealed class SpecialEffectVisuals : MonoBehaviour
     {
         // Warm stylized prehistoric palette (replaces flat greybox placeholders).
         private static readonly Color DustColor = new(0.76f, 0.67f, 0.52f, 1f);
@@ -15,6 +15,467 @@ namespace TowerDefense.Runtime
         private static readonly Color ShockColor = new(0.98f, 0.86f, 0.54f, 1f);
         private static readonly Color ScorchColor = new(0.11f, 0.08f, 0.06f, 1f);
         private static readonly Color RockColor = new(0.50f, 0.43f, 0.34f, 1f);
+        private static readonly Color SparkColor = new(1.0f, 0.90f, 0.52f, 1f);
+
+        private const int MaxEmissionsPerFrame = 64;
+        private const int MaxGroundDecals = 36;
+        private static readonly int ColorId = Shader.PropertyToID("_Color");
+
+        private sealed class WorldFxPool : MonoBehaviour
+        {
+            private struct GroundDecalSlot
+            {
+                public GameObject Root;
+                public Renderer Renderer;
+                public float Age;
+                public float Duration;
+                public float BaseAlpha;
+                public Color BaseColor;
+                public bool Active;
+            }
+
+            public ParticleSystem Dust;
+            public ParticleSystem Sparks;
+            public ParticleSystem Chips;
+
+            private GroundDecalSlot[] decals;
+            private int nextDecal;
+            private MaterialPropertyBlock decalBlock;
+            private int lastEmissionFrame = -1;
+            private int emittedThisFrame;
+
+            public bool TryConsumeEmission(int requested, out int allowed)
+            {
+                var frame = Time.frameCount;
+                if (frame != lastEmissionFrame)
+                {
+                    lastEmissionFrame = frame;
+                    emittedThisFrame = 0;
+                }
+
+                var remaining = MaxEmissionsPerFrame - emittedThisFrame;
+                if (remaining <= 0 || requested <= 0)
+                {
+                    allowed = 0;
+                    return false;
+                }
+
+                allowed = Mathf.Min(requested, remaining);
+                emittedThisFrame += allowed;
+                return true;
+            }
+
+            public void Build()
+            {
+                decalBlock = new MaterialPropertyBlock();
+                Dust = CreateDustSystem(transform);
+                Sparks = CreateSparkSystem(transform);
+                Chips = CreateChipSystem(transform);
+                BuildDecalPool();
+            }
+
+            public void SpawnCrater(Vector3 position, float radius, float duration)
+            {
+                if (decals == null || decals.Length == 0)
+                {
+                    return;
+                }
+
+                var idx = nextDecal;
+                nextDecal = (nextDecal + 1) % decals.Length;
+                ref var slot = ref decals[idx];
+                if (slot.Root == null)
+                {
+                    return;
+                }
+
+                position.y = 0.024f;
+                slot.Root.transform.SetPositionAndRotation(position, Quaternion.Euler(0f, Random.Range(0f, 360f), 0f));
+                var r = Mathf.Max(0.25f, radius);
+                slot.Root.transform.localScale = new Vector3(r * 2f, 1f, r * 2f);
+                slot.Age = 0f;
+                slot.Duration = Mathf.Max(1f, duration);
+                slot.BaseColor = ScorchColor;
+                slot.BaseAlpha = 0.52f;
+                slot.Active = true;
+                slot.Root.SetActive(true);
+                ApplyDecalColor(ref slot, slot.BaseAlpha);
+            }
+
+            private void Update()
+            {
+                if (decals == null)
+                {
+                    return;
+                }
+
+                var dt = Time.deltaTime;
+                for (var i = 0; i < decals.Length; i++)
+                {
+                    ref var slot = ref decals[i];
+                    if (!slot.Active || slot.Root == null)
+                    {
+                        continue;
+                    }
+
+                    slot.Age += dt;
+                    if (slot.Age >= slot.Duration)
+                    {
+                        slot.Active = false;
+                        slot.Root.SetActive(false);
+                        continue;
+                    }
+
+                    var fadeStart = slot.Duration * 0.65f;
+                    var alpha = slot.Age > fadeStart
+                        ? slot.BaseAlpha * (1f - Mathf.Clamp01((slot.Age - fadeStart) / Mathf.Max(0.1f, slot.Duration - fadeStart)))
+                        : slot.BaseAlpha;
+                    ApplyDecalColor(ref slot, alpha);
+                }
+            }
+
+            private void ApplyDecalColor(ref GroundDecalSlot slot, float alpha)
+            {
+                if (slot.Renderer == null)
+                {
+                    return;
+                }
+
+                var c = slot.BaseColor;
+                c.a = alpha;
+                slot.Renderer.GetPropertyBlock(decalBlock);
+                decalBlock.SetColor(ColorId, c);
+                slot.Renderer.SetPropertyBlock(decalBlock);
+            }
+
+            private void BuildDecalPool()
+            {
+                var shader = Resources.Load<Shader>("GroundContactShadow")
+                             ?? Shader.Find("TowerDefense/GroundContactShadow")
+                             ?? Shader.Find("Sprites/Default");
+                var mat = shader != null
+                    ? new Material(shader) { name = "EarthyCraterDecal", enableInstancing = true }
+                    : BootstrapMaterials.GetUnlit(new Color(0.11f, 0.08f, 0.06f, 0.5f));
+                mat.SetColor(ColorId, new Color(0.11f, 0.08f, 0.06f, 0.52f));
+
+                decals = new GroundDecalSlot[MaxGroundDecals];
+                for (var i = 0; i < MaxGroundDecals; i++)
+                {
+                    var go = new GameObject($"CraterDecal_{i}");
+                    go.transform.SetParent(transform, false);
+                    go.AddComponent<MeshFilter>().sharedMesh = LowPolyShapes.Disc;
+                    var rend = go.AddComponent<MeshRenderer>();
+                    rend.sharedMaterial = mat;
+                    rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    rend.receiveShadows = false;
+                    go.SetActive(false);
+                    decals[i] = new GroundDecalSlot { Root = go, Renderer = rend };
+                }
+            }
+
+            private static ParticleSystem CreateDustSystem(Transform parent)
+            {
+                var go = new GameObject("PooledDust");
+                go.transform.SetParent(parent, false);
+                var ps = go.AddComponent<ParticleSystem>();
+                ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+                var main = ps.main;
+                main.loop = false;
+                main.playOnAwake = false;
+                main.simulationSpace = ParticleSystemSimulationSpace.World;
+                main.maxParticles = 400;
+                main.startLifetime = 0.65f;
+                main.startSpeed = 0f;
+                main.startSize = 0.7f;
+                main.gravityModifier = -0.06f;
+                var emission = ps.emission;
+                emission.enabled = false;
+                var shape = ps.shape;
+                shape.enabled = false;
+
+                var sizeOverLife = ps.sizeOverLifetime;
+                sizeOverLife.enabled = true;
+                sizeOverLife.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(
+                    new Keyframe(0f, 0.55f),
+                    new Keyframe(0.35f, 1.25f),
+                    new Keyframe(1f, 1.75f)));
+
+                var colOverLife = ps.colorOverLifetime;
+                colOverLife.enabled = true;
+                var grad = new Gradient();
+                grad.SetKeys(
+                    new[] { new GradientColorKey(DustColor, 0f), new GradientColorKey(new Color(0.70f, 0.63f, 0.52f), 1f) },
+                    new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(0.68f, 0.14f), new GradientAlphaKey(0.42f, 0.55f), new GradientAlphaKey(0f, 1f) });
+                colOverLife.color = grad;
+
+                var velDrag = ps.limitVelocityOverLifetime;
+                velDrag.enabled = true;
+                velDrag.dampen = 0.08f;
+                velDrag.limit = 1.2f;
+
+                var shader = Shader.Find("Legacy Shaders/Particles/Alpha Blended") ?? Shader.Find("Sprites/Default");
+                var mat = shader != null
+                    ? new Material(shader) { name = "PooledDustMat", mainTexture = MammothVisual.SoftPuff() }
+                    : BootstrapMaterials.GetUnlit(DustColor);
+                var rend = go.GetComponent<ParticleSystemRenderer>();
+                rend.sharedMaterial = mat;
+                rend.renderMode = ParticleSystemRenderMode.Billboard;
+                rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                rend.receiveShadows = false;
+                return ps;
+            }
+
+            private static ParticleSystem CreateSparkSystem(Transform parent)
+            {
+                var go = new GameObject("PooledSparks");
+                go.transform.SetParent(parent, false);
+                var ps = go.AddComponent<ParticleSystem>();
+                ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+                var main = ps.main;
+                main.loop = false;
+                main.playOnAwake = false;
+                main.simulationSpace = ParticleSystemSimulationSpace.World;
+                main.maxParticles = 240;
+                main.startLifetime = 0.28f;
+                main.startSpeed = 0f;
+                main.startSize = 0.12f;
+                main.gravityModifier = 0.75f;
+                var emission = ps.emission;
+                emission.enabled = false;
+                var shape = ps.shape;
+                shape.enabled = false;
+
+                var sizeOverLife = ps.sizeOverLifetime;
+                sizeOverLife.enabled = true;
+                sizeOverLife.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0f, 1f, 1f, 0f));
+
+                var rend = go.GetComponent<ParticleSystemRenderer>();
+                rend.renderMode = ParticleSystemRenderMode.Mesh;
+                rend.mesh = LowPolyShapes.Gem;
+                rend.sharedMaterial = BootstrapMaterials.GetUnlit(SparkColor);
+                rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                rend.receiveShadows = false;
+                return ps;
+            }
+
+            private static ParticleSystem CreateChipSystem(Transform parent)
+            {
+                var go = new GameObject("PooledChips");
+                go.transform.SetParent(parent, false);
+                var ps = go.AddComponent<ParticleSystem>();
+                ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+                var main = ps.main;
+                main.loop = false;
+                main.playOnAwake = false;
+                main.simulationSpace = ParticleSystemSimulationSpace.World;
+                main.maxParticles = 200;
+                main.startLifetime = 0.65f;
+                main.startSpeed = 0f;
+                main.startSize = 0.16f;
+                main.gravityModifier = 1.6f;
+                var emission = ps.emission;
+                emission.enabled = false;
+                var shape = ps.shape;
+                shape.enabled = false;
+
+                var sizeOverLife = ps.sizeOverLifetime;
+                sizeOverLife.enabled = true;
+                sizeOverLife.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(
+                    new Keyframe(0f, 1f),
+                    new Keyframe(0.75f, 0.9f),
+                    new Keyframe(1f, 0f)));
+
+                var rotOverLife = ps.rotationOverLifetime;
+                rotOverLife.enabled = true;
+                rotOverLife.z = new ParticleSystem.MinMaxCurve(-8f, 8f);
+
+                var rend = go.GetComponent<ParticleSystemRenderer>();
+                rend.renderMode = ParticleSystemRenderMode.Mesh;
+                rend.mesh = LowPolyShapes.Gem;
+                rend.sharedMaterial = BootstrapMaterials.Get(RockColor);
+                rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                rend.receiveShadows = false;
+                return ps;
+            }
+        }
+
+        private static WorldFxPool pool;
+        private static Material firePatchGlowMaterial;
+
+        private static WorldFxPool EnsurePool()
+        {
+            if (pool != null)
+            {
+                return pool;
+            }
+
+            var go = new GameObject("WorldFxPool");
+            DontDestroyOnLoad(go);
+            pool = go.AddComponent<WorldFxPool>();
+            pool.Build();
+            return pool;
+        }
+
+        /// <summary>Emits soft warm earth dust puffs via the pooled world ParticleSystem (0 GC).</summary>
+        public static void SpawnDustPuff(Vector3 position, Vector3 velocity, float size = 0.65f, int count = 1)
+        {
+            if (EffectsQuality.SkipAnimations || count <= 0)
+            {
+                return;
+            }
+
+            var scaledCount = EffectsQuality.Pieces(count, keepOneAtMinimal: count == 1);
+            if (scaledCount <= 0)
+            {
+                return;
+            }
+
+            var fx = EnsurePool();
+            if (fx == null || fx.Dust == null || !fx.TryConsumeEmission(scaledCount, out var allowed))
+            {
+                return;
+            }
+
+            for (var i = 0; i < allowed; i++)
+            {
+                var jitter = new Vector3(Random.Range(-0.18f, 0.18f), Random.Range(0f, 0.1f), Random.Range(-0.18f, 0.18f));
+                var velJitter = new Vector3(Random.Range(-0.45f, 0.45f), Random.Range(0.2f, 0.65f), Random.Range(-0.45f, 0.45f));
+                var emit = new ParticleSystem.EmitParams
+                {
+                    position = position + jitter,
+                    velocity = velocity + velJitter,
+                    startSize = size * Random.Range(0.75f, 1.25f),
+                    startLifetime = Random.Range(0.42f, 0.78f),
+                    rotation = Random.Range(0f, 360f),
+                    angularVelocity = Random.Range(-45f, 45f)
+                };
+                fx.Dust.Emit(emit, 1);
+            }
+        }
+
+        /// <summary>Emits an expanding radial ring of warm earth dust puffs (0 GC).</summary>
+        public static void SpawnDustRing(Vector3 center, float radius, int count = 10)
+        {
+            if (EffectsQuality.SkipAnimations || count <= 0)
+            {
+                return;
+            }
+
+            var scaledCount = EffectsQuality.Pieces(count);
+            if (scaledCount <= 0)
+            {
+                return;
+            }
+
+            var fx = EnsurePool();
+            if (fx == null || fx.Dust == null || !fx.TryConsumeEmission(scaledCount, out var allowed))
+            {
+                return;
+            }
+
+            center.y = Mathf.Max(0.08f, center.y);
+            var turn = Random.Range(0f, 360f);
+            var r = Mathf.Max(0.25f, radius);
+            for (var i = 0; i < allowed; i++)
+            {
+                var angle = (turn + i * 360f / allowed + Random.Range(-10f, 10f)) * Mathf.Deg2Rad;
+                var outward = new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle));
+                var emit = new ParticleSystem.EmitParams
+                {
+                    position = center + outward * (r * 0.25f),
+                    velocity = outward * (r * Random.Range(1.2f, 2.1f)) + Vector3.up * Random.Range(0.45f, 1.15f),
+                    startSize = Mathf.Clamp(r * 0.36f, 0.35f, 1.35f) * Random.Range(0.8f, 1.2f),
+                    startLifetime = Random.Range(0.45f, 0.85f),
+                    rotation = Random.Range(0f, 360f),
+                    angularVelocity = Random.Range(-55f, 55f)
+                };
+                fx.Dust.Emit(emit, 1);
+            }
+        }
+
+        /// <summary>Emits sharp flint/armor impact sparks directed along or away from `direction` (0 GC).</summary>
+        public static void SpawnArmorSparks(Vector3 position, Vector3 direction, int count = 6)
+        {
+            if (EffectsQuality.SkipAnimations || count <= 0)
+            {
+                return;
+            }
+
+            var scaledCount = EffectsQuality.Pieces(count, keepOneAtMinimal: true);
+            if (scaledCount <= 0)
+            {
+                return;
+            }
+
+            var fx = EnsurePool();
+            if (fx == null || fx.Sparks == null || !fx.TryConsumeEmission(scaledCount, out var allowed))
+            {
+                return;
+            }
+
+            var baseDir = direction.sqrMagnitude > 0.001f ? direction.normalized : Vector3.up;
+            for (var i = 0; i < allowed; i++)
+            {
+                var scatter = (baseDir * 0.6f + Random.onUnitSphere * 0.75f + Vector3.up * 0.55f).normalized;
+                var emit = new ParticleSystem.EmitParams
+                {
+                    position = position + Vector3.up * 0.38f,
+                    velocity = scatter * Random.Range(2.4f, 5.2f),
+                    startSize = Random.Range(0.08f, 0.16f),
+                    startLifetime = Random.Range(0.16f, 0.32f),
+                    startColor = i % 2 == 0 ? SparkColor : new Color(1f, 0.98f, 0.86f, 1f)
+                };
+                fx.Sparks.Emit(emit, 1);
+            }
+        }
+
+        /// <summary>Emits tumbling low-poly rock/dirt chips (0 GC).</summary>
+        public static void SpawnRockChips(Vector3 position, Vector3 direction, int count = 6, float speed = 3.5f)
+        {
+            if (EffectsQuality.SkipAnimations || count <= 0)
+            {
+                return;
+            }
+
+            var scaledCount = EffectsQuality.Pieces(count);
+            if (scaledCount <= 0)
+            {
+                return;
+            }
+
+            var fx = EnsurePool();
+            if (fx == null || fx.Chips == null || !fx.TryConsumeEmission(scaledCount, out var allowed))
+            {
+                return;
+            }
+
+            var bias = direction.sqrMagnitude > 0.001f ? direction.normalized * 0.45f : Vector3.zero;
+            for (var i = 0; i < allowed; i++)
+            {
+                var dir = (Random.insideUnitSphere * 0.8f + bias + Vector3.up * 0.9f).normalized;
+                var emit = new ParticleSystem.EmitParams
+                {
+                    position = position + Vector3.up * 0.15f,
+                    velocity = dir * (speed * Random.Range(0.65f, 1.35f)),
+                    startSize = Random.Range(0.10f, 0.22f),
+                    startLifetime = Random.Range(0.45f, 0.85f),
+                    rotation3D = Random.rotation.eulerAngles
+                };
+                fx.Chips.Emit(emit, 1);
+            }
+        }
+
+        /// <summary>Places a pooled, smoothly fading earthy scorch/crater decal on the ground (no blood).</summary>
+        public static void SpawnGroundCrater(Vector3 position, float radius, float duration = 9f)
+        {
+            if (EffectsQuality.SkipAnimations || EffectsQuality.Current == EffectsQuality.Level.Minimal)
+            {
+                return;
+            }
+
+            var fx = EnsurePool();
+            fx?.SpawnCrater(position, radius, duration);
+        }
 
         private struct Part
         {
@@ -49,7 +510,7 @@ namespace TowerDefense.Runtime
         /// The rock's quake: a shock ring runs out over the ground, cracks open from the middle and
         /// dust jumps up around it; the cracks stay a moment, then close.
         /// </summary>
-        public static void SpawnQuake(Vector3 center, float radius)
+        public static void SpawnQuake(Vector3 center, float radius, bool playAudio = true)
         {
             if (EffectsQuality.SkipAnimations)
             {
@@ -57,7 +518,14 @@ namespace TowerDefense.Runtime
             }
 
             QuakesShown++;
-            GameAudio.PlayRockQuake();
+            if (playAudio)
+            {
+                GameAudio.PlayRockQuake(center);
+            }
+            DynamicLightManager.Flash(center + Vector3.up * 0.6f, new Color(1f, 0.72f, 0.34f), Mathf.Max(3.2f, radius * 1.4f), 0.95f, 0.24f);
+            SpawnGroundCrater(center, radius * 0.65f, 10f);
+            SpawnDustRing(center, radius, 14);
+            SpawnRockChips(center, Vector3.up, 8, 4.2f);
             center.y = 0f;
             var effect = Create("RockQuake", center, 1.6f);
             const int ringPieces = 28;
@@ -97,7 +565,7 @@ namespace TowerDefense.Runtime
                 }
             }
 
-            effect.AddDust(Vector3.zero, radius * 0.55f, radius * 1.05f, EffectsQuality.Pieces(14), 0.32f, 0.75f);
+            // Dust ring is emitted via pooled particle system above.
         }
 
         /// <summary>
@@ -114,6 +582,44 @@ namespace TowerDefense.Runtime
             FirePatchesShown++;
             position.y = 0f;
             var effect = Create("FireTrail", position, seconds);
+            var glowShader = Shader.Find("TowerDefense/StyleGlow");
+            if (glowShader != null)
+            {
+                if (firePatchGlowMaterial == null)
+                {
+                    firePatchGlowMaterial = new Material(glowShader) { name = "FirePatchGlow" };
+                    firePatchGlowMaterial.SetColor("_Color", new Color(1f, 0.45f, 0.10f, 0.48f));
+                    firePatchGlowMaterial.SetFloat("_Flicker", 0.26f);
+                }
+
+                var glow = new GameObject("FireGlow");
+                glow.transform.SetParent(effect.transform, false);
+                glow.transform.localPosition = Vector3.up * 0.03f;
+                glow.AddComponent<MeshFilter>().sharedMesh = LowPolyShapes.Disc;
+                var glowRend = glow.AddComponent<MeshRenderer>();
+                glowRend.sharedMaterial = firePatchGlowMaterial;
+                glowRend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                glowRend.receiveShadows = false;
+                effect.parts.Add(new Part
+                {
+                    Transform = glow.transform,
+                    From = Vector3.up * 0.03f,
+                    To = Vector3.up * 0.03f,
+                    ScaleFrom = Vector3.one * (radius * 2.2f),
+                    ScaleTo = Vector3.one * (radius * 2.6f),
+                    Duration = 0.25f,
+                    FadeOut = 0.7f
+                });
+            }
+
+            DynamicLightManager.RegisterEmitter(
+                effect.transform,
+                Vector3.up * 0.45f,
+                new Color(1f, 0.48f, 0.14f),
+                radius: Mathf.Max(2.6f, radius * 2.4f),
+                intensity: 0.62f,
+                flickerAmount: 0.24f,
+                flickerSpeed: 9.5f);
             var scorch = effect.AddMesh(LowPolyShapes.Disc, ScorchColor, true);
             scorch.localRotation = Quaternion.Euler(0f, Random.Range(0f, 360f), 0f);
             effect.parts.Add(new Part
@@ -165,15 +671,10 @@ namespace TowerDefense.Runtime
             }
 
             BurstsShown++;
-            var puffs = EffectsQuality.Pieces(12);
-            if (puffs <= 0)
-            {
-                return;
-            }
-
             center.y = 0f;
-            var effect = Create("RockShatterBurst", center, 0.8f);
-            effect.AddDust(Vector3.up * 0.3f, 0.2f, 1.3f, puffs, 0.35f, 0.7f);
+            SpawnDustRing(center + Vector3.up * 0.2f, 1.35f, 12);
+            SpawnRockChips(center, Vector3.up, 7, 3.8f);
+            DynamicLightManager.Flash(center + Vector3.up * 0.45f, new Color(1f, 0.78f, 0.42f), 3.4f, 0.65f, 0.16f);
         }
 
         /// <summary>
@@ -219,7 +720,9 @@ namespace TowerDefense.Runtime
                 effect.AddCrack(Vector3.zero, outward, radius * Random.Range(0.4f, 0.7f), 0.06f, 0f);
             }
 
-            effect.AddDust(Vector3.up * 0.05f, radius * 0.3f, radius, EffectsQuality.Pieces(12), 0.26f, 0.6f);
+            SpawnDustRing(center, radius, 12);
+            SpawnGroundCrater(center, radius * 0.45f, 7f);
+            DynamicLightManager.Flash(center + Vector3.up * 0.4f, new Color(1f, 0.86f, 0.48f), Mathf.Max(2.4f, radius * 1.3f), 0.75f, 0.16f);
         }
 
         /// <summary>
@@ -235,7 +738,10 @@ namespace TowerDefense.Runtime
 
             BurstsShown++;
             position.y = 0f;
-            var effect = Create("SpearCrit", position + Vector3.up * 0.45f, 0.35f);
+            SpawnArmorSparks(position, Vector3.up, 8);
+            SpawnDustPuff(position + Vector3.up * 0.15f, Vector3.up * 0.6f, 0.55f, 2);
+            DynamicLightManager.Flash(position + Vector3.up * 0.5f, new Color(1f, 0.45f, 0.22f), 2.8f, 0.85f, 0.16f);
+            var effect = Create("SpearCrit", position + Vector3.up * 0.45f, 0.24f);
             var core = effect.AddMesh(LowPolyShapes.Puff, new Color(0.95f, 0.14f, 0.1f, 1f), true);
             core.localRotation = Random.rotation;
             effect.parts.Add(new Part
@@ -248,23 +754,6 @@ namespace TowerDefense.Runtime
                 Duration = 0.22f,
                 Vanish = true
             });
-            var sparks = EffectsQuality.Pieces(7);
-            for (var i = 0; i < sparks; i++)
-            {
-                var spark = effect.AddMesh(LowPolyShapes.Gem, new Color(1f, 0.45f, 0.3f, 1f), true);
-                var direction = (Random.onUnitSphere + Vector3.up * 0.6f).normalized;
-                spark.localRotation = Quaternion.LookRotation(direction);
-                effect.parts.Add(new Part
-                {
-                    Transform = spark,
-                    From = direction * 0.1f,
-                    To = direction * Random.Range(0.6f, 0.95f),
-                    ScaleFrom = new Vector3(0.07f, 0.07f, 0.22f),
-                    ScaleTo = new Vector3(0.02f, 0.02f, 0.08f),
-                    Duration = 0.3f,
-                    Vanish = true
-                });
-            }
         }
 
         /// <summary>Short crisp white-gold flash and warm sparks on spear/weapon hit.</summary>
@@ -276,7 +765,14 @@ namespace TowerDefense.Runtime
             }
 
             position.y = 0f;
-            var effect = Create("ImpactFlash", position + Vector3.up * 0.42f, 0.26f);
+            SpawnArmorSparks(position, Vector3.up, special ? 6 : 3);
+            DynamicLightManager.Flash(
+                position + Vector3.up * 0.45f,
+                special ? new Color(1f, 0.85f, 0.42f) : new Color(1f, 0.94f, 0.78f),
+                special ? 2.5f : 1.7f,
+                special ? 0.72f : 0.42f,
+                0.12f);
+            var effect = Create("ImpactFlash", position + Vector3.up * 0.42f, 0.16f);
             var flashColor = special ? new Color(1f, 0.88f, 0.45f, 1f) : new Color(1f, 0.96f, 0.84f, 1f);
             var flash = effect.AddMesh(LowPolyShapes.Gem, flashColor, unlit: true);
             flash.localRotation = Random.rotation;
@@ -290,24 +786,6 @@ namespace TowerDefense.Runtime
                 Duration = 0.14f,
                 Vanish = true
             });
-
-            var sparkCount = EffectsQuality.Pieces(special ? 6 : 3);
-            for (var i = 0; i < sparkCount; i++)
-            {
-                var spark = effect.AddMesh(LowPolyShapes.Gem, ShockColor, unlit: true);
-                var dir = (Random.onUnitSphere + Vector3.up * 0.7f).normalized;
-                spark.localRotation = Quaternion.LookRotation(dir);
-                effect.parts.Add(new Part
-                {
-                    Transform = spark,
-                    From = dir * 0.08f,
-                    To = dir * Random.Range(0.45f, 0.85f),
-                    ScaleFrom = new Vector3(0.05f, 0.05f, 0.16f),
-                    ScaleTo = new Vector3(0.01f, 0.01f, 0.04f),
-                    Duration = 0.22f,
-                    Vanish = true
-                });
-            }
         }
 
         /// <summary>Spectacular green healing explosion emitted by a Shaman.</summary>
@@ -319,7 +797,8 @@ namespace TowerDefense.Runtime
             }
 
             BurstsShown++;
-            GameAudio.PlayShamanHeal();
+            GameAudio.PlayShamanHeal(center);
+            DynamicLightManager.Flash(center + Vector3.up * 0.9f, new Color(0.28f, 1f, 0.52f), Mathf.Max(3.0f, radius * 1.3f), 0.85f, 0.28f);
             center.y = 0f;
             var effect = Create("ShamanHealPulse", center + Vector3.up * 0.08f, 0.78f);
             var targetRadius = Mathf.Max(0.8f, radius);
@@ -451,6 +930,9 @@ namespace TowerDefense.Runtime
 
             var dir = delta / dist;
             var mid = (crystalStart + targetHit) * 0.5f;
+            GameAudio.PlayShamanZap(crystalStart);
+            DynamicLightManager.Flash(crystalStart, new Color(0.42f, 0.92f, 1f), 2.4f, 0.65f, 0.16f);
+            DynamicLightManager.Flash(targetHit, new Color(0.42f, 0.92f, 1f), 2.8f, 0.78f, 0.18f);
             var effect = Create("ShamanLaser", Vector3.zero, 0.34f);
 
             // 1. Muzzle charge flash at the staff's crystal tip.
@@ -550,15 +1032,8 @@ namespace TowerDefense.Runtime
             }
 
             BurstsShown++;
-            var puffs = EffectsQuality.Pieces(7);
-            if (puffs <= 0)
-            {
-                return;
-            }
-
-            position.y = 0f;
-            var effect = Create("HitPuff", position, 0.45f);
-            effect.AddDust(Vector3.up * 0.05f, 0.1f * size, 0.65f * size, puffs, 0.2f * size, 0.45f);
+            position.y = 0.08f;
+            SpawnDustRing(position, Mathf.Max(0.35f, 0.65f * size), 7);
         }
 
         /// <summary>A chunk of rock that tumbles as it flies (the shattering rock's shards).</summary>
@@ -784,31 +1259,6 @@ namespace TowerDefense.Runtime
                 Duration = 0.16f,
                 FadeOut = 0.45f
             });
-        }
-
-        // Dust puffs thrown out from the middle and up, shrinking away.
-        private void AddDust(Vector3 origin, float fromRadius, float toRadius, int puffs, float size, float seconds)
-        {
-            var turn = Random.Range(0f, 360f);
-            for (var i = 0; i < puffs; i++)
-            {
-                var angle = (turn + i * 360f / puffs + Random.Range(-12f, 12f)) * Mathf.Deg2Rad;
-                var outward = new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle));
-                // A low-poly puff (user, 2026-11-12), not a cube.
-                var puff = AddMesh(LowPolyShapes.Puff, DustColor);
-                puff.localRotation = Random.rotation;
-                var puffSize = size * Random.Range(0.75f, 1.25f);
-                parts.Add(new Part
-                {
-                    Transform = puff,
-                    From = origin + outward * fromRadius,
-                    To = origin + outward * toRadius * Random.Range(0.8f, 1.1f) + Vector3.up * size * Random.Range(1f, 2.5f),
-                    ScaleFrom = Vector3.one * puffSize,
-                    ScaleTo = Vector3.zero,
-                    Duration = seconds * Random.Range(0.8f, 1f),
-                    Spin = new Vector3(0f, Random.Range(-120f, 120f), 0f)
-                });
-            }
         }
 
         private void Update()

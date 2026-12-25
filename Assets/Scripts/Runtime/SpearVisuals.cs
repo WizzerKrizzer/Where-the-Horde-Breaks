@@ -4,27 +4,22 @@ using UnityEngine.Rendering;
 
 namespace TowerDefense.Runtime
 {
-    // Greybox effects of the Spear Throwers (user, 2026-11-08): the dust a throw raises around the
-    // hunter, the spear left standing in the ground, and the red flash of a big-game hit. Plain
-    // primitives that grow and shrink (no fades), until the real art comes. Sizes are TEMPORARY.
     internal sealed class SpearVisuals : MonoBehaviour
     {
-        private const int DustPuffs = 10;
-        private const float DustSeconds = 0.7f;
         private const float StuckSpearSeconds = 4f;
         private const float StuckSpearSinkSeconds = 0.5f;
-        private const float StuckSpearLength = 1.1f;
-        private const float StuckSpearTiltDegrees = 35f;
+        private const float StuckSpearTiltDegrees = 55f;
+        private const float StuckBuryDepth = 0.24f;
         private const int MaximumStuckSpears = 40;
         private const float HeavyFlashSeconds = 0.22f;
 
-        private static readonly List<GameObject> StuckSpears = new();
-        private static readonly Color DustColor = PlaceholderPalette.Grey(.72f);
+        private static readonly List<SpearVisuals> ActiveStuckSpears = new();
+        private static readonly Queue<SpearVisuals> StuckSpearPool = new();
         private static readonly Color HeavyFlashColor = new(0.92f, 0.16f, 0.12f, 1f);
+        private static Material poisonedSpearMaterial;
 
         private enum Kind
         {
-            Dust,
             StuckSpear,
             HeavyFlash
         }
@@ -32,16 +27,28 @@ namespace TowerDefense.Runtime
         private Kind kind;
         private float elapsed;
         private float lifetime;
-        private Transform[] parts;
-        private Vector3[] partStart;
-        private Vector3[] partEnd;
-        private Vector3[] partScale;
+        private Transform model;
+        private Renderer modelRenderer;
+        private Vector3 stuckPosition;
+        private bool active;
 
         public static int DustCloudsSpawned { get; private set; }
         public static int SpearsStuck { get; private set; }
         public static int HeavyFlashesSpawned { get; private set; }
 
-        // A ring of dust puffs around the hunter's feet that rolls outward and up, then shrinks away.
+        private static Material GetPoisonedSpearMaterial()
+        {
+            if (poisonedSpearMaterial != null)
+            {
+                return poisonedSpearMaterial;
+            }
+
+            poisonedSpearMaterial = new Material(SpearModel.Material) { name = "StuckPoisonedSpear" };
+            poisonedSpearMaterial.SetColor("_Color", new Color(0.55f, 0.92f, 0.38f, 1f));
+            return poisonedSpearMaterial;
+        }
+
+        // Pooled dust kick around the hunter's feet on spear throw.
         public static void SpawnThrowDust(Vector3 feet)
         {
             if (EffectsQuality.SkipAnimations)
@@ -50,39 +57,10 @@ namespace TowerDefense.Runtime
             }
 
             DustCloudsSpawned++;
-            var puffs = EffectsQuality.Pieces(DustPuffs);
-            if (puffs <= 0)
-            {
-                return;
-            }
-
-            var go = new GameObject("SpearThrowDust");
-            go.transform.position = feet;
-            var visual = go.AddComponent<SpearVisuals>();
-            visual.kind = Kind.Dust;
-            visual.lifetime = DustSeconds;
-            visual.parts = new Transform[puffs];
-            visual.partStart = new Vector3[puffs];
-            visual.partEnd = new Vector3[puffs];
-            visual.partScale = new Vector3[puffs];
-            var turn = Random.Range(0f, 360f);
-            for (var i = 0; i < puffs; i++)
-            {
-                var angle = (turn + i * 360f / puffs + Random.Range(-12f, 12f)) * Mathf.Deg2Rad;
-                var outward = new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle));
-                var puff = CreatePart(go.transform, PrimitiveType.Cube, DustColor);
-                visual.parts[i] = puff;
-                visual.partStart[i] = outward * 0.22f + Vector3.up * 0.06f;
-                visual.partEnd[i] = outward * Random.Range(0.9f, 1.35f) + Vector3.up * Random.Range(0.25f, 0.6f);
-                visual.partScale[i] = Vector3.one * Random.Range(0.18f, 0.3f);
-                puff.localPosition = visual.partStart[i];
-                puff.localRotation = Quaternion.Euler(0f, Random.Range(0f, 90f), 0f);
-                puff.localScale = visual.partScale[i];
-            }
+            SpecialEffectVisuals.SpawnDustPuff(feet + Vector3.up * 0.08f, Vector3.up * 0.55f, 0.52f, 5);
         }
 
-        // The spear left in the ground where it stopped, leaning back along its flight; it stands a
-        // few seconds, then sinks away.
+        // Pooled textured SpearModel stuck in the ground with a 0.25s damped 70 rad/s bite-in shudder.
         public static void SpawnStuckSpear(Vector3 groundPoint, Vector3 flightDirection, Color color)
         {
             if (EffectsQuality.SkipAnimations)
@@ -99,33 +77,79 @@ namespace TowerDefense.Runtime
 
             SpearsStuck++;
             groundPoint.y = 0f;
-            var go = new GameObject("StuckSpear");
-            go.transform.position = groundPoint;
-            var visual = go.AddComponent<SpearVisuals>();
-            visual.kind = Kind.StuckSpear;
-            visual.lifetime = StuckSpearSeconds;
-            var shaft = CreatePart(go.transform, PrimitiveType.Cube, color);
-            // The tip points down along the flight, buried a little; the shaft leans back toward the thrower.
-            var pointing = Quaternion.LookRotation(flightDirection, Vector3.up) * Quaternion.Euler(90f - StuckSpearTiltDegrees, 0f, 0f);
-            shaft.localRotation = pointing;
-            shaft.localScale = new Vector3(0.06f, 0.06f, StuckSpearLength);
-            var along = pointing * Vector3.forward;
-            shaft.localPosition = -along * (StuckSpearLength * 0.5f - 0.12f);
-            visual.parts = new[] { shaft };
-            visual.partStart = new[] { shaft.localPosition };
-            visual.partEnd = new[] { shaft.localPosition + along * StuckSpearLength * 0.9f };
 
-            StuckSpears.RemoveAll(item => item == null);
-            StuckSpears.Add(go);
-            while (StuckSpears.Count > MaximumStuckSpears)
+            var visual = RentStuckSpear();
+            visual.kind = Kind.StuckSpear;
+            visual.elapsed = 0f;
+            visual.lifetime = StuckSpearSeconds;
+            visual.active = true;
+
+            var isPoisoned = color.g > color.r + 0.15f && color.g > color.b + 0.15f;
+            if (visual.modelRenderer != null)
             {
-                var oldest = StuckSpears[0];
-                StuckSpears.RemoveAt(0);
+                visual.modelRenderer.sharedMaterial = isPoisoned ? GetPoisonedSpearMaterial() : SpearModel.Material;
+            }
+
+            // Tip points down along flight, buried into ground; shaft leans back toward the thrower.
+            var pointing = Quaternion.LookRotation(flightDirection, Vector3.up) * Quaternion.Euler(StuckSpearTiltDegrees, 0f, 0f);
+            var down = pointing * Vector3.forward;
+            visual.stuckPosition = groundPoint + down * (StuckBuryDepth / Mathf.Max(0.1f, -down.y));
+            visual.transform.SetPositionAndRotation(visual.stuckPosition, pointing);
+            if (visual.model != null)
+            {
+                visual.model.localRotation = Quaternion.identity;
+            }
+            visual.gameObject.SetActive(true);
+
+            SpecialEffectVisuals.SpawnRockChips(groundPoint + Vector3.up * 0.05f, -flightDirection, 4, 2.8f);
+            SpecialEffectVisuals.SpawnDustPuff(groundPoint + Vector3.up * 0.05f, Vector3.up * 0.45f, 0.42f, 2);
+
+            ActiveStuckSpears.RemoveAll(item => item == null || !item.active);
+            ActiveStuckSpears.Add(visual);
+            while (ActiveStuckSpears.Count > MaximumStuckSpears)
+            {
+                var oldest = ActiveStuckSpears[0];
+                ActiveStuckSpears.RemoveAt(0);
                 if (oldest != null)
                 {
-                    Destroy(oldest);
+                    oldest.ReleaseStuckSpear();
                 }
             }
+        }
+
+        private static SpearVisuals RentStuckSpear()
+        {
+            while (StuckSpearPool.Count > 0)
+            {
+                var pooled = StuckSpearPool.Dequeue();
+                if (pooled != null)
+                {
+                    return pooled;
+                }
+            }
+
+            var go = new GameObject("StuckSpear");
+            var visual = go.AddComponent<SpearVisuals>();
+            visual.model = SpearModel.Create(go.transform, "Spear");
+            visual.model.localScale = Vector3.one * 0.92f;
+            visual.modelRenderer = visual.model.GetComponent<Renderer>();
+            if (visual.modelRenderer != null)
+            {
+                visual.modelRenderer.shadowCastingMode = ShadowCastingMode.On;
+            }
+            return visual;
+        }
+
+        private void ReleaseStuckSpear()
+        {
+            if (!active)
+            {
+                return;
+            }
+
+            active = false;
+            gameObject.SetActive(false);
+            StuckSpearPool.Enqueue(this);
         }
 
         // A short red burst on a heavy goblin hit by the big-game hunters.
@@ -137,14 +161,8 @@ namespace TowerDefense.Runtime
             }
 
             HeavyFlashesSpawned++;
-            var go = new GameObject("SpearHeavyHitFlash");
-            go.transform.position = position + Vector3.up * 0.55f;
-            var visual = go.AddComponent<SpearVisuals>();
-            visual.kind = Kind.HeavyFlash;
-            visual.lifetime = HeavyFlashSeconds;
-            var flash = CreatePart(go.transform, PrimitiveType.Sphere, HeavyFlashColor);
-            flash.localScale = Vector3.one * 0.9f;
-            visual.parts = new[] { flash };
+            SpecialEffectVisuals.SpawnCritBurst(position);
+            DynamicLightManager.Flash(position + Vector3.up * 0.7f, HeavyFlashColor, 3.2f, 1.35f, HeavyFlashSeconds);
         }
 
         // The physics module is not in the project, so colliders are found by their type name.
@@ -168,55 +186,30 @@ namespace TowerDefense.Runtime
             HeavyFlashesSpawned = 0;
         }
 
-        private static Transform CreatePart(Transform parent, PrimitiveType type, Color color)
-        {
-            var part = GameObject.CreatePrimitive(type);
-            RemoveColliders(part);
-
-            part.transform.SetParent(parent, false);
-            var renderer = part.GetComponent<Renderer>();
-            renderer.sharedMaterial = BootstrapMaterials.GetUnlit(color);
-            renderer.shadowCastingMode = type == PrimitiveType.Cube && color != DustColor ? ShadowCastingMode.On : ShadowCastingMode.Off;
-            renderer.receiveShadows = false;
-            return part.transform;
-        }
-
         private void Update()
         {
-            elapsed += Time.deltaTime;
-            var t = Mathf.Clamp01(elapsed / Mathf.Max(0.01f, lifetime));
-            switch (kind)
+            if (!active || kind != Kind.StuckSpear)
             {
-                case Kind.Dust:
-                {
-                    var travel = 1f - (1f - t) * (1f - t) * (1f - t);
-                    // Grows a little as it billows, then shrinks away over the last 45%.
-                    var size = t < 0.55f ? Mathf.Lerp(1f, 1.6f, t / 0.55f) : Mathf.Lerp(1.6f, 0f, (t - 0.55f) / 0.45f);
-                    for (var i = 0; i < parts.Length; i++)
-                    {
-                        parts[i].localPosition = Vector3.LerpUnclamped(partStart[i], partEnd[i], travel);
-                        parts[i].localScale = partScale[i] * size;
-                    }
-                    break;
-                }
-                case Kind.StuckSpear:
-                {
-                    var sinkStart = 1f - StuckSpearSinkSeconds / lifetime;
-                    if (t > sinkStart)
-                    {
-                        var sink = (t - sinkStart) / (1f - sinkStart);
-                        parts[0].localPosition = Vector3.Lerp(partStart[0], partEnd[0], sink * sink);
-                    }
-                    break;
-                }
-                case Kind.HeavyFlash:
-                    parts[0].localScale = Vector3.one * Mathf.Lerp(0.9f, 1.5f, t) * (1f - t * t);
-                    break;
+                return;
             }
 
-            if (t >= 1f)
+            elapsed += Time.deltaTime;
+            if (model != null)
             {
-                Destroy(gameObject);
+                // 0.25s damped 70 rad/s shaft vibration as the spear bites into the ground.
+                var shake = elapsed < 0.25f ? Mathf.Sin(elapsed * 70f) * (0.25f - elapsed) * 14f : 0f;
+                model.localRotation = Quaternion.Euler(shake, 0f, 0f);
+            }
+
+            var sinkStart = Mathf.Max(0.1f, lifetime - StuckSpearSinkSeconds);
+            if (elapsed > sinkStart)
+            {
+                var sink = Mathf.Clamp01((elapsed - sinkStart) / StuckSpearSinkSeconds);
+                transform.position = stuckPosition + transform.forward * (SpearModel.Length * 0.92f * sink * sink);
+                if (sink >= 1f)
+                {
+                    ReleaseStuckSpear();
+                }
             }
         }
     }

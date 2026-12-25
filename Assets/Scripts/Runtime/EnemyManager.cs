@@ -809,7 +809,12 @@ namespace TowerDefense.Runtime
             float burnDamagePerTick = 0f,
             float burnTicksPerSecond = 0f,
             float burnDuration = 0f,
-            int maxBurnStacks = 0)
+            int maxBurnStacks = 0,
+            float launch = 0f,
+            Vector3? pushAxis = null,
+            float pushForward = 1f,
+            bool canHitFlying = true,
+            Action<float> onDealt = null)
         {
             return DamageAndKnockbackInRadiusInternal(
                 center,
@@ -823,7 +828,15 @@ namespace TowerDefense.Runtime
                 burnTicksPerSecond,
                 burnDuration,
                 maxBurnStacks,
-                0f);
+                0f,
+                launch,
+                0,
+                0f,
+                false,
+                pushAxis,
+                pushForward,
+                canHitFlying,
+                onDealt);
         }
 
         public float DamageAndKnockbackInRadius(
@@ -837,7 +850,11 @@ namespace TowerDefense.Runtime
             float launch = 0f,
             int reportId = 0,
             float maxPushMass = 0f,
-            bool ignoreArmor = false)
+            bool ignoreArmor = false,
+            Vector3? pushAxis = null,
+            float pushForward = 1f,
+            bool canHitFlying = true,
+            Action<float> onDealt = null)
         {
             return DamageAndKnockbackInRadiusInternal(
                 center,
@@ -855,7 +872,11 @@ namespace TowerDefense.Runtime
                 launch,
                 reportId,
                 maxPushMass,
-                ignoreArmor);
+                ignoreArmor,
+                pushAxis,
+                pushForward,
+                canHitFlying,
+                onDealt);
         }
 
         // Nothing pushes an enemy that cannot be pushed (the boss); maxPushMass > 0 also spares the
@@ -966,7 +987,11 @@ namespace TowerDefense.Runtime
             float launch = 0f,
             int reportId = 0,
             float maxPushMass = 0f,
-            bool ignoreArmor = false)
+            bool ignoreArmor = false,
+            Vector3? pushAxis = null,
+            float pushForward = 1f,
+            bool canHitFlying = true,
+            Action<float> onDealt = null)
         {
             if (hordePrototype != null && hordePrototype.IsRunning)
             {
@@ -986,7 +1011,11 @@ namespace TowerDefense.Runtime
                     reportId,
                     maxPushMass,
                     ignoreArmor,
-                    burnSource != null ? burnSource.RecordDamage : null);
+                    burnSource != null ? burnSource.RecordDamage : null,
+                    pushAxis,
+                    pushForward,
+                    canHitFlying,
+                    onDealt);
             }
 
             if (reportId != 0)
@@ -1099,10 +1128,10 @@ namespace TowerDefense.Runtime
         }
 
         // `from`: where the blow came from, so a kill falls away from it.
-        public float DamageHordeTarget(int targetIndex, float damage, Vector3? from = null, bool ignoreArmor = false)
+        public float DamageHordeTarget(int targetIndex, float damage, Vector3? from = null, bool ignoreArmor = false, float knockback = 0f, float lift = 0f)
         {
             return hordePrototype != null && hordePrototype.IsRunning
-                ? hordePrototype.DamageTarget(targetIndex, damage, from, ignoreArmor)
+                ? hordePrototype.DamageTarget(targetIndex, damage, from, ignoreArmor, knockback, lift)
                 : 0f;
         }
 
@@ -1111,10 +1140,10 @@ namespace TowerDefense.Runtime
             return hordePrototype != null && hordePrototype.IsRunning && hordePrototype.TryReserveDamage(targetIndex, damage);
         }
 
-        public float ResolveReservedHordeDamage(int targetIndex, float damage, Vector3? from = null)
+        public float ResolveReservedHordeDamage(int targetIndex, float damage, Vector3? from = null, float knockback = 0f, float lift = 0f)
         {
             return hordePrototype != null && hordePrototype.IsRunning
-                ? hordePrototype.ResolveReservedDamage(targetIndex, damage, from)
+                ? hordePrototype.ResolveReservedDamage(targetIndex, damage, from, knockback, lift)
                 : 0f;
         }
 

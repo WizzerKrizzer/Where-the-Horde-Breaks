@@ -97,12 +97,15 @@ namespace TowerDefense.Runtime
         }
 
         private EnemyManager enemies;
+        private HordeEnemyManager horde;
         private PathRoute route;
         private Settings settings;
         private Action<float> reportDamage;
         private Transform ball;
+        private Transform dropShadow;
         private State state;
         private float timer;
+        private float rollFxTimer;
         private Vector3 dropPoint;
         private Vector3 lateralOffset;
         private float distance;
@@ -141,6 +144,9 @@ namespace TowerDefense.Runtime
         private void Begin(EnemyManager enemyManager, Vector3 point, Vector3 drag, Settings rockSettings, Action<float> damageReport)
         {
             enemies = enemyManager;
+            horde = enemyManager != null
+                ? (enemyManager.GetComponent<HordeEnemyManager>() ?? FindObjectOfType<HordeEnemyManager>())
+                : null;
             route = enemyManager != null ? enemyManager.Route : null;
             settings = rockSettings;
             reportDamage = damageReport;
@@ -175,6 +181,17 @@ namespace TowerDefense.Runtime
                 fire = RockFireVisual.Attach(transform, ball, BallRadius);
             }
 
+            if (!EffectsQuality.SkipAnimations)
+            {
+                var shadowRoot = new GameObject("DropShadow").transform;
+                shadowRoot.SetParent(transform, false);
+                shadowRoot.position = new Vector3(dropPoint.x, 0f, dropPoint.z);
+                GroundContactShadow.AttachDisc(shadowRoot, Vector3.zero, 1f, 1f, 0.72f, 0.03f);
+                shadowRoot.localScale = Vector3.one * 0.35f;
+                dropShadow = shadowRoot;
+            }
+
+            GameAudio.PlayFallingWhistle(dropPoint);
             state = State.Falling;
         }
 
@@ -270,6 +287,11 @@ namespace TowerDefense.Runtime
                     timer += stepDeltaTime;
                     var t = Mathf.Clamp01(timer / FallSeconds);
                     ball.position = dropPoint + Vector3.up * (BallRadius + (FallHeight - BallRadius) * (1f - t * t));
+                    if (dropShadow != null)
+                    {
+                        var shadowRadius = Mathf.Lerp(0.35f, Mathf.Max(1.0f, settings.ImpactRadius * 0.85f), t * t);
+                        dropShadow.localScale = new Vector3(shadowRadius, 1f, shadowRadius);
+                    }
                     if (t >= 1f)
                     {
                         Impact();
@@ -296,19 +318,49 @@ namespace TowerDefense.Runtime
 
         private void Impact()
         {
-            var dealt = enemies != null
-                ? enemies.DamageAndKnockbackInRadius(dropPoint, settings.ImpactRadius, settings.ImpactDamage, 0f,
-                    settings.ImpactMaxTargets, out _)
-                : 0f;
+            if (dropShadow != null)
+            {
+                Destroy(dropShadow.gameObject);
+                dropShadow = null;
+            }
+
+            var rollAxis = RollAxis();
+            float dealt;
+            if (horde != null && horde.IsRunning)
+            {
+                dealt = horde.DamageAndKnockbackInRadius(dropPoint, settings.ImpactRadius, settings.ImpactDamage, 0f,
+                    settings.ImpactMaxTargets, out _, pushAxis: rollAxis, pushForward: 1.5f);
+            }
+            else
+            {
+                dealt = enemies != null
+                    ? enemies.DamageAndKnockbackInRadius(dropPoint, settings.ImpactRadius, settings.ImpactDamage, 0f,
+                        settings.ImpactMaxTargets, out _)
+                    : 0f;
+            }
             reportDamage?.Invoke(dealt);
             // Thrown off the way it will roll: sideways and forward, none back (user, 2026-11-09).
             enemies?.ThrowOffLine(dropPoint, settings.ImpactRadius, settings.ImpactKnockback * CrowdPushScale,
-                settings.ImpactLaunch, RollAxis());
+                settings.ImpactLaunch, rollAxis);
             if (settings.QuakeRadius > 0f && settings.QuakeSeconds > 0f)
             {
                 enemies?.StunInRadius(dropPoint, settings.QuakeRadius, settings.QuakeSeconds);
                 SpecialEffectVisuals.SpawnQuake(dropPoint, settings.QuakeRadius);
+                GameAudio.PlayRockQuake(dropPoint);
             }
+
+            var impactDir = rollAxis.sqrMagnitude > 0.01f ? rollAxis : Vector3.down;
+            SpecialEffectVisuals.SpawnDustRing(dropPoint, Mathf.Max(1.6f, settings.ImpactRadius * 0.85f), 14);
+            SpecialEffectVisuals.SpawnGroundCrater(dropPoint, Mathf.Max(1.1f, settings.ImpactRadius * 0.65f), 10f);
+            SpecialEffectVisuals.SpawnRockChips(dropPoint + Vector3.up * 0.25f, impactDir, 8, 4.2f);
+            DynamicLightManager.Flash(dropPoint + Vector3.up * 0.5f,
+                settings.FireTrail ? new Color(1f, 0.52f, 0.14f) : new Color(1f, 0.84f, 0.56f),
+                Mathf.Max(3.5f, settings.ImpactRadius * 2.2f),
+                settings.FireTrail ? 1.8f : 1.05f,
+                0.24f);
+            GroundTremor.Kick(dropPoint, impactDir, 0.42f, 0.022f);
+            TimeFeedback.Pulse(0.15f, 0.04f);
+            GameAudio.PlayRockImpact(dropPoint);
 
             state = settings.RollDistance > 0f && (rollsStraight || (route != null && route.HasUsableRoute))
                 ? State.Rolling
@@ -316,6 +368,7 @@ namespace TowerDefense.Runtime
             straightStart = dropPoint;
             timer = 0f;
             hitTimer = 0f;
+            rollFxTimer = 0f;
             nextTrailAt = 0f;
             if (state == State.Fading)
             {
@@ -349,6 +402,14 @@ namespace TowerDefense.Runtime
                 {
                     var axis = Vector3.Cross(Vector3.up, moved.normalized);
                     ball.Rotate(axis, moved.magnitude / BallRadius * Mathf.Rad2Deg, Space.World);
+                    rollFxTimer -= stepDeltaTime;
+                    if (rollFxTimer <= 0f)
+                    {
+                        rollFxTimer = 0.09f;
+                        var groundPos = new Vector3(position.x, 0.06f, position.z) - moved.normalized * (BallRadius * 0.6f);
+                        SpecialEffectVisuals.SpawnDustPuff(groundPos, -moved.normalized * 1.1f + Vector3.up * 0.7f, 0.85f, 2);
+                        SpecialEffectVisuals.SpawnRockChips(groundPos, -moved.normalized, 2, 2.6f);
+                    }
                 }
             }
 
@@ -419,6 +480,11 @@ namespace TowerDefense.Runtime
             var renderer = ball.GetComponentInChildren<Renderer>();
             var material = renderer != null && ModelMaterials.ContainsValue(renderer.sharedMaterial) ? renderer.sharedMaterial : null;
             RockDebris.Burst(ball.position, BallRadius, material);
+            GameAudio.PlayRockShatter(center);
+            if (settings.FireTrail)
+            {
+                DynamicLightManager.Flash(center + Vector3.up * 0.5f, new Color(1f, 0.48f, 0.12f), 4.5f, 1.4f, 0.22f);
+            }
             ball.localScale = Vector3.zero;
             timer = FadeSeconds;
         }
@@ -431,6 +497,11 @@ namespace TowerDefense.Runtime
             }
 
             shattered = true;
+            GameAudio.PlayRockShatter(center);
+            if (settings.FireTrail)
+            {
+                DynamicLightManager.Flash(center + Vector3.up * 0.5f, new Color(1f, 0.48f, 0.12f), 5f, 1.6f, 0.25f);
+            }
             // The rock is gone at once; the shards carry on.
             ball.localScale = Vector3.zero;
             timer = FadeSeconds;

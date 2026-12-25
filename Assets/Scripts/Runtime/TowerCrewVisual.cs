@@ -193,15 +193,103 @@ namespace TowerDefense.Runtime
         {
             public Transform Pivot;
             public GameObject Rig;
+            public Transform Spine;
             public Vector3 Seat;
             public float Yaw;
             public float TargetYaw;
+            public float FootLockYaw;
             public bool Throwing;
             public float Time;
             public float IdleTime;
+            public float LungeTimer;
             // The way he faces at rest, and his own beat for looking about.
             public float RestYaw;
             public float Phase;
+        }
+
+        // 3-phase non-linear playback speed: fast reload absorbs fire-rate upgrades, tense coil
+        // hold before release, and an explosive 2.15x whip snap across the release frame.
+        protected static float EvalPhaseSpeed(float clipTime, float windupStart, float releaseTime, float cycleEnd, float throwSpeed)
+        {
+            var speed = Mathf.Max(1f, throwSpeed);
+            var whipStart = Mathf.Max(windupStart + 0.02f, releaseTime - 0.06f);
+            var whipEnd = Mathf.Min(cycleEnd, releaseTime + 0.08f);
+
+            const float whipSpeed = 2.15f;
+            const float windupAvgSpeed = 0.88f;
+            var recoverySpeed = Mathf.Max(1f, speed * 0.85f);
+
+            var whipDur = Mathf.Max(0f, whipEnd - whipStart) / whipSpeed;
+            var windupDur = Mathf.Max(0f, whipStart - windupStart) / windupAvgSpeed;
+            var recoveryDur = Mathf.Max(0f, cycleEnd - whipEnd) / recoverySpeed;
+            var targetTotal = cycleEnd / speed;
+            var reloadBudget = Mathf.Max(0.08f, targetTotal - whipDur - windupDur - recoveryDur);
+            var reloadSpeed = windupStart > 0.001f ? Mathf.Clamp(windupStart / reloadBudget, 1f, 6f) : speed;
+
+            if (clipTime < windupStart)
+            {
+                return reloadSpeed;
+            }
+
+            if (clipTime < whipStart)
+            {
+                var u = Mathf.Clamp01((clipTime - windupStart) / Mathf.Max(0.001f, whipStart - windupStart));
+                // Tense coil hold: dips to ~0.58x at the apex right before the whip snap.
+                return Mathf.Lerp(1.05f, 0.58f, u * u);
+            }
+
+            if (clipTime < whipEnd)
+            {
+                return whipSpeed;
+            }
+
+            return recoverySpeed;
+        }
+
+        protected static float ComputeWarpedReleaseLead(float windupStart, float releaseTime, float cycleEnd, float throwSpeed)
+        {
+            const int steps = 32;
+            var dtClip = releaseTime / steps;
+            var total = 0f;
+            for (var i = 0; i < steps; i++)
+            {
+                var sample = (i + 0.5f) * dtClip;
+                total += dtClip / Mathf.Max(0.1f, EvalPhaseSpeed(sample, windupStart, releaseTime, cycleEnd, throwSpeed));
+            }
+
+            return total;
+        }
+
+        protected static void ApplyAdditiveSpineAimAndLunge(Thrower thrower, float aimYaw, float clipTime, float releaseTime)
+        {
+            if (thrower.Spine == null)
+            {
+                return;
+            }
+
+            var spineYaw = Mathf.Clamp(Mathf.DeltaAngle(aimYaw, thrower.TargetYaw), -25f, 25f);
+            var lungeDeg = 0f;
+            if (thrower.LungeTimer > 0f)
+            {
+                var elapsed = 0.28f - thrower.LungeTimer;
+                if (elapsed < 0.06f)
+                {
+                    lungeDeg = Mathf.Lerp(0f, 10f, elapsed / 0.06f);
+                }
+                else
+                {
+                    var t = Mathf.Clamp01((elapsed - 0.06f) / 0.22f);
+                    // Damped spring settle back to neutral over 220ms.
+                    lungeDeg = 10f * Mathf.Exp(-6.5f * t) * Mathf.Cos(t * Mathf.PI * 1.5f);
+                }
+            }
+
+            if (Mathf.Abs(spineYaw) > 0.05f || Mathf.Abs(lungeDeg) > 0.05f)
+            {
+                var pitchAxis = Quaternion.Euler(0f, aimYaw, 0f) * Vector3.right;
+                var delta = Quaternion.AngleAxis(lungeDeg, pitchAxis) * Quaternion.AngleAxis(spineYaw, Vector3.up);
+                thrower.Spine.rotation = delta * thrower.Spine.rotation;
+            }
         }
 
         protected Thrower MakeThrower(GameObject prefab, Vector3 seat, float yaw, float fit, float minY, Material body, Material rope)
@@ -227,7 +315,8 @@ namespace TowerDefense.Runtime
                 animator.enabled = false;
             }
 
-            return new Thrower { Pivot = pivot, Rig = rig, Seat = seat, Yaw = yaw, TargetYaw = yaw, RestYaw = yaw, Phase = Random.value };
+            var spine = Bone(rig, "Spine2") ?? Bone(rig, "Spine1") ?? Bone(rig, "Spine");
+            return new Thrower { Pivot = pivot, Rig = rig, Spine = spine, Seat = seat, Yaw = yaw, TargetYaw = yaw, FootLockYaw = yaw, RestYaw = yaw, Phase = Random.value };
         }
 
         // The next free thrower after `last`, round the crew; -1 when all are throwing.
@@ -292,6 +381,8 @@ namespace TowerDefense.Runtime
             public Material Rock;
             public Mesh RockMesh;
             public Mesh SpearMesh;
+            public Mesh AtlatlMesh;
+            public Material AtlatlMaterial;
             public float Fit;
             public float MinY;
             public float FacingOffset;
@@ -308,7 +399,10 @@ namespace TowerDefense.Runtime
         private Kind kind;
         private int last = -1;
 
-        public override float ReleaseLead => ReleaseFrame / (CycleFps * Mathf.Max(0.05f, ThrowSpeed));
+        private static readonly float ReleaseSeconds = ReleaseFrame / CycleFps;
+        private const float WindupStartSeconds = 0.68f;
+
+        public override float ReleaseLead => ComputeWarpedReleaseLead(WindupStartSeconds, ReleaseSeconds, Mathf.Max(ReleaseSeconds + 0.2f, CycleSeconds), ThrowSpeed);
 
         public override float CycleSeconds => kind != null && kind.Cycle != null ? kind.Cycle.length : 0f;
 
@@ -343,6 +437,7 @@ namespace TowerDefense.Runtime
             body.AddComponent<MeshFilter>().sharedMesh = mesh;
             var renderer = body.AddComponent<MeshRenderer>();
             renderer.sharedMaterial = kind.Rock;
+            GroundContactShadow.AttachDisc(transform, transform.InverseTransformPoint(at), RockWidth * RockWiden * 0.62f, RockWidth * RockWiden * 0.58f, 1.15f, 0.022f / VisualScale);
             renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
 
             // The rock's surface under a point: the highest triangle over it (no physics here).
@@ -395,12 +490,25 @@ namespace TowerDefense.Runtime
                 var seat = at + across * side + toRoad * depth;
                 seat.y = TopAt(seat);
                 var hunter = MakeThrower(kind.Prefab, seat, facing + kind.FacingOffset, kind.Fit, kind.MinY, bodyOnRock, null);
-                hunter.Yaw = hunter.TargetYaw = facing;
+                hunter.Yaw = hunter.TargetYaw = hunter.FootLockYaw = facing;
                 hunter.IdleTime = Random.Range(0f, kind.Idle.length);
                 crew.Add(hunter);
-                props.Add(Bone(hunter.Rig, "RightHandProp"));
+                var propBone = Bone(hunter.Rig, "RightHandProp");
+                props.Add(propBone);
+                if (propBone != null && kind.AtlatlMesh != null)
+                {
+                    var atlatl = new GameObject("Atlatl");
+                    atlatl.transform.SetParent(propBone, false);
+                    atlatl.transform.localScale = Vector3.one / Mathf.Max(0.01f, kind.Fit);
+                    atlatl.AddComponent<MeshFilter>().sharedMesh = kind.AtlatlMesh;
+                    var atlatlRenderer = atlatl.AddComponent<MeshRenderer>();
+                    atlatlRenderer.sharedMaterial = kind.AtlatlMaterial;
+                    atlatlRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                }
+
                 var spear = new GameObject("Spear");
                 spear.transform.SetParent(transform, false);
+                spear.transform.localScale = Vector3.one * (SpearLength / SpearModel.Length);
                 spear.AddComponent<MeshFilter>().sharedMesh = kind.SpearMesh;
                 var spearRenderer = spear.AddComponent<MeshRenderer>();
                 spearRenderer.sharedMaterial = spearOnRock;
@@ -439,14 +547,28 @@ namespace TowerDefense.Runtime
             }
 
             var dt = Time.deltaTime;
+            var cycleLen = Mathf.Max(ReleaseSeconds + 0.2f, kind.Cycle.length);
             for (var i = 0; i < crew.Count; i++)
             {
                 var hunter = crew[i];
-                hunter.Yaw = Mathf.MoveTowardsAngle(hunter.Yaw, hunter.TargetYaw, TurnDegreesPerSecond * dt);
+                var prevTime = hunter.Time;
+                var footLocked = hunter.Throwing && hunter.Time >= ReleaseSeconds - 0.18f && hunter.Time <= ReleaseSeconds + 0.15f;
+                if (!footLocked)
+                {
+                    hunter.Yaw = Mathf.MoveTowardsAngle(hunter.Yaw, hunter.TargetYaw, TurnDegreesPerSecond * dt);
+                    hunter.FootLockYaw = hunter.Yaw;
+                }
+
                 hunter.Pivot.localRotation = Quaternion.Euler(0f, hunter.Yaw + kind.FacingOffset, 0f);
                 if (hunter.Throwing)
                 {
-                    hunter.Time += dt * Mathf.Max(0.05f, ThrowSpeed);
+                    var phaseSpeed = EvalPhaseSpeed(hunter.Time, WindupStartSeconds, ReleaseSeconds, cycleLen, ThrowSpeed);
+                    hunter.Time += dt * phaseSpeed;
+                    if (prevTime < ReleaseSeconds && hunter.Time >= ReleaseSeconds)
+                    {
+                        hunter.LungeTimer = 0.28f;
+                    }
+
                     if (hunter.Time >= kind.Cycle.length)
                     {
                         hunter.Throwing = false;
@@ -454,14 +576,24 @@ namespace TowerDefense.Runtime
                     }
                 }
 
+                if (hunter.LungeTimer > 0f)
+                {
+                    hunter.LungeTimer = Mathf.Max(0f, hunter.LungeTimer - dt);
+                }
+
                 if (hunter.Throwing)
                 {
                     kind.Cycle.SampleAnimation(hunter.Rig, hunter.Time);
+                    ApplyAdditiveSpineAimAndLunge(hunter, hunter.Yaw, hunter.Time, ReleaseSeconds);
                 }
                 else
                 {
                     hunter.IdleTime += dt;
                     kind.Idle.SampleAnimation(hunter.Rig, Mathf.Repeat(hunter.IdleTime, kind.Idle.length));
+                    if (hunter.LungeTimer > 0f)
+                    {
+                        ApplyAdditiveSpineAimAndLunge(hunter, hunter.Yaw, ReleaseSeconds, ReleaseSeconds);
+                    }
                 }
 
                 // The spear in his hand from the grab until the release.
@@ -482,7 +614,8 @@ namespace TowerDefense.Runtime
                 var step = frame - at;
                 var rotation = Quaternion.Euler(0f, hunter.Yaw + kind.FacingOffset, 0f) * Quaternion.Slerp(kind.Lies[at], kind.Lies[at + 1], step);
                 var grip = Mathf.Lerp(kind.Helds[at], kind.Helds[at + 1], step);
-                spear.SetPositionAndRotation(props[i].position - rotation * Vector3.forward * (grip * VisualScale), rotation);
+                // SpearModel has tip at origin and shaft along -Z; offset tip forward by (SpearLength - grip).
+                spear.SetPositionAndRotation(props[i].position + rotation * Vector3.forward * ((SpearLength - grip) * VisualScale), rotation);
             }
         }
 
@@ -509,10 +642,12 @@ namespace TowerDefense.Runtime
                 Cycle = cycle,
                 Idle = idle,
                 Body = Textured("SpearHunter", Resources.Load<Texture2D>(Meshy + "spearhunter-tex"), 0f),
-                Spear = Textured("Spear", null, 0f, true),
+                Spear = new Material(SpearModel.Material) { name = "TowerSpear" },
                 Rock = Textured("SpearRock", Resources.Load<Texture2D>(Meshy + "spearrock-tex"), 0f),
                 RockMesh = Upright(rockPrefab),
-                SpearMesh = BuildSpear()
+                SpearMesh = SpearModel.Mesh,
+                AtlatlMesh = BuildAtlatl(),
+                AtlatlMaterial = Textured("Atlatl", null, 0f, true)
             };
 
             // Measured on a probe rig standing at the origin, as the capture test does.
@@ -684,6 +819,47 @@ namespace TowerDefense.Runtime
             return mesh;
         }
 
+        // A 0.55 m wooden atlatl throwing-lever with a rear hook spur and leather grip.
+        private static Mesh BuildAtlatl()
+        {
+            var vertices = new List<Vector3>();
+            var colors = new List<Color>();
+            var triangles = new List<int>();
+            var wood = new Color(0.50f, 0.33f, 0.18f);
+            var darkWood = new Color(0.34f, 0.21f, 0.11f);
+            var spurColor = new Color(0.74f, 0.68f, 0.54f);
+
+            void Segment(float z0, float z1, float r0, float r1, float y0, float y1, Color color)
+            {
+                const int sides = 5;
+                for (var i = 0; i < sides; i++)
+                {
+                    var a0 = i * Mathf.PI * 2f / sides;
+                    var a1 = (i + 1) * Mathf.PI * 2f / sides;
+                    var b = vertices.Count;
+                    vertices.Add(new Vector3(Mathf.Cos(a0) * r0, y0 + Mathf.Sin(a0) * r0, z0));
+                    vertices.Add(new Vector3(Mathf.Cos(a1) * r0, y0 + Mathf.Sin(a1) * r0, z0));
+                    vertices.Add(new Vector3(Mathf.Cos(a1) * r1, y1 + Mathf.Sin(a1) * r1, z1));
+                    vertices.Add(new Vector3(Mathf.Cos(a0) * r1, y1 + Mathf.Sin(a0) * r1, z1));
+                    colors.AddRange(new[] { color, color, color, color });
+                    triangles.AddRange(new[] { b, b + 2, b + 1, b, b + 3, b + 2 });
+                }
+            }
+
+            // Grip at hand (z = -0.05..0.06), tapered throwing arm back to z = -0.50, bone spur hook at rear.
+            Segment(-0.05f, 0.06f, 0.022f, 0.020f, 0f, 0f, darkWood);
+            Segment(-0.50f, -0.05f, 0.015f, 0.021f, 0.025f, 0f, wood);
+            Segment(-0.54f, -0.46f, 0.008f, 0.016f, 0.075f, 0.025f, spurColor);
+
+            var mesh = new Mesh { name = "Atlatl" };
+            mesh.SetVertices(vertices);
+            mesh.SetColors(colors);
+            mesh.SetTriangles(triangles, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
         // A plain spear: a hexagonal wooden shaft and a knapped stone tip, butt at the origin, along +Z.
         private static Mesh BuildSpear()
         {
@@ -807,8 +983,15 @@ namespace TowerDefense.Runtime
         private readonly List<Transform> stones = new();
         private Kind kind;
         private int last = -1;
+        private Transform tipiTransform;
+        private Vector3 tipiBasePos;
+        private Quaternion tipiBaseRot;
+        private float deckRecoilDip;
+        private float deckRecoilVel;
+        private Vector3 deckRecoilAxis = Vector3.right;
+        private const float WindupStartSeconds = 0.85f;
 
-        public override float ReleaseLead => Release / Mathf.Max(0.05f, ThrowSpeed);
+        public override float ReleaseLead => ComputeWarpedReleaseLead(WindupStartSeconds, Release, ThrowEnd, ThrowSpeed);
 
         public override float CycleSeconds => ThrowEnd;
 
@@ -838,10 +1021,16 @@ namespace TowerDefense.Runtime
             var tipi = new GameObject("Tipi");
             tipi.transform.SetParent(transform, false);
             centerPoint = tipi.transform;
+            tipiTransform = tipi.transform;
             tipi.transform.SetPositionAndRotation(at, Quaternion.LookRotation(-toRoad, Vector3.up));
+            tipiBasePos = tipiTransform.localPosition;
+            tipiBaseRot = tipiTransform.localRotation;
             tipi.AddComponent<MeshFilter>().sharedMesh = tipiMesh;
             var renderer = tipi.AddComponent<MeshRenderer>();
             renderer.sharedMaterial = kind.TipiMaterial;
+            var tipiRadiusX = Mathf.Max(1.2f, tipiMesh.bounds.extents.x * 1.18f);
+            var tipiRadiusZ = Mathf.Max(1.2f, tipiMesh.bounds.extents.z * 1.18f);
+            GroundContactShadow.AttachDisc(tipi.transform, new Vector3(tipiMesh.bounds.center.x, 0f, tipiMesh.bounds.center.z), tipiRadiusX, tipiRadiusZ, 1.05f, 0.022f / VisualScale);
             renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
 
             var deck = Scaled(at.y + DeckHeight, at.y) + 0.04f;
@@ -892,18 +1081,39 @@ namespace TowerDefense.Runtime
             var dt = Time.deltaTime;
             foreach (var slinger in crew)
             {
-                // He turns to his goblin while he raises the sling.
-                // (Waiting, he turns back slowly.)
-                slinger.Yaw = Mathf.MoveTowardsAngle(slinger.Yaw, slinger.TargetYaw, (slinger.Throwing ? TurnDegreesPerSecond : 120f) * dt);
+                var prevTime = slinger.Time;
+                var footLocked = slinger.Throwing && slinger.Time >= Release - 0.18f && slinger.Time <= Release + 0.15f;
+                if (!footLocked)
+                {
+                    // He turns to his goblin while he raises the sling.
+                    // (Waiting, he turns back slowly.)
+                    slinger.Yaw = Mathf.MoveTowardsAngle(slinger.Yaw, slinger.TargetYaw, (slinger.Throwing ? TurnDegreesPerSecond : 120f) * dt);
+                    slinger.FootLockYaw = slinger.Yaw;
+                }
+
                 slinger.Pivot.localRotation = Quaternion.Euler(0f, slinger.Yaw, 0f);
                 if (slinger.Throwing)
                 {
-                    slinger.Time += dt * Mathf.Max(0.05f, ThrowSpeed);
+                    var phaseSpeed = EvalPhaseSpeed(slinger.Time, WindupStartSeconds, Release, ThrowEnd, ThrowSpeed);
+                    slinger.Time += dt * phaseSpeed;
+                    if (prevTime < Release && slinger.Time >= Release)
+                    {
+                        slinger.LungeTimer = 0.28f;
+                        // Subtle deck-plank spring recoil (-0.03 m dip / 1.5° tilt) on sling release.
+                        deckRecoilVel -= 0.42f;
+                        deckRecoilAxis = Quaternion.Euler(0f, slinger.Yaw, 0f) * Vector3.right;
+                    }
+
                     if (slinger.Time >= ThrowEnd)
                     {
                         slinger.Throwing = false;
                         slinger.IdleTime = 0f;
                     }
+                }
+
+                if (slinger.LungeTimer > 0f)
+                {
+                    slinger.LungeTimer = Mathf.Max(0f, slinger.LungeTimer - dt);
                 }
 
                 // Between throws he waits ready (user, 2026-11-12): he shifts his weight back and
@@ -923,6 +1133,21 @@ namespace TowerDefense.Runtime
                 }
 
                 kind.Throw.SampleAnimation(slinger.Rig, time / Period * kind.Throw.length);
+                if (slinger.Throwing || slinger.LungeTimer > 0f)
+                {
+                    ApplyAdditiveSpineAimAndLunge(slinger, slinger.Yaw, time, Release);
+                }
+            }
+
+            if (tipiTransform != null && (Mathf.Abs(deckRecoilDip) > 0.0002f || Mathf.Abs(deckRecoilVel) > 0.0005f))
+            {
+                const float springK = 190f;
+                const float damping = 18f;
+                deckRecoilVel += (-springK * deckRecoilDip - damping * deckRecoilVel) * dt;
+                deckRecoilDip = Mathf.Clamp(deckRecoilDip + deckRecoilVel * dt, -0.045f, 0.015f);
+                var tiltDeg = Mathf.Clamp(-deckRecoilDip / 0.03f * 1.5f, -2f, 2f);
+                tipiTransform.localPosition = tipiBasePos + Vector3.up * (deckRecoilDip / VisualScale);
+                tipiTransform.localRotation = Quaternion.AngleAxis(tiltDeg, deckRecoilAxis) * tipiBaseRot;
             }
         }
 

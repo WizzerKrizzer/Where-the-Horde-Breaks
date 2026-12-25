@@ -11,6 +11,8 @@ namespace TowerDefense.Simulation
         [SerializeField] private List<float> secondaryWaypointHalfWidths = new();
         [SerializeField] private List<Vector3> tertiaryWaypoints = new();
         [SerializeField] private List<float> tertiaryWaypointHalfWidths = new();
+        [SerializeField] private List<Vector3> quaternaryWaypoints = new();
+        [SerializeField] private List<float> quaternaryWaypointHalfWidths = new();
         [SerializeField] private bool useSquareCorners;
 
         public IReadOnlyList<Vector3> Waypoints => waypoints;
@@ -19,10 +21,13 @@ namespace TowerDefense.Simulation
         public IReadOnlyList<float> SecondaryWaypointHalfWidths => secondaryWaypointHalfWidths;
         public IReadOnlyList<Vector3> TertiaryWaypoints => tertiaryWaypoints;
         public IReadOnlyList<float> TertiaryWaypointHalfWidths => tertiaryWaypointHalfWidths;
+        public IReadOnlyList<Vector3> QuaternaryWaypoints => quaternaryWaypoints;
+        public IReadOnlyList<float> QuaternaryWaypointHalfWidths => quaternaryWaypointHalfWidths;
         public bool UseSquareCorners => useSquareCorners;
         public float TotalLength { get; private set; }
         public float SecondaryLength { get; private set; }
         public float TertiaryLength { get; private set; }
+        public float QuaternaryLength { get; private set; }
         public bool HasUsableRoute => waypoints.Count > 1;
         public Vector3 StartPoint => waypoints.Count > 0 ? waypoints[0] : transform.position;
         public Vector3 EndPoint => waypoints.Count > 0 ? waypoints[^1] : transform.position;
@@ -32,10 +37,12 @@ namespace TowerDefense.Simulation
             return IsInsideRouteCorridor(position, waypoints, waypointHalfWidths, extraRadius) ||
                    IsInsideRouteCorridor(position, secondaryWaypoints, secondaryWaypointHalfWidths, extraRadius) ||
                    IsInsideRouteCorridor(position, tertiaryWaypoints, tertiaryWaypointHalfWidths, extraRadius) ||
+                   IsInsideRouteCorridor(position, quaternaryWaypoints, quaternaryWaypointHalfWidths, extraRadius) ||
                    useSquareCorners &&
                    (IsInsideSquareCorner(position, waypoints, waypointHalfWidths, extraRadius) ||
                     IsInsideSquareCorner(position, secondaryWaypoints, secondaryWaypointHalfWidths, extraRadius) ||
-                    IsInsideSquareCorner(position, tertiaryWaypoints, tertiaryWaypointHalfWidths, extraRadius));
+                    IsInsideSquareCorner(position, tertiaryWaypoints, tertiaryWaypointHalfWidths, extraRadius) ||
+                    IsInsideSquareCorner(position, quaternaryWaypoints, quaternaryWaypointHalfWidths, extraRadius));
         }
 
         public void SetSquareCorners(bool enabled)
@@ -78,6 +85,17 @@ namespace TowerDefense.Simulation
             RecalculateLength();
         }
 
+        public void SetQuaternaryWaypoints(IEnumerable<Vector3> points, IReadOnlyList<float> fullWidths = null)
+        {
+            quaternaryWaypoints.Clear();
+            if (points != null)
+            {
+                quaternaryWaypoints.AddRange(points);
+            }
+            SetHalfWidths(quaternaryWaypointHalfWidths, quaternaryWaypoints.Count, fullWidths);
+            RecalculateLength();
+        }
+
         private static void SetHalfWidths(List<float> destination, int count, IReadOnlyList<float> fullWidths)
         {
             destination.Clear();
@@ -88,7 +106,7 @@ namespace TowerDefense.Simulation
 
             for (var i = 0; i < count; i++)
             {
-                destination.Add(Mathf.Max(0.5f, fullWidths[i] * 0.5f));
+                destination.Add(Mathf.Max(0.25f, fullWidths[i] * 0.5f));
             }
         }
 
@@ -172,6 +190,7 @@ namespace TowerDefense.Simulation
             {
                 1 when secondaryWaypoints.Count > 1 => secondaryWaypoints,
                 2 when tertiaryWaypoints.Count > 1 => tertiaryWaypoints,
+                3 when quaternaryWaypoints.Count > 1 => quaternaryWaypoints,
                 _ => waypoints
             };
         }
@@ -182,6 +201,7 @@ namespace TowerDefense.Simulation
             {
                 1 when secondaryWaypoints.Count > 1 => SecondaryLength,
                 2 when tertiaryWaypoints.Count > 1 => TertiaryLength,
+                3 when quaternaryWaypoints.Count > 1 => QuaternaryLength,
                 _ => TotalLength
             };
         }
@@ -246,6 +266,7 @@ namespace TowerDefense.Simulation
             var d0 = float.PositiveInfinity;
             var d1 = float.PositiveInfinity;
             var d2 = float.PositiveInfinity;
+            var d3 = float.PositiveInfinity;
 
             if (waypoints.Count > 1)
             {
@@ -268,6 +289,13 @@ namespace TowerDefense.Simulation
                 minDist = Mathf.Min(minDist, d2);
             }
 
+            if (quaternaryWaypoints.Count > 1)
+            {
+                EstimateBranchDistance(3, position, out var sq);
+                d3 = Mathf.Sqrt(sq);
+                minDist = Mathf.Min(minDist, d3);
+            }
+
             if (float.IsInfinity(minDist))
             {
                 return;
@@ -288,6 +316,11 @@ namespace TowerDefense.Simulation
             {
                 results.Add(2);
             }
+
+            if (d3 <= cutoff)
+            {
+                results.Add(3);
+            }
         }
 
         public Vector3 GetNearestRoadPoint(Vector3 position, out Vector3 tangent)
@@ -298,6 +331,7 @@ namespace TowerDefense.Simulation
             FindNearestPointOnRoute(waypoints, position, Vector3.zero, ref bestPoint, ref bestTangent, ref bestDistanceSq);
             FindNearestPointOnRoute(secondaryWaypoints, position, Vector3.zero, ref bestPoint, ref bestTangent, ref bestDistanceSq);
             FindNearestPointOnRoute(tertiaryWaypoints, position, Vector3.zero, ref bestPoint, ref bestTangent, ref bestDistanceSq);
+            FindNearestPointOnRoute(quaternaryWaypoints, position, Vector3.zero, ref bestPoint, ref bestTangent, ref bestDistanceSq);
             tangent = bestTangent.sqrMagnitude < 0.001f ? Vector3.forward : bestTangent.normalized;
             return bestPoint;
         }
@@ -317,6 +351,7 @@ namespace TowerDefense.Simulation
             FindNearestPointOnRoute(waypoints, position, directionToTarget, ref bestPoint, ref bestTangent, ref bestScore);
             FindNearestPointOnRoute(secondaryWaypoints, position, directionToTarget, ref bestPoint, ref bestTangent, ref bestScore);
             FindNearestPointOnRoute(tertiaryWaypoints, position, directionToTarget, ref bestPoint, ref bestTangent, ref bestScore);
+            FindNearestPointOnRoute(quaternaryWaypoints, position, directionToTarget, ref bestPoint, ref bestTangent, ref bestScore);
             tangent = bestTangent.sqrMagnitude < 0.001f ? Vector3.forward : bestTangent.normalized;
             return bestPoint;
         }
@@ -369,6 +404,7 @@ namespace TowerDefense.Simulation
             TotalLength = PathSampler.GetLength(waypoints);
             SecondaryLength = secondaryWaypoints.Count > 1 ? PathSampler.GetLength(secondaryWaypoints) : 0f;
             TertiaryLength = tertiaryWaypoints.Count > 1 ? PathSampler.GetLength(tertiaryWaypoints) : 0f;
+            QuaternaryLength = quaternaryWaypoints.Count > 1 ? PathSampler.GetLength(quaternaryWaypoints) : 0f;
         }
     }
 }

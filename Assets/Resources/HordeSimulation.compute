@@ -129,6 +129,8 @@ struct DamageCommand
     uint index;
     float damage;
     float2 padding;
+    float knockback;
+    float lift;
 };
 
 struct HordeEvent
@@ -380,6 +382,11 @@ uint _BruteCorpseCapacity;
 // Set once a brute's blow has landed since it last arrived: until then there is no blow to come
 // back from (HordeGoblin.cginc; user, 2026-11-16: on its first stop it showed the end of a blow).
 #define BLOW_LANDED_FLAG 1024u
+// Hit-flash & directional flinch packed into AgentState.flags bits 16..31 (zero stride change):
+// bits 16..23 = 8-bit decaying hit timer (255 = HIT_FLINCH_SECONDS, 0 = none),
+// bits 24..31 = 8-bit quantized blow direction angle in [-pi, pi].
+#define HIT_FLINCH_SECONDS 0.18
+#define GROUND_ONLY_FLAG 8u
 // The simulation clock (seconds) that corpse birth times are measured on; HordeCorpse.shader
 // gets the same clock and plays each body's fall from it.
 float _CorpseClock;
@@ -592,8 +599,17 @@ float2 _LodCameraPosition;
 float4 _LodProjection;
 float4x4 _ViewProjection;
 
-void EmitDetailedEvent(uint objectIndex, uint eventType, float value, uint generation, int sourceIndex)
+void EmitDetailedEventWithPadding(uint objectIndex, uint eventType, float value, uint generation, int sourceIndex, float extraPadding)
 {
+    // Always keep tail room for deaths, escapes and Shaman death visuals so DoT/hit telemetry
+    // on huge waves can never starve lifecycle events and leave frozen "immortal" enemies.
+    bool isCritical = eventType == 1u || eventType == 2u || eventType == 16u;
+    uint criticalReserve = min(65536u, _EventCapacity >> 2u);
+    if (!isCritical && _EventCount[0] >= (_EventCapacity - criticalReserve))
+    {
+        return;
+    }
+
     uint eventIndex;
     InterlockedAdd(_EventCount[0], 1, eventIndex);
     if (eventIndex < _EventCapacity)
@@ -604,9 +620,24 @@ void EmitDetailedEvent(uint objectIndex, uint eventType, float value, uint gener
         result.value = value;
         result.generation = generation;
         result.sourceIndex = sourceIndex;
-        result.padding = 0.0;
+        result.padding = extraPadding;
         _HordeEvents[eventIndex] = result;
     }
+}
+
+void EmitDetailedEvent(uint objectIndex, uint eventType, float value, uint generation, int sourceIndex)
+{
+    EmitDetailedEventWithPadding(objectIndex, eventType, value, generation, sourceIndex, 0.0);
+}
+
+void StampHitReaction(inout AgentState state, float2 pushDirection)
+{
+    float2 dir = dot(pushDirection, pushDirection) > 0.0001
+        ? normalize(pushDirection)
+        : (dot(state.facing, state.facing) > 0.0001 ? -normalize(state.facing) : float2(0.0, -1.0));
+    float angle = atan2(dir.y, dir.x);
+    uint qAngle = (uint)clamp(round((angle + 3.14159265) * (255.0 / 6.2831853)), 0.0, 255.0);
+    state.flags = (state.flags & 0x0000FFFFu) | (255u << 16u) | (qAngle << 24u);
 }
 
 void EmitEvent(uint agentIndex, uint eventType, float value)
@@ -1257,19 +1288,24 @@ void ResolveDynamicTargetDamage(uint3 id : SV_DispatchThreadID)
     state.health = max(0.0, state.health - appliedDamage);
     uint attackerToken = _DynamicTargetLastAttacker[targetIndex];
     int sourceIndex = -1;
+    float hitMeta = 100.0;
     if (attackerToken > 0u && attackerToken <= _AgentCount)
     {
-        sourceIndex = (int)_StatesInput[attackerToken - 1u].definitionIndex;
+        AgentState attacker = _StatesInput[attackerToken - 1u];
+        sourceIndex = (int)attacker.definitionIndex;
+        float2 blowDir = state.position - attacker.position;
+        float angle = dot(blowDir, blowDir) > 0.0001 ? atan2(blowDir.y, blowDir.x) : 0.0;
+        hitMeta = attacker.mass >= HEAVY_TARGET_MASS ? (angle + 10.0) : angle;
     }
 
     if (state.health <= 0.0)
     {
         state.status = 2u;
-        EmitDetailedEvent(targetIndex, 4u, 0.0, state.generation, sourceIndex);
+        EmitDetailedEventWithPadding(targetIndex, 4u, 0.0, state.generation, sourceIndex, hitMeta);
     }
     else
     {
-        EmitDetailedEvent(targetIndex, 3u, state.health, state.generation, sourceIndex);
+        EmitDetailedEventWithPadding(targetIndex, 3u, state.health, state.generation, sourceIndex, hitMeta);
     }
     _DynamicTargets[targetIndex] = state;
 }
@@ -1376,6 +1412,24 @@ float ApplyPhysicalDamage(inout AgentState state, float rawDamage, bool ignoreAr
     return overflow;
 }
 
+// combatFlags bit 4: nothing pushes this body (the boss). maxPushMass > 0 also spares bodies
+// heavier than it (the mammoth does not push Orc Brutes until upgraded).
+// combatFlags bit 8: blockers (cavemen, the fighting mammoth) do not stop this body (the boss);
+// each one it touches slows it by this share, down to the slowest, while it strikes them.
+// TEMPORARY values until balancing.
+#define PASS_BLOCKER_SLOW 0.15
+#define PASS_BLOCKER_SLOWEST 0.25
+
+bool PassesBlockers(AgentState state)
+{
+    return (state.combatFlags & 8u) != 0u;
+}
+
+bool CanBePushed(AgentState state, float maxPushMass)
+{
+    return (state.combatFlags & 4u) == 0u && (maxPushMass <= 0.0 || state.mass <= maxPushMass);
+}
+
 [numthreads(64, 1, 1)]
 void ApplyDamageCommands(uint3 id : SV_DispatchThreadID)
 {
@@ -1399,17 +1453,33 @@ void ApplyDamageCommands(uint3 id : SV_DispatchThreadID)
 
     float appliedDamage = ApplyPhysicalDamage(state, command.damage, false, 0.0);
     state.health -= appliedDamage;
+    // Pushed away from where the blow came from (DamageCommand.padding: its source).
+    float2 away = command.padding.x < NO_HIT_SOURCE ? state.position - command.padding : float2(0.0, 0.0);
+    away = dot(away, away) > 0.0001 ? normalize(away) : float2(0.0, 0.0);
+    float invMass = rcp(pow(max(1.0, state.mass), 0.75));
     if (state.health <= 0.0)
     {
         state.health = 0.0;
         state.status = 3;
-        // Pushed away from where the blow came from (DamageCommand.padding: its source).
-        float2 away = command.padding.x < NO_HIT_SOURCE ? state.position - command.padding : float2(0.0, 0.0);
-        away = dot(away, away) > 0.0001 ? normalize(away) : float2(0.0, 0.0);
-        RecordCorpse(state, away * CORPSE_HIT_PUSH, 0.0, away);
-        EmitShamanDeath(command.index, state, away * CORPSE_HIT_PUSH, 0.0);
+        float pushSpeed = max(CORPSE_HIT_PUSH, command.knockback * invMass);
+        float liftSpeed = max(0.0, command.lift * invMass);
+        RecordCorpse(state, away * pushSpeed, liftSpeed, away);
+        EmitShamanDeath(command.index, state, away * pushSpeed, liftSpeed);
         EmitEvent(command.index, 1u, appliedDamage);
         _StatesWrite[command.index] = state;
+    }
+    else
+    {
+        if (command.knockback > 0.0 && CanBePushed(state, 0.0) && dot(away, away) > 0.0001)
+        {
+            float2 added = away * (command.knockback * invMass);
+            state.knockbackVelocity += added;
+            if (command.lift > 0.0)
+            {
+                LaunchIntoAir(state, added, command.lift / max(0.1, command.knockback));
+            }
+        }
+        StampHitReaction(state, away);
     }
 
     _StatesRead[command.index] = state;
@@ -1473,24 +1543,6 @@ void ApplyStatusCommands(uint3 id : SV_DispatchThreadID)
     }
 
     _StatesRead[command.index] = state;
-}
-
-// combatFlags bit 4: nothing pushes this body (the boss). maxPushMass > 0 also spares bodies
-// heavier than it (the mammoth does not push Orc Brutes until upgraded).
-// combatFlags bit 8: blockers (cavemen, the fighting mammoth) do not stop this body (the boss);
-// each one it touches slows it by this share, down to the slowest, while it strikes them.
-// TEMPORARY values until balancing.
-#define PASS_BLOCKER_SLOW 0.15
-#define PASS_BLOCKER_SLOWEST 0.25
-
-bool PassesBlockers(AgentState state)
-{
-    return (state.combatFlags & 8u) != 0u;
-}
-
-bool CanBePushed(AgentState state, float maxPushMass)
-{
-    return (state.combatFlags & 4u) == 0u && (maxPushMass <= 0.0 || state.mass <= maxPushMass);
 }
 
 [numthreads(1, 1, 1)]
@@ -1692,6 +1744,11 @@ void ApplyAreaEffect(uint3 id : SV_DispatchThreadID)
                         continue;
                     }
 
+                    if ((command.markFlags & GROUND_ONLY_FLAG) != 0u && (state.flags & 1u) != 0u)
+                    {
+                        continue;
+                    }
+
                     float2 offset = state.position - command.center;
                     float distanceSq = dot(offset, offset);
                     if (distanceSq > radiusSq)
@@ -1738,7 +1795,8 @@ void ApplyAreaEffect(uint3 id : SV_DispatchThreadID)
                             direction = AxisThrowDirection(offset, command.pushAxis, agentIndex);
                         }
                         float falloff = 1.0 - saturate(distance / command.radius);
-                        float2 addedVelocity = direction * command.knockback * lerp(2.5, 8.0, falloff);
+                        float invMass = rcp(pow(max(1.0, state.mass), 0.75));
+                        float2 addedVelocity = direction * command.knockback * lerp(2.5, 8.0, falloff) * invMass;
                         state.knockbackVelocity += addedVelocity;
                         LaunchIntoAir(state, addedVelocity, command.launch);
                         state.padding = max(state.padding, clamp(command.knockback / 32.0, 0.55, 2.5));
@@ -1764,6 +1822,7 @@ void ApplyAreaEffect(uint3 id : SV_DispatchThreadID)
                         }
                         else
                         {
+                            StampHitReaction(state, offset);
                             EmitEvent(agentIndex, 5u, appliedDamage);
                         }
                     }
@@ -1875,6 +1934,11 @@ void ApplyUnlimitedAreaEffects(uint3 id : SV_DispatchThreadID)
     {
         AreaEffectCommand command = _AreaEffectCommands[commandIndex];
         if (command.maxTargets != 0u)
+        {
+            continue;
+        }
+
+        if ((command.markFlags & GROUND_ONLY_FLAG) != 0u && (state.flags & 1u) != 0u)
         {
             continue;
         }
@@ -2039,6 +2103,7 @@ void ApplyUnlimitedAreaEffects(uint3 id : SV_DispatchThreadID)
             }
             else
             {
+                StampHitReaction(state, offset);
                 EmitEvent(agentIndex, 5u, appliedDamage);
             }
         }
@@ -2153,6 +2218,7 @@ void ApplyProjectile(uint3 id : SV_DispatchThreadID)
                     {
                         EmitDetailedEvent(command.projectileId, 12u, totalDealt, state.definitionIndex, (int)round(armorDealt * 100.0));
                     }
+                    float invMass = rcp(pow(max(1.0, state.mass), 0.75));
                     if (command.knockback > 0.0 && CanBePushed(state, 0.0))
                     {
                         // A shot along a line (a spear) pushes along its flight; a splash pushes
@@ -2160,7 +2226,7 @@ void ApplyProjectile(uint3 id : SV_DispatchThreadID)
                         float2 offset = command.mode == 0u ? command.end - command.start : state.position - command.end;
                         float offsetLength = length(offset);
                         float2 direction = offsetLength > 0.0001 ? offset / offsetLength : float2(1.0, 0.0);
-                        state.knockbackVelocity += direction * command.knockback * 5.0;
+                        state.knockbackVelocity += direction * command.knockback * 5.0 * invMass;
                         state.padding = max(state.padding, 0.55);
                     }
                     if (state.health <= 0.0)
@@ -2169,14 +2235,19 @@ void ApplyProjectile(uint3 id : SV_DispatchThreadID)
                         // A spear knocks its kill back along its flight with a small hop; a shot
                         // without knockback still pushes it on and it falls away from the shot.
                         float2 shotWay = command.mode == 0u ? command.end - command.start : state.position - command.end;
-                        float2 shotToss = command.knockback > 0.0 || dot(shotWay, shotWay) < 0.0001 ? float2(0.0, 0.0) : normalize(shotWay) * CORPSE_HIT_PUSH;
-                        float shotLift = command.knockback > 0.0 ? 1.6 : 0.0;
+                        float2 shotDir = dot(shotWay, shotWay) > 0.0001 ? normalize(shotWay) : float2(1.0, 0.0);
+                        float2 shotToss = command.knockback > 0.0
+                            ? shotDir * max(CORPSE_HIT_PUSH, command.knockback * 8.5 * invMass)
+                            : (dot(shotWay, shotWay) > 0.0001 ? shotDir * CORPSE_HIT_PUSH : float2(0.0, 0.0));
+                        float shotLift = command.knockback > 0.0 ? 2.4 * invMass : 0.0;
                         RecordCorpse(state, shotToss, shotLift, shotWay);
                         EmitShamanDeath(agentIndex, state, shotToss, shotLift);
                         EmitEvent(agentIndex, 1u, appliedDamage);
                     }
                     else
                     {
+                        float2 hitWay = command.mode == 0u ? command.end - command.start : state.position - command.end;
+                        StampHitReaction(state, hitWay);
                         EmitEvent(agentIndex, 5u, appliedDamage);
                         if (command.burnDamagePerSecond > 0.0 && command.burnDuration > 0.0)
                         {
@@ -2267,6 +2338,13 @@ void Simulate(uint3 id : SV_DispatchThreadID)
     // still a moment before its first blow).
     state.flags = (state.flags & 0xFFFFFFDDu) | ((state.flags & 2u) != 0u ? 32u : 0u);
     float simulationDelta = _DeltaTime;
+    uint hitBits = (state.flags >> 16u) & 255u;
+    if (hitBits > 0u)
+    {
+        uint hitDecay = max(1u, (uint)round(simulationDelta / HIT_FLINCH_SECONDS * 255.0));
+        uint nextHitBits = hitBits > hitDecay ? (hitBits - hitDecay) : 0u;
+        state.flags = (state.flags & 0xFF00FFFFu) | (nextHitBits << 16u);
+    }
     state.stepStartPosition = state.position;
     state.shockwaveOutwardTimer = max(0.0, state.shockwaveOutwardTimer);
     state.shockwaveExposure = max(0.0, state.shockwaveExposure - simulationDelta * 0.85);
@@ -2850,6 +2928,53 @@ void IntegrateXpbdBody(uint index, AgentState state, float4 control, float simul
         ? centerOffset * rsqrt(centerLengthSq)
         : FindNavigableFlow(state.position, SampleFlow(state.position));
     if (dot(flow, flow) < 0.0001) flow = float2(1.0, 0.0);
+    // Brutes stay out of ultra-narrow goblin-only tracks (boundaryDist < 0.55 m everywhere inside)
+    // so they follow the wide road instead of pushing into the invisible narrow-tunnel wall.
+    if (_CenterSeekingArena == 0u && (state.combatFlags & BRUTE_BODY_FLAG) != 0u)
+    {
+        const float minBruteRoom = 0.58;
+        float ahead1 = SampleBoundaryDistance(state.position + flow * 1.0);
+        float ahead2 = SampleBoundaryDistance(state.position + flow * 2.2);
+        float ahead3 = SampleBoundaryDistance(state.position + flow * 3.4);
+        if (min(ahead1, min(ahead2, ahead3)) < minBruteRoom)
+        {
+            static const float steerAngles[10] = { 0.45, -0.45, 0.85, -0.85, 1.25, -1.25, 1.65, -1.65, 2.05, -2.05 };
+            float2 bestDir = flow;
+            float bestScore = -1e9;
+            [unroll]
+            for (int a = 0; a < 10; a++)
+            {
+                float sa, ca;
+                sincos(steerAngles[a], sa, ca);
+                float2 cand = float2(flow.x * ca - flow.y * sa, flow.x * sa + flow.y * ca);
+                float r1 = SampleBoundaryDistance(state.position + cand * 1.0);
+                float r2 = SampleBoundaryDistance(state.position + cand * 2.2);
+                float r3 = SampleBoundaryDistance(state.position + cand * 3.4);
+                float room = min(r1, min(r2, r3));
+                if (room >= minBruteRoom)
+                {
+                    float score = dot(cand, flow) + min(room, 2.0) * 0.35;
+                    if (score > bestScore)
+                    {
+                        bestScore = score;
+                        bestDir = cand;
+                    }
+                }
+            }
+            if (bestScore > -1e8)
+            {
+                flow = bestDir;
+            }
+            else
+            {
+                float2 widen = SampleBoundaryNormal(state.position);
+                if (dot(widen, widen) > 0.0001)
+                {
+                    flow = normalize(flow + widen * 1.5);
+                }
+            }
+        }
+    }
     bool shockwaveRiding = state.shockwaveOutwardTimer > 0.0;
     float desiredSpeed = max(0.0, control.x * _MovementSpeedMultiplier * state.slowMultiplier);
     // Going round a slower body ahead (user, 2026-11-15: a goblin that catches up an Orc Brute
@@ -3827,10 +3952,17 @@ void SolveXpbdPairs(uint3 id : SV_DispatchThreadID)
 // iteration, optimization 2026-11-17). Same fixed-point amounts as before.
 void AddXpbdWallCorrection(uint index, AgentState state, inout int sumX, inout int sumY, inout uint count)
 {
-    float constraint = SampleBoundaryDistance(state.position) -
-        XpbdSolveDistance(XpbdBodyRadius(state));
+    float bodySolveDist = XpbdSolveDistance(XpbdBodyRadius(state));
+    // Hard physical barrier keeping brutes out of goblin-only 0.5 m tunnels (max boundaryDist ~0.28 m)
+    // while still letting them pass through normal narrow gaps like Level 2's 2 m gorge (~0.75 m).
+    if ((state.combatFlags & BRUTE_BODY_FLAG) != 0u)
+    {
+        bodySolveDist = max(bodySolveDist, 0.55);
+    }
+    float boundaryDist = SampleBoundaryDistance(state.position);
     float2 normal = SampleBoundaryNormal(state.position);
     if (dot(normal, normal) < 0.000001) return;
+    float constraint = boundaryDist - bodySolveDist;
     float inverseMass = rcp(max(0.1, state.mass));
     float appliedLambda = 0.0;
     if (_XpbdWallCompliance <= 0.0)
@@ -4042,21 +4174,41 @@ void ApplyXpbdCorrections(uint3 id : SV_DispatchThreadID)
                 }
             }
         }
-        state.locomotionSpeed = travelDistance / max(_DeltaTime, 0.0001);
+        bool airborneOrShockwave = state.airHeight > 0.05 ||
+            state.shockwaveOutwardTimer > 0.0 ||
+            state.shockwaveReturnTimer > 0.0;
+        float2 flowDir = SampleFlow(state.position);
+        float2 travelDir = travelDistance > 0.00001 ? travel / travelDistance : flowDir;
+        bool pushedBackward = travelDistance > 0.00001 &&
+            dot(flowDir, flowDir) > 0.0001 &&
+            dot(travelDir, flowDir) <= 0.2;
+        bool strongKnockback = dot(state.knockbackVelocity, state.knockbackVelocity) > 2.25 &&
+            dot(state.knockbackVelocity, flowDir) <= 0.0;
+
         state.presentationTime += _DeltaTime;
-        // The walk turns with all the ground covered, a push to the side included (measured in
-        // Level 2, 2026-11-14: it matches the real movement to within 1%).
-        if (travelDistance > 0.00001) state.animationDistance += travelDistance;
-        float2 facing = travelDistance > 0.00001 ? travel / travelDistance : SampleFlow(state.position);
-        bool brute = (state.combatFlags & BRUTE_BODY_FLAG) != 0u;
-        // An Orc Brute faces where it walks itself, not where the crowd pushes it, and turns slowly
-        // (user, 2026-11-23: it turned round and back among the goblins).
-        if (brute && dot(state.velocity, state.velocity) > 0.04) facing = normalize(state.velocity);
-        // Turned gradually, so the body does not twitch with every push.
-        if (dot(facing, facing) > 0.0001)
+        if (airborneOrShockwave || pushedBackward || strongKnockback)
         {
-            float2 turned = lerp(state.facing, facing, brute ? BRUTE_TURN_BLEND : 0.2);
-            state.facing = dot(turned, turned) > 0.0001 ? normalize(turned) : facing;
+            // While airborne, in a shockwave, or pushed against their heading,
+            // keep the body facing its previous direction and do not run legs backward.
+            state.locomotionSpeed = 0.0;
+        }
+        else
+        {
+            state.locomotionSpeed = travelDistance / max(_DeltaTime, 0.0001);
+            // The walk turns with all the ground covered, a push to the side included (measured in
+            // Level 2, 2026-11-14: it matches the real movement to within 1%).
+            if (travelDistance > 0.00001) state.animationDistance += travelDistance;
+            float2 facing = travelDir;
+            bool brute = (state.combatFlags & BRUTE_BODY_FLAG) != 0u;
+            // An Orc Brute faces where it walks itself, not where the crowd pushes it, and turns slowly
+            // (user, 2026-11-23: it turned round and back among the goblins).
+            if (brute && dot(state.velocity, state.velocity) > 0.04) facing = normalize(state.velocity);
+            // Turned gradually, so the body does not twitch with every push.
+            if (dot(facing, facing) > 0.0001)
+            {
+                float2 turned = lerp(state.facing, facing, brute ? BRUTE_TURN_BLEND : 0.2);
+                state.facing = dot(turned, turned) > 0.0001 ? normalize(turned) : facing;
+            }
         }
         _StatesWrite[index] = state;
     }

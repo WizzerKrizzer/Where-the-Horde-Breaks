@@ -84,7 +84,7 @@ namespace TowerDefense.Runtime
         [NonSerialized] private readonly List<float> healerTimers = new();
         [NonSerialized] private readonly Dictionary<int, ShamanVisual> shamanVisuals = new();
         [NonSerialized] private readonly Dictionary<int, (Vector3 impulse, float rise)> pendingShamanDeaths = new();
-        [NonSerialized] private readonly GpuHordeSimulation.ShamanSnapshot[] shamanSnapshotBuffer = new GpuHordeSimulation.ShamanSnapshot[64];
+        [NonSerialized] private readonly GpuHordeSimulation.ShamanSnapshot[] shamanSnapshotBuffer = new GpuHordeSimulation.ShamanSnapshot[256];
         [NonSerialized] private readonly EnemyRunStats runStats = new();
         [NonSerialized] private EnemyDefinition primaryHealerDefinition;
         [NonSerialized] private float[] maxHealths;
@@ -115,6 +115,7 @@ namespace TowerDefense.Runtime
         [NonSerialized] private int spawnWindowRemaining;
         [NonSerialized] private float nextSpawnWindowTime;
         private int totalSpawned;
+        private bool preparingWave;
         private int activeCount;
         private int totalResolved;
         private float lastSpawnMs;
@@ -158,6 +159,28 @@ namespace TowerDefense.Runtime
         private int sandboxQueued;
 
         public bool InSandbox => sandbox;
+
+        // Packed attacker direction & heavy flag from the latest GPU dynamic-target hit event
+        // (HordeSimulation.compute ResolveDynamicTargetDamage -> HordeEvent.padding):
+        //   >= 50f: no attacker
+        //   > 5f:   heavy attacker (mass >= 2.5), blow angle = meta - 10f (radians, attacker -> target)
+        //   <= 5f:  normal attacker, blow angle = meta (radians, attacker -> target)
+        public static float LastDynamicTargetHitMeta { get; private set; } = 100f;
+
+        public static bool TryDecodeDynamicTargetHitMeta(float meta, out Vector3 blowDirection, out bool isHeavy)
+        {
+            if (meta >= 50f)
+            {
+                blowDirection = Vector3.zero;
+                isHeavy = false;
+                return false;
+            }
+
+            isHeavy = meta > 5f;
+            var angle = isHeavy ? meta - 10f : meta;
+            blowDirection = new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle));
+            return true;
+        }
 
         public bool TrySpawnSandbox(EnemyDefinition definition)
         {
@@ -251,6 +274,10 @@ namespace TowerDefense.Runtime
                 totalSpawned == 0 && activeCount == 0)
             {
                 running = true;
+                if (!preparingWave)
+                {
+                    GameAudio.PlayWaveStart();
+                }
                 return;
             }
 
@@ -344,16 +371,19 @@ namespace TowerDefense.Runtime
                 var contractedPrimaryWidths = ContractWaypointWidths(path.WaypointHalfWidths);
                 var contractedSecondaryWidths = ContractWaypointWidths(path.SecondaryWaypointHalfWidths);
                 var contractedTertiaryWidths = ContractWaypointWidths(path.TertiaryWaypointHalfWidths);
+                var contractedQuaternaryWidths = ContractWaypointWidths(path.QuaternaryWaypointHalfWidths);
                 flowField = new HordeFlowField(
                     path.Waypoints,
                     path.SecondaryWaypoints,
                     activeRoadHalfWidth - activeNavigationWallInset,
-                    ResolveFlowCellSize(contractedPrimaryWidths, contractedSecondaryWidths, contractedTertiaryWidths),
+                    ResolveFlowCellSize(contractedPrimaryWidths, contractedSecondaryWidths, contractedTertiaryWidths, contractedQuaternaryWidths),
                     contractedPrimaryWidths,
                     contractedSecondaryWidths,
                     path.TertiaryWaypoints,
                     contractedTertiaryWidths,
-                    path.UseSquareCorners);
+                    path.UseSquareCorners,
+                    path.QuaternaryWaypoints,
+                    contractedQuaternaryWidths);
             }
             CreateBoundaryDebugVisual();
             if (!wave.enforceSpawnClearance && !hasScheduledSpawns)
@@ -438,6 +468,10 @@ namespace TowerDefense.Runtime
             totalResolved = 0;
             gpuSimulationAccumulator = 0f;
             running = true;
+            if (!preparingWave)
+            {
+                GameAudio.PlayWaveStart();
+            }
         }
 
         public void PrepareWave(WaveDefinition waveDefinition, PathRoute route)
@@ -447,12 +481,15 @@ namespace TowerDefense.Runtime
                 return;
             }
 
+            preparingWave = true;
             BeginWave(waveDefinition, route);
+            preparingWave = false;
             running = false;
         }
 
         public void StopWave()
         {
+            GameAudio.SetHordeDensity(0f);
             Clear();
         }
 
@@ -660,6 +697,7 @@ namespace TowerDefense.Runtime
 
             lastSpawnMs = TicksToMilliseconds(spawnTicks);
             lastSimMs = Mathf.Max(0f, TicksToMilliseconds(simulationTicks) - lastBucketMs);
+            GameAudio.SetHordeDensity(activeCount / 120f);
         }
 
         private void LateUpdate()
@@ -927,6 +965,10 @@ namespace TowerDefense.Runtime
                     spawnMass,
                     definition);
                 EnemySpawned?.Invoke(definition);
+                if (definition != null && definition.role == EnemyRole.Boss)
+                {
+                    GameAudio.PlayBossSpawn(position);
+                }
                 if (wave.enforceSpawnClearance)
                 {
                     spawnBatchPositions.Add(position);
@@ -1463,10 +1505,10 @@ namespace TowerDefense.Runtime
         }
 
         // `from`: where the blow came from, so a kill falls away from it.
-        public float ResolveReservedDamage(int targetIndex, float damage, Vector3? from = null)
+        public float ResolveReservedDamage(int targetIndex, float damage, Vector3? from = null, float knockback = 0f, float lift = 0f)
         {
             ReleaseReservedDamage(targetIndex, damage);
-            return ApplyDamage(targetIndex, damage, from);
+            return ApplyDamage(targetIndex, damage, from, false, knockback, lift);
         }
 
         public void ReleaseReservedDamage(int targetIndex, float damage)
@@ -1505,9 +1547,9 @@ namespace TowerDefense.Runtime
             return true;
         }
 
-        public float DamageTarget(int targetIndex, float damage, Vector3? from = null, bool ignoreArmor = false)
+        public float DamageTarget(int targetIndex, float damage, Vector3? from = null, bool ignoreArmor = false, float knockback = 0f, float lift = 0f)
         {
-            return ApplyDamage(targetIndex, damage, from, ignoreArmor);
+            return ApplyDamage(targetIndex, damage, from, ignoreArmor, knockback, lift);
         }
 
         public bool QueueProjectile(
@@ -1857,7 +1899,11 @@ namespace TowerDefense.Runtime
             int reportId = 0,
             float maxPushMass = 0f,
             bool ignoreArmor = false,
-            Action<float> onBurnDamage = null)
+            Action<float> onBurnDamage = null,
+            Vector3? pushAxis = null,
+            float pushForward = 1f,
+            bool canHitFlying = true,
+            Action<float> onDealt = null)
         {
             hitCount = 0;
             // A burn on its own counts too (the fire rock's trail).
@@ -1865,6 +1911,16 @@ namespace TowerDefense.Runtime
                 radius <= 0f || activeCount <= 0)
             {
                 return 0f;
+            }
+
+            var effectiveReportId = reportId;
+            if (onDealt != null && gpuSimulation != null && effectiveReportId == 0)
+            {
+                effectiveReportId = nextDamageReportId++;
+                if (nextDamageReportId >= int.MaxValue - 1)
+                {
+                    nextDamageReportId = 1 << 24;
+                }
             }
 
             var burnDamagePerSecond = burnDamagePerTick * burnTicksPerSecond;
@@ -1879,11 +1935,20 @@ namespace TowerDefense.Runtime
                     maxBurnStacks,
                     knockbackPropagationRadius: knockbackPropagationRadius,
                     launch: launch,
-                    reportId: reportId,
+                    reportId: effectiveReportId,
                     maxPushMass: maxPushMass,
+                    pushAxis: pushAxis.GetValueOrDefault(),
+                    pushForward: pushForward,
                     ignoreArmor: ignoreArmor,
-                    burnSourceId: RegisterBurnSource(burnDamagePerSecond > 0f ? onBurnDamage : null)))
+                    burnSourceId: RegisterBurnSource(burnDamagePerSecond > 0f ? onBurnDamage : null),
+                    canHitFlying: canHitFlying))
             {
+                if (onDealt != null && effectiveReportId != 0)
+                {
+                    damageReports[effectiveReportId] = onDealt;
+                    return 0f;
+                }
+
                 hitCount = maxTargets > 0 ? Mathf.Min(maxTargets, activeCount) : activeCount;
                 return damage * hitCount;
             }
@@ -2109,7 +2174,7 @@ namespace TowerDefense.Runtime
             return bestIndex;
         }
 
-        private float ApplyDamage(int index, float damage, Vector3? from = null, bool ignoreArmor = false)
+        private float ApplyDamage(int index, float damage, Vector3? from = null, bool ignoreArmor = false, float knockback = 0f, float lift = 0f)
         {
             if (index < 0 || index >= totalSpawned || !alive[index] || (gpuSimulation == null && health[index] <= 0f) || damage <= 0f)
             {
@@ -2129,7 +2194,7 @@ namespace TowerDefense.Runtime
                 }
                 health[index] = Mathf.Max(0.01f, predictedRemaining);
                 var gpuDamage = ignoreArmor && definitions[index] != null ? damage + Mathf.Max(0f, definitions[index].armor) : damage;
-                gpuSimulation.QueueDamage(index, gpuDamage, from);
+                gpuSimulation.QueueDamage(index, gpuDamage, from, knockback, lift);
                 return gpuAppliedDamage;
             }
 
@@ -2189,7 +2254,8 @@ namespace TowerDefense.Runtime
                 out var eventType,
                 out var eventValue,
                 out var generation,
-                out var sourceIndex))
+                out var sourceIndex,
+                out var eventPadding))
             {
                 if (eventType == 14u)
                 {
@@ -2380,6 +2446,7 @@ namespace TowerDefense.Runtime
                         : null;
                     var beforeHealth = target.CurrentHealth;
                     var wasAlive = target.IsAlive;
+                    LastDynamicTargetHitMeta = eventPadding;
                     target.ApplyGpuCombatState(eventValue, eventType == 4u, sourceDefinition);
                     if (sourceDefinition != null)
                     {
@@ -2388,6 +2455,10 @@ namespace TowerDefense.Runtime
                         if (dealt > 0.0001f || killedTarget)
                         {
                             runStats.RecordTargetHit(sourceDefinition, target.TargetKind, dealt, killedTarget);
+                            if (sourceDefinition.role == EnemyRole.Boss)
+                            {
+                                GameAudio.PlayBossSlam(target.Position);
+                            }
                             if (dealt >= 0.5f)
                             {
                                 CombatDebugOverlay.SpawnEnemyDamageDealt(target.Position, dealt);
@@ -2500,6 +2571,18 @@ namespace TowerDefense.Runtime
             {
                 runStats.RecordKilled(definition);
                 EnemyKilled?.Invoke(definition);
+                var killPos = positions != null && index >= 0 && index < positions.Length
+                    ? positions[index]
+                    : (Vector3?)null;
+                if (definition != null && definition.role == EnemyRole.Boss)
+                {
+                    GameAudio.PlayBossDeath(killPos);
+                }
+
+                if (running && totalSpawned >= spawnSequence.Count && activeCount == 0)
+                {
+                    GameAudio.PlayWaveClear();
+                }
             }
             else
             {
@@ -2726,12 +2809,19 @@ namespace TowerDefense.Runtime
         private static float ResolveFlowCellSize(
             IReadOnlyList<float> primaryWidths,
             IReadOnlyList<float> secondaryWidths,
-            IReadOnlyList<float> tertiaryWidths)
+            IReadOnlyList<float> tertiaryWidths,
+            IReadOnlyList<float> quaternaryWidths = null)
         {
             var minimumWidth = float.PositiveInfinity;
             FindMinimum(primaryWidths);
             FindMinimum(secondaryWidths);
             FindMinimum(tertiaryWidths);
+            FindMinimum(quaternaryWidths);
+            if (minimumWidth <= 0.6f)
+            {
+                return 0.25f;
+            }
+
             return minimumWidth <= 1.25f ? 0.4f : FlowCellSize;
 
             void FindMinimum(IReadOnlyList<float> widths)

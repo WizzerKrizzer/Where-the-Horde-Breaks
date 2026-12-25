@@ -51,19 +51,38 @@ namespace TowerDefense.Runtime
 
         private static readonly Dictionary<string, Kind> Kinds = new();
         private static Material propMaterial;
+        private static readonly int HitFlashProp = Shader.PropertyToID("_HitFlash");
+
+        private sealed class DroppedProp
+        {
+            public Transform Transform;
+            public Vector3 Velocity;
+            public Vector3 Spin;
+            public bool Settled;
+            public int Bounces;
+        }
 
         private AlliedUnitActor unit;
         private Kind kind;
         private bool isChief;
         private GameObject model;
+        private Quaternion baseModelLocalRotation = Quaternion.identity;
+        private Renderer[] bodyRenderers;
+        private MaterialPropertyBlock flashBlock;
+        private float lastAppliedFlash;
         private Animator animator;
         private PlayableGraph graph;
         private AnimationMixerPlayable mixer;
         private readonly List<string> slots = new();
         private float scale;
         private Transform prop;
+        private Transform weaponTransform;
+        private Transform secondWeaponTransform;
         private Transform leftForeArm;
         private Transform shield;
+        private readonly List<DroppedProp> droppedProps = new();
+        private readonly List<FlameVisual> dyingFlames = new();
+        private readonly List<Vector3> dyingFlameInitialScales = new();
         private string walkClip;
         private int swingIndex;
 
@@ -95,7 +114,17 @@ namespace TowerDefense.Runtime
         private float idleSince;
         private bool dying;
         private float deathAge;
+        private Vector3 deathBlowDir;
+        private bool deathHeavy;
+        private Vector3 deathVelocity;
         private Vector3 facing = Vector3.forward;
+
+        public void NotifyDeath(Vector3 blowDirection, bool heavyBlow)
+        {
+            blowDirection.y = 0f;
+            deathBlowDir = blowDirection.sqrMagnitude > 0.001f ? blowDirection.normalized : -facing;
+            deathHeavy = heavyBlow;
+        }
 
         /// <summary>Gives `owner` a model if the cavemen's model is installed; null otherwise.</summary>
         public static CavemanVisual TryCreate(AlliedUnitActor owner, int index)
@@ -282,6 +311,10 @@ namespace TowerDefense.Runtime
             // The model faces wherever Mixamo left it; turn it to face along this object's forward.
             var aheadHere = transform.InverseTransformDirection(Ahead(model.transform));
             model.transform.localRotation = Quaternion.Inverse(Quaternion.LookRotation(aheadHere, Vector3.up)) * model.transform.localRotation;
+            baseModelLocalRotation = model.transform.localRotation;
+            bodyRenderers = model.GetComponentsInChildren<Renderer>(true);
+            flashBlock ??= new MaterialPropertyBlock();
+            lastAppliedFlash = 0f;
             animator = model.GetComponent<Animator>();
             if (animator == null)
             {
@@ -331,6 +364,8 @@ namespace TowerDefense.Runtime
             // shield stance the shield faces ahead with its top up.
             var ahead = Ahead(model.transform);
             var weapon = new GameObject(isChief ? "Tusk" : "Bone").transform;
+            weaponTransform = weapon;
+            secondWeaponTransform = null;
             weapon.SetParent(prop, false);
             weapon.gameObject.AddComponent<MeshFilter>().sharedMesh = isChief ? UnitProps.Tusk(TuskLength) : UnitProps.BigBone(BoneLength);
             weapon.gameObject.AddComponent<MeshRenderer>().sharedMaterial = propMaterial;
@@ -345,6 +380,7 @@ namespace TowerDefense.Runtime
             if (isChief && leftHand != null && leftKnuckles != null)
             {
                 var second = new GameObject("TuskLeft").transform;
+                secondWeaponTransform = second;
                 second.SetParent(leftHand, false);
                 second.gameObject.AddComponent<MeshFilter>().sharedMesh = UnitProps.Tusk(TuskLength);
                 second.gameObject.AddComponent<MeshRenderer>().sharedMaterial = propMaterial;
@@ -473,6 +509,25 @@ namespace TowerDefense.Runtime
             previousBaseTime += dt;
             baseBlend = Mathf.Min(1f, baseBlend + dt / 0.2f);
 
+            // Unconditional hit-flash & upper-body jolt (works even mid-swing).
+            ApplyHitFlash(unit.HitFlash);
+            if (model != null)
+            {
+                var jolt = unit.HitJolt;
+                if (jolt > 0.001f)
+                {
+                    var joltWave = Mathf.Sin(jolt * Mathf.PI) * jolt;
+                    var localDir = transform.InverseTransformDirection(unit.LastHitDirection.sqrMagnitude > 0.001f ? unit.LastHitDirection : -transform.forward);
+                    var pitch = -localDir.z * 10f * joltWave;
+                    var roll = localDir.x * 10f * joltWave;
+                    model.transform.localRotation = Quaternion.Euler(pitch, 0f, roll) * baseModelLocalRotation;
+                }
+                else
+                {
+                    model.transform.localRotation = baseModelLocalRotation;
+                }
+            }
+
             // Hurt: a flinch, or a block behind the shield.
             hurtCooldown -= dt;
             var health = unit.CurrentHealth;
@@ -580,20 +635,82 @@ namespace TowerDefense.Runtime
             baseBlend = previousBase == null ? 1f : 0f;
         }
 
+        private void ApplyHitFlash(float flash)
+        {
+            if (bodyRenderers == null || (flash <= 0.001f && lastAppliedFlash <= 0.001f))
+            {
+                return;
+            }
+
+            flashBlock ??= new MaterialPropertyBlock();
+            for (var i = 0; i < bodyRenderers.Length; i++)
+            {
+                var r = bodyRenderers[i];
+                if (r == null) continue;
+                r.GetPropertyBlock(flashBlock);
+                flashBlock.SetFloat(HitFlashProp, flash);
+                r.SetPropertyBlock(flashBlock);
+            }
+
+            lastAppliedFlash = flash;
+        }
+
+        private void DropProp(Transform propTransform, Vector3 baseImpulse)
+        {
+            if (propTransform == null)
+            {
+                return;
+            }
+
+            propTransform.SetParent(null, true);
+            var scatter = new Vector3(Random.Range(-0.85f, 0.85f), 0f, Random.Range(-0.85f, 0.85f));
+            var vel = baseImpulse * 0.45f + scatter;
+            vel.y = Random.Range(1.8f, 3.0f) + (deathHeavy ? 0.8f : 0f);
+            droppedProps.Add(new DroppedProp
+            {
+                Transform = propTransform,
+                Velocity = vel,
+                Spin = new Vector3(Random.Range(-320f, 320f), Random.Range(-220f, 220f), Random.Range(-320f, 320f))
+            });
+        }
+
         private void Die(float dt)
         {
             if (!dying)
             {
                 dying = true;
                 deathAge = 0f;
+                ApplyHitFlash(0f);
+                if (model != null)
+                {
+                    model.transform.localRotation = baseModelLocalRotation;
+                }
+
+                var blowDir = deathBlowDir.sqrMagnitude > 0.001f ? deathBlowDir : -facing;
+                deathVelocity = blowDir * (deathHeavy ? 4.2f : 2.1f);
+                if (blowDir.sqrMagnitude > 0.001f)
+                {
+                    // Face toward the blow so the backward death clip falls along the impact direction.
+                    transform.rotation = Quaternion.LookRotation(-blowDir, Vector3.up);
+                }
+
                 if (shield != null)
                 {
                     foreach (var flame in shield.GetComponentsInChildren<FlameVisual>())
                     {
-                        Destroy(flame.gameObject);
+                        dyingFlames.Add(flame);
+                        dyingFlameInitialScales.Add(flame.transform.localScale);
                     }
                 }
 
+                DropProp(weaponTransform, deathVelocity);
+                DropProp(secondWeaponTransform, deathVelocity);
+                DropProp(shield, deathVelocity);
+                weaponTransform = null;
+                secondWeaponTransform = null;
+                shield = null;
+
+                GameAudio.PlayUnitDeath(isChief, transform.position);
                 if (kind.Clips.TryGetValue("Death", out var death))
                 {
                     PlayAction("Death", 0f, death.length, 1f);
@@ -601,15 +718,91 @@ namespace TowerDefense.Runtime
             }
 
             deathAge += dt;
-            // Lie a moment, then sink into the ground and go.
-            var deathLength = kind.Clips.TryGetValue("Death", out var clip) ? clip.length : 1f;
-            if (deathAge > deathLength + 1.2f)
+            if (deathVelocity.sqrMagnitude > 0.0001f)
             {
-                transform.position += Vector3.down * dt * 0.6f;
+                transform.position += deathVelocity * dt;
+                deathVelocity *= Mathf.Exp(-5.4f * dt);
             }
 
-            if (deathAge > deathLength + 2.4f)
+            // Fade torch flame out smoothly over 1.5s on the ground instead of popping on frame 0.
+            for (var i = dyingFlames.Count - 1; i >= 0; i--)
             {
+                var flame = dyingFlames[i];
+                if (flame == null)
+                {
+                    dyingFlames.RemoveAt(i);
+                    dyingFlameInitialScales.RemoveAt(i);
+                    continue;
+                }
+
+                var f = 1f - Mathf.Clamp01(deathAge / 1.5f);
+                if (f <= 0.001f)
+                {
+                    Destroy(flame.gameObject);
+                    dyingFlames.RemoveAt(i);
+                    dyingFlameInitialScales.RemoveAt(i);
+                }
+                else
+                {
+                    flame.transform.localScale = dyingFlameInitialScales[i] * f;
+                }
+            }
+
+            var deathLength = kind.Clips.TryGetValue("Death", out var clip) ? clip.length : 1f;
+            var sinking = deathAge > deathLength + 8.5f;
+
+            // Update dropped bone/tusks/shield with gravity + 1 bounce + settle + sink.
+            for (var i = 0; i < droppedProps.Count; i++)
+            {
+                var p = droppedProps[i];
+                if (p.Transform == null) continue;
+                if (!p.Settled)
+                {
+                    p.Velocity.y -= 15.7f * dt;
+                    var pos = p.Transform.position + p.Velocity * dt;
+                    p.Transform.Rotate(p.Spin * dt, Space.World);
+                    if (pos.y <= 0.06f)
+                    {
+                        pos.y = 0.06f;
+                        if (p.Bounces == 0 && Mathf.Abs(p.Velocity.y) > 1.2f)
+                        {
+                            p.Bounces = 1;
+                            p.Velocity.y = -p.Velocity.y * 0.25f;
+                            p.Velocity.x *= 0.38f;
+                            p.Velocity.z *= 0.38f;
+                            p.Spin *= 0.3f;
+                        }
+                        else
+                        {
+                            p.Settled = true;
+                            p.Velocity = Vector3.zero;
+                            p.Spin = Vector3.zero;
+                        }
+                    }
+                    p.Transform.position = pos;
+                }
+                else if (sinking)
+                {
+                    p.Transform.position += Vector3.down * (dt * 0.5f);
+                }
+            }
+
+            // Lie 8.5s after death clip, then sink smoothly into the ground.
+            if (sinking)
+            {
+                transform.position += Vector3.down * (dt * 0.55f);
+            }
+
+            if (deathAge > deathLength + 10.5f)
+            {
+                for (var i = 0; i < droppedProps.Count; i++)
+                {
+                    if (droppedProps[i].Transform != null)
+                    {
+                        Destroy(droppedProps[i].Transform.gameObject);
+                    }
+                }
+                droppedProps.Clear();
                 Destroy(gameObject);
             }
         }
@@ -695,6 +888,15 @@ namespace TowerDefense.Runtime
 
         private void OnDestroy()
         {
+            for (var i = 0; i < droppedProps.Count; i++)
+            {
+                if (droppedProps[i].Transform != null)
+                {
+                    Destroy(droppedProps[i].Transform.gameObject);
+                }
+            }
+            droppedProps.Clear();
+
             if (graph.IsValid())
             {
                 graph.Destroy();

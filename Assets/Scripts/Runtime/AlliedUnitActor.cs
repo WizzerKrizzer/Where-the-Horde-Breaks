@@ -9,6 +9,7 @@ namespace TowerDefense.Runtime
     {
         private static readonly List<AlliedUnitActor> AllUnits = new();
         private EnemyManager enemies;
+        private HordeEnemyManager horde;
         private TowerActor owner;
         private TowerDefinition definition;
         private readonly List<EnemyActor> blockers = new();
@@ -91,6 +92,9 @@ namespace TowerDefense.Runtime
         private int trackedHordeIndex = -1;
         private float retargetTimer;
         private Vector3 smoothVelocity;
+        private Vector3 skidVelocity;
+        private float hitFlashTimer;
+        private float hitJoltTimer;
         private bool movedThisFrame;
         private Vector3 caveExit;
         private bool hasCaveExit;
@@ -129,12 +133,19 @@ namespace TowerDefense.Runtime
         public float AttackInterval => definition != null ? Mathf.Max(0.1f, definition.alliedUnitAttackInterval) : 1f;
         public bool HasShield => definition != null && definition.alliedUnitDamageReduction > 0f;
         public bool HasTorch => definition != null && definition.torchBurnDamagePerSecond > 0f && definition.torchBurnSeconds > 0f;
+        public float HitFlash => Mathf.Clamp01(hitFlashTimer / 0.09f);
+        public float HitJolt => Mathf.Clamp01(hitJoltTimer / 0.14f);
+        public Vector3 LastHitDirection { get; private set; }
+        public bool LastHitHeavy { get; private set; }
 
         public void Initialize(TowerActor ownerTower, TowerDefinition towerDefinition, EnemyManager enemyManager, Vector3 position, int formationIndex)
         {
             owner = ownerTower;
             definition = towerDefinition;
             enemies = enemyManager;
+            horde = enemyManager != null
+                ? (enemyManager.GetComponent<HordeEnemyManager>() ?? FindObjectOfType<HordeEnemyManager>())
+                : null;
             maxHealth = Mathf.Max(1f, towerDefinition.alliedUnitHealth);
             if (towerDefinition.barracksUnitType == AlliedUnitType.Caveman)
             {
@@ -147,6 +158,11 @@ namespace TowerDefense.Runtime
             relocatingPost = false;
             hasCaveExit = false;
             smoothVelocity = Vector3.zero;
+            skidVelocity = Vector3.zero;
+            hitFlashTimer = 0f;
+            hitJoltTimer = 0f;
+            LastHitDirection = Vector3.zero;
+            LastHitHeavy = false;
             attackCooldown = Random.Range(0f, Mathf.Max(0.1f, towerDefinition.alliedUnitAttackInterval));
             transform.position = position;
             Slot = formationIndex;
@@ -233,6 +249,8 @@ namespace TowerDefense.Runtime
             const float maxStep = 0.05f;
             var steps = Mathf.Clamp(Mathf.CeilToInt(remaining / maxStep), 1, 40);
             stepDeltaTime = remaining / steps;
+            if (hitFlashTimer > 0f) hitFlashTimer = Mathf.Max(0f, hitFlashTimer - remaining);
+            if (hitJoltTimer > 0f) hitJoltTimer = Mathf.Max(0f, hitJoltTimer - remaining);
             for (var i = 0; i < steps; i++)
             {
                 if (!IsAlive)
@@ -245,6 +263,17 @@ namespace TowerDefense.Runtime
                 if (IsCaveman && !movedThisFrame)
                 {
                     Coast();
+                }
+
+                if (skidVelocity.sqrMagnitude > 0.0001f)
+                {
+                    var nextPos = transform.position + skidVelocity * stepDeltaTime;
+                    transform.position = IsCaveman ? HoldOnRoad(nextPos) : nextPos;
+                    skidVelocity *= Mathf.Exp(-9f * stepDeltaTime);
+                    if (skidVelocity.sqrMagnitude < 0.0025f)
+                    {
+                        skidVelocity = Vector3.zero;
+                    }
                 }
             }
         }
@@ -464,9 +493,14 @@ namespace TowerDefense.Runtime
             if (IsCaveman)
             {
                 TestStrikes++;
+                GameAudio.PlayCavemanHit(targetPosition);
             }
 
-            var appliedDamage = enemies.DamageHordeTarget(targetIndex, blow, transform.position, ignoreArmor: true);
+            var meleeKnockback = IsChief ? 3.2f : 1.6f;
+            var meleeLift = IsChief ? 1.4f : 0f;
+            var appliedDamage = horde != null && horde.IsRunning
+                ? horde.DamageTarget(targetIndex, blow, transform.position, ignoreArmor: true, knockback: meleeKnockback, lift: meleeLift)
+                : enemies.DamageHordeTarget(targetIndex, blow, transform.position, ignoreArmor: true);
             // Only the chief's blows hurt the goblins next to the one struck (user, 2026-11-11).
             if (appliedDamage > 0f && IsChief && definition.alliedUnitSplashTargets > 1)
             {
@@ -573,6 +607,21 @@ namespace TowerDefense.Runtime
             }
 
             health -= appliedDamage;
+            var cpuBlowDir = source != null ? (transform.position - source.transform.position) : -transform.forward;
+            cpuBlowDir.y = 0f;
+            cpuBlowDir = cpuBlowDir.sqrMagnitude > 0.0001f ? cpuBlowDir.normalized : -transform.forward;
+            var cpuHeavy = source != null && source.Definition != null && source.Definition.mass >= 2.5f;
+            if (appliedDamage > 0.01f)
+            {
+                hitFlashTimer = 0.09f;
+                hitJoltTimer = 0.14f;
+                LastHitDirection = cpuBlowDir;
+                LastHitHeavy = cpuHeavy;
+                if (cpuHeavy && IsCaveman)
+                {
+                    skidVelocity += cpuBlowDir * 2.8f;
+                }
+            }
             UpdateHealthBar();
             if (health > 0f)
             {
@@ -580,6 +629,7 @@ namespace TowerDefense.Runtime
             }
 
             health = 0f;
+            visual?.NotifyDeath(cpuBlowDir, cpuHeavy);
             ReleaseAllBlockers();
             if (source != null && source.Definition != null && source.Definition.infectsAllies)
             {
@@ -598,13 +648,35 @@ namespace TowerDefense.Runtime
                 return;
             }
 
-            health = Mathf.Clamp(authoritativeHealth, 0f, maxHealth);
+            var nextHealth = Mathf.Clamp(authoritativeHealth, 0f, maxHealth);
+            var tookDamage = nextHealth < health - 0.01f;
+            var hasMeta = HordeEnemyManager.TryDecodeDynamicTargetHitMeta(HordeEnemyManager.LastDynamicTargetHitMeta, out var blowDir, out var isHeavy);
+            if (!hasMeta)
+            {
+                blowDir = -transform.forward;
+                isHeavy = sourceDefinition != null && sourceDefinition.mass >= 2.5f;
+            }
+
+            if (tookDamage || destroyed)
+            {
+                hitFlashTimer = 0.09f;
+                hitJoltTimer = 0.14f;
+                LastHitDirection = blowDir;
+                LastHitHeavy = isHeavy;
+                if (isHeavy && !destroyed && IsCaveman && blowDir.sqrMagnitude > 0.001f)
+                {
+                    skidVelocity += blowDir * 2.8f;
+                }
+            }
+
+            health = nextHealth;
             UpdateHealthBar();
             if (!destroyed || health > 0f)
             {
                 return;
             }
 
+            visual?.NotifyDeath(blowDir, isHeavy);
             ReleaseAllBlockers();
             if (sourceDefinition != null && sourceDefinition.infectsAllies)
             {
@@ -809,7 +881,7 @@ namespace TowerDefense.Runtime
             var bestBranch = 0;
             bestDistance = 0f;
             var bestSq = float.MaxValue;
-            for (var b = 0; b < 3; b++)
+            for (var b = 0; b < 4; b++)
             {
                 if (route.GetBranchLength(b) <= 0f)
                 {

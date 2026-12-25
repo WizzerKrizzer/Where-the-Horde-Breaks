@@ -27,10 +27,18 @@ namespace TowerDefense.Runtime
             ToRoad,
             // Out on the road, ready, waiting for goblins to come (user, 2026-11-11).
             Waiting,
+            // Brief hoof-paw & head-drop anticipation before bursting into a charge.
+            WindingUp,
             Charging,
             Fighting,
             Falling
         }
+
+        private const float WindUpSeconds = 0.40f;
+        private const float CollisionSkidSeconds = 0.32f;
+        private const float SlamWindUpSeconds = 0.35f;
+        private const float ChargeStepFxInterval = 0.24f;
+        private const float HitFlashSeconds = 0.09f;
 
         // Trample damage is applied in steps; each enemy under the beast is hit a few times per pass.
         private const float HitStepSeconds = 0.1f;
@@ -108,6 +116,7 @@ namespace TowerDefense.Runtime
         private TowerActor tower;
         private TowerDefinition definition;
         private EnemyManager enemies;
+        private HordeEnemyManager horde;
         private Transform beast;
         private Transform healthBar;
         private Transform healthFill;
@@ -115,6 +124,15 @@ namespace TowerDefense.Runtime
         private float riderTimer;
         private State state;
         private float cooldown;
+        private float windUpTimer;
+        private bool windUpMidPuff;
+        private float chargeElapsed;
+        private float chargeStepFxTimer;
+        private float collisionSkidTimer;
+        private Vector3 collisionSkidDir;
+        private bool slamPending;
+        private float slamWindUpTimer;
+        private float hitFlashTimer;
         private float hitTimer;
         private float shoveTimer;
         private float stompTimer;
@@ -144,9 +162,16 @@ namespace TowerDefense.Runtime
         private readonly List<EnemyActor> blockers = new();
 
         public bool IsCharging => state == State.Charging;
+        public bool IsWindingUp => state == State.WindingUp;
+        public float WindUpProgress => state == State.WindingUp ? Mathf.Clamp01(1f - windUpTimer / WindUpSeconds) : 0f;
+        public bool IsCollisionSkidding => state == State.Fighting && collisionSkidTimer > 0f;
+        public float CollisionSkidProgress => state == State.Fighting && collisionSkidTimer > 0f ? Mathf.Clamp01(collisionSkidTimer / CollisionSkidSeconds) : 0f;
+        public bool IsSlamWindingUp => state == State.Fighting && slamPending && slamWindUpTimer > 0f;
+        public float SlamWindUpProgress => IsSlamWindingUp ? Mathf.Clamp01(1f - slamWindUpTimer / SlamWindUpSeconds) : 0f;
+        public int RiderCount => definition != null ? Mathf.Clamp(definition.riderCount, 0, 2) : 0;
         public bool IsWaiting => state == State.Waiting;
         public int ActiveBranchIndex => activeBranch;
-        public bool HasActiveBranch => state == State.ToRoad || state == State.Waiting || state == State.Charging || state == State.Fighting;
+        public bool HasActiveBranch => state == State.ToRoad || state == State.Waiting || state == State.WindingUp || state == State.Charging || state == State.Fighting;
         public bool IsFighting => state == State.Fighting;
         public bool IsFalling => state == State.Falling;
         public bool IsResting => state == State.Resting;
@@ -228,6 +253,9 @@ namespace TowerDefense.Runtime
             tower = owner;
             definition = towerDefinition;
             enemies = enemyManager;
+            horde = enemyManager != null
+                ? (enemyManager.GetComponent<HordeEnemyManager>() ?? FindObjectOfType<HordeEnemyManager>())
+                : null;
             this.beastIndex = beastIndex;
             restPosition = transform.position;
             if (beast == null)
@@ -350,6 +378,11 @@ namespace TowerDefense.Runtime
                 StepSimulation(route);
             }
 
+            if (hitFlashTimer > 0f)
+            {
+                hitFlashTimer = Mathf.Max(0f, hitFlashTimer - remaining);
+            }
+
             UpdateRageTint();
             UpdateHeadPose();
             UpdateHealthBar();
@@ -380,7 +413,7 @@ namespace TowerDefense.Runtime
                     {
                         if (route != null && EnemiesOnStretch(route))
                         {
-                            BeginRun();
+                            BeginWindUp();
                         }
                         else
                         {
@@ -401,10 +434,13 @@ namespace TowerDefense.Runtime
                         Face(lookDir, 90f);
                         if (EnemiesOnStretch(route))
                         {
-                            BeginRun();
+                            BeginWindUp();
                         }
                     }
 
+                    break;
+                case State.WindingUp:
+                    UpdateWindUp(route);
                     break;
                 case State.Charging:
                     UpdateCharge(route);
@@ -579,6 +615,40 @@ namespace TowerDefense.Runtime
             return center + right * offset;
         }
 
+        private void BeginWindUp()
+        {
+            state = State.WindingUp;
+            windUpTimer = WindUpSeconds;
+            windUpMidPuff = false;
+            GameAudio.PlayMammothWindUp(BeastPosition);
+            SpecialEffectVisuals.SpawnDustPuff(BeastPosition + beast.forward * 1.0f, -beast.forward * 1.2f + Vector3.up * 0.7f, 1.05f, 3);
+        }
+
+        private void UpdateWindUp(PathRoute route)
+        {
+            if (route != null)
+            {
+                var lookDir = SampleLane(route, Mathf.Max(0f, chargeStart - 1.5f)) - beast.position;
+                if (Mathf.Abs(stanceYawOffset) > 0.01f)
+                {
+                    lookDir = Quaternion.Euler(0f, stanceYawOffset, 0f) * lookDir;
+                }
+                Face(lookDir, 240f);
+            }
+
+            windUpTimer -= stepDeltaTime;
+            if (!windUpMidPuff && windUpTimer <= WindUpSeconds * 0.5f)
+            {
+                windUpMidPuff = true;
+                SpecialEffectVisuals.SpawnDustPuff(BeastPosition + beast.forward * 0.85f, -beast.forward * 1.5f + Vector3.up * 0.85f, 1.15f, 3);
+            }
+
+            if (windUpTimer <= 0f)
+            {
+                BeginRun();
+            }
+        }
+
         // It runs at the goblins: a charge (going out to wait on the road is not one).
         private void BeginRun()
         {
@@ -586,8 +656,11 @@ namespace TowerDefense.Runtime
             StatCharges++;
             state = State.Charging;
             runSpeed = definition.chargeSpeed;
+            chargeElapsed = 0f;
+            chargeStepFxTimer = 0.08f;
             hitTimer = 0f;
-            GameAudio.PlayMammothCharge();
+            GameAudio.PlayMammothCharge(BeastPosition);
+            SpecialEffectVisuals.SpawnDustPuff(BeastPosition - beast.forward * 0.9f, -beast.forward * 2.2f + Vector3.up * 0.9f, 1.2f, 4);
             enemies.TakeAreaReport(reportId);
             enemies.TakeBlockedReport(reportId);
         }
@@ -596,7 +669,7 @@ namespace TowerDefense.Runtime
         {
             if (route == null)
             {
-                BeginFight();
+                BeginFight(blockedByHeavy: false);
                 return;
             }
 
@@ -606,16 +679,18 @@ namespace TowerDefense.Runtime
                         (1f - (HasArmor ? Mathf.Clamp(definition.beastCrowdResistance, 0f, 0.9f) : 0f));
             if (enemies.TakeBlockedReport(reportId) > 0f)
             {
-                BeginFight();
+                BeginFight(blockedByHeavy: true);
                 return;
             }
 
+            chargeElapsed += stepDeltaTime;
+            var launchRamp = Mathf.Lerp(0.32f, 1.0f, 1f - Mathf.Exp(-chargeElapsed / 0.16f));
             var remaining = chargeDistance - chargeEnd;
-            var speed = Mathf.Min(runSpeed,
+            var speed = Mathf.Min(runSpeed * launchRamp,
                 definition.chargeSpeed * Mathf.Lerp(SlowestChargeFraction, 1f, Mathf.Clamp01(remaining / SlowDownDistance)));
             if (runSpeed <= StopSpeed || chargeDistance <= chargeEnd + 0.001f)
             {
-                BeginFight();
+                BeginFight(blockedByHeavy: false);
                 return;
             }
 
@@ -623,6 +698,16 @@ namespace TowerDefense.Runtime
             var position = SampleLane(route, chargeDistance);
             Face(position - beast.position, 1080f);
             beast.position = position;
+
+            chargeStepFxTimer -= stepDeltaTime;
+            if (chargeStepFxTimer <= 0f)
+            {
+                chargeStepFxTimer += ChargeStepFxInterval;
+                var back = -beast.forward;
+                SpecialEffectVisuals.SpawnDustPuff(position + back * 0.8f, back * 1.4f + Vector3.up * 0.65f, 0.95f, 2);
+                GameAudio.PlayMammothStep(position);
+                GroundTremor.Shake(0.0012f, 0.12f);
+            }
 
             hitTimer -= stepDeltaTime;
             if (hitTimer <= 0f)
@@ -638,20 +723,36 @@ namespace TowerDefense.Runtime
         {
             var stepsUnderBeast = Mathf.Max(1f, 2f * definition.chargeRadius / Mathf.Max(0.1f, definition.chargeSpeed) / HitStepSeconds);
             var damage = definition.damage * ArmorDamageMultiplier * tower.DamageMultiplier / stepsUnderBeast;
-            // At most about as many goblins as fit under the beast; the GPU horde reports damage as
-            // damage times this cap, so it also keeps the tower's damage figure from running away.
-            var dealt = enemies.DamageAndKnockbackInRadius(position, definition.chargeRadius, damage, 0f, MaxTrampledPerStep, out _, ignoreArmor: true);
+            var forward = beast.forward;
+            forward.y = 0f;
+            forward = forward.sqrMagnitude > 0.0001f ? forward.normalized : Vector3.forward;
+            // Call 1 (damage) and Call 2 (knockback) stay separate; both pass pushAxis so trampled
+            // goblins and corpses are plowed forward/sideways off the tusks, never backward.
+            float dealt;
+            if (horde != null && horde.IsRunning)
+            {
+                dealt = horde.DamageAndKnockbackInRadius(position, definition.chargeRadius, damage, 0f, MaxTrampledPerStep, out _,
+                    ignoreArmor: true, pushAxis: forward, pushForward: 1.6f);
+            }
+            else
+            {
+                dealt = enemies.DamageAndKnockbackInRadius(position, definition.chargeRadius, damage, 0f, MaxTrampledPerStep, out _, ignoreArmor: true);
+            }
             tower.RecordDamage(dealt);
-            // Across the whole road: the horde hugs the inside of bends, and the beast runs down
-            // the middle. Goblins are thrown out from the beast, up to MaxThrownPerStep per step;
-            // the throw speed falls from 8x to 2.5x the knockback from the beast to the edge, and a
-            // slowing beast throws less hard. The goblins it hits on the ground slow it down.
             var force = Mathf.Lerp(0.4f, 1f, Mathf.InverseLerp(StopSpeed, definition.chargeSpeed, speed));
-            enemies.DamageAndKnockbackInRadius(position, definition.chargeRadius, 0f, definition.knockbackDistance * force, MaxThrownPerStep, out _,
-                launch: definition.knockbackLaunch, reportId: reportId, maxPushMass: PushLimit);
+            if (horde != null && horde.IsRunning)
+            {
+                horde.DamageAndKnockbackInRadius(position, definition.chargeRadius, 0f, definition.knockbackDistance * force, MaxThrownPerStep, out _,
+                    launch: definition.knockbackLaunch, reportId: reportId, maxPushMass: PushLimit, pushAxis: forward, pushForward: 1.6f);
+            }
+            else
+            {
+                enemies.DamageAndKnockbackInRadius(position, definition.chargeRadius, 0f, definition.knockbackDistance * force, MaxThrownPerStep, out _,
+                    launch: definition.knockbackLaunch, reportId: reportId, maxPushMass: PushLimit);
+            }
         }
 
-        private void BeginFight()
+        private void BeginFight(bool blockedByHeavy = false)
         {
             state = State.Fighting;
             LastRunDistance = chargeStart - chargeDistance;
@@ -660,7 +761,31 @@ namespace TowerDefense.Runtime
             scoopAge = -1f;
             blockers.Clear();
             enemies.RegisterCombatTarget(this);
-            Slam();
+            if (blockedByHeavy)
+            {
+                collisionSkidTimer = CollisionSkidSeconds;
+                collisionSkidDir = beast.forward;
+                collisionSkidDir.y = 0f;
+                collisionSkidDir = collisionSkidDir.sqrMagnitude > 0.0001f ? collisionSkidDir.normalized : Vector3.forward;
+                var impactSpot = beast.position + collisionSkidDir * 1.25f;
+                SpecialEffectVisuals.SpawnDustRing(impactSpot, 2.2f, 10);
+                GroundTremor.Kick(impactSpot, collisionSkidDir, 0.32f, 0.015f);
+            }
+            else
+            {
+                collisionSkidTimer = 0f;
+            }
+
+            if (definition.slamTargets > 0 && definition.slamRadius > 0f)
+            {
+                slamPending = true;
+                slamWindUpTimer = SlamWindUpSeconds;
+            }
+            else
+            {
+                slamPending = false;
+                slamWindUpTimer = 0f;
+            }
         }
 
         // Rearing Slam (a special, user 2026-12-02): as the charge ends it rears up and slams down
@@ -709,8 +834,12 @@ namespace TowerDefense.Runtime
             enemies.StunInRadius(center, slamEffectRadius, slamStunSeconds, heavySlowInsteadOfStun: true);
             enemies.ThrowOffLine(center, slamEffectRadius, SlamKnockback, SlamLaunch, pushBack, SlamForward, PushLimit);
             SpecialEffectVisuals.SpawnPuff(center, Mathf.Max(2.2f, definition.slamRadius * 0.65f));
-            SpecialEffectVisuals.SpawnQuake(center, slamEffectRadius);
-            GroundTremor.Shake(SlamTremorStrength, SlamTremorSeconds);
+            SpecialEffectVisuals.SpawnQuake(center, slamEffectRadius, playAudio: false);
+            SpecialEffectVisuals.SpawnDustRing(center, slamEffectRadius * 0.85f, 14);
+            SpecialEffectVisuals.SpawnGroundCrater(center, slamEffectRadius * 0.65f, 10f);
+            GroundTremor.Kick(center, pushBack, 0.45f, 0.025f);
+            TimeFeedback.Pulse(0.15f, 0.04f);
+            GameAudio.PlayMammothSlam(center);
         }
 
         private void UpdateFight()
@@ -726,6 +855,13 @@ namespace TowerDefense.Runtime
             {
                 BeginFall();
                 return;
+            }
+
+            if (collisionSkidTimer > 0f)
+            {
+                collisionSkidTimer = Mathf.Max(0f, collisionSkidTimer - stepDeltaTime);
+                var skidSpeed = 2.0f * (collisionSkidTimer / CollisionSkidSeconds);
+                beast.position += collisionSkidDir * (skidSpeed * stepDeltaTime);
             }
 
             // It scoops at what is in front of it, so it turns to face up the road, into the
@@ -745,11 +881,24 @@ namespace TowerDefense.Runtime
                 }
             }
 
+            // Delayed Rearing Slam detonation synced to visual rear-up -> stomp impact.
+            if (slamPending)
+            {
+                slamWindUpTimer -= stepDeltaTime;
+                if (slamWindUpTimer <= 0f)
+                {
+                    slamPending = false;
+                    Slam();
+                }
+                return;
+            }
+
             // The rage comes over it: it roars first (once a scoop in progress is done).
             if (IsRaging && !roared && scoopAge < 0f)
             {
                 roared = true;
                 roarTimer = RoarSeconds;
+                GameAudio.PlayMammothRoar(BeastPosition);
             }
 
             if (roarTimer > 0f)
@@ -887,10 +1036,13 @@ namespace TowerDefense.Runtime
             }
         }
 
+        private static readonly int HitFlashProp = Shader.PropertyToID("_HitFlash");
+
         private void UpdateRageTint()
         {
             var raging = IsRaging;
-            if (!raging && !rageShown)
+            var flash = hitFlashTimer > 0f ? Mathf.Clamp01(hitFlashTimer / HitFlashSeconds) : 0f;
+            if (!raging && !rageShown && flash <= 0.001f)
             {
                 return;
             }
@@ -904,24 +1056,34 @@ namespace TowerDefense.Runtime
                     continue;
                 }
 
-                if (!raging)
+                if (!raging && flash <= 0.001f)
                 {
                     renderer.SetPropertyBlock(null);
                     continue;
                 }
 
-                var baseColor = renderer.sharedMaterial != null && renderer.sharedMaterial.HasProperty("_Color")
-                    ? renderer.sharedMaterial.color
-                    : PlaceholderPalette.Grey(0.62f);
-                var pulse = 0.35f + 0.25f * Mathf.Sin(Time.time * 9f);
-                var tinted = Color.Lerp(baseColor, RageColor, pulse);
                 renderer.GetPropertyBlock(rageBlock);
-                rageBlock.SetColor("_Color", tinted);
-                rageBlock.SetColor("_BaseColor", tinted);
+                if (raging)
+                {
+                    var baseColor = renderer.sharedMaterial != null && renderer.sharedMaterial.HasProperty("_Color")
+                        ? renderer.sharedMaterial.color
+                        : PlaceholderPalette.Grey(0.62f);
+                    var pulse = 0.35f + 0.25f * Mathf.Sin(Time.time * 9f);
+                    var tinted = Color.Lerp(baseColor, RageColor, pulse);
+                    rageBlock.SetColor("_Color", tinted);
+                    rageBlock.SetColor("_BaseColor", tinted);
+                }
+                else
+                {
+                    rageBlock.SetColor("_Color", Color.white);
+                    rageBlock.SetColor("_BaseColor", Color.white);
+                }
+
+                rageBlock.SetFloat(HitFlashProp, flash);
                 renderer.SetPropertyBlock(rageBlock);
             }
 
-            rageShown = raging;
+            rageShown = raging || flash > 0.001f;
         }
 
         // The slingers on its back throw at the goblins ahead of it while it charges and fights.
@@ -940,6 +1102,7 @@ namespace TowerDefense.Runtime
 
             riderTimer += RiderSeconds;
             RiderVolleys++;
+            GameAudio.PlaySlingThrow(beast.position + Vector3.up * 2.6f);
             var center = beast.position + beast.forward * RiderReach;
             center.y = 0f;
             // Only the damage really done counts (2026-11-18), reported by the horde.
@@ -1080,7 +1243,12 @@ namespace TowerDefense.Runtime
                 return;
             }
 
-            health -= Mathf.Max(0f, damage) * (1f - PhysicalResistance);
+            var applied = Mathf.Max(0f, damage) * (1f - PhysicalResistance);
+            if (applied > 0.01f)
+            {
+                hitFlashTimer = HitFlashSeconds;
+            }
+            health -= applied;
             if (RemainingHealth <= 0f)
             {
                 BeginFall();
@@ -1094,7 +1262,12 @@ namespace TowerDefense.Runtime
                 return;
             }
 
-            health = Mathf.Clamp(authoritativeHealth, 0f, MaximumHealth);
+            var nextHealth = Mathf.Clamp(authoritativeHealth, 0f, MaximumHealth);
+            if (nextHealth < health - 0.01f)
+            {
+                hitFlashTimer = HitFlashSeconds;
+            }
+            health = nextHealth;
             if (destroyed || RemainingHealth <= 0f)
             {
                 BeginFall();
@@ -1270,8 +1443,20 @@ namespace TowerDefense.Runtime
             }
 
             shoveTimer += ShoveStepSeconds;
-            enemies.DamageAndKnockbackInRadius(beast.position, BodyRadius, 0f, BodyKnockback, 0, out _,
-                reportId: state == State.Charging ? reportId : 0, maxPushMass: PushLimit);
+            var forward = beast.forward;
+            forward.y = 0f;
+            forward = forward.sqrMagnitude > 0.0001f ? forward.normalized : Vector3.forward;
+            if (horde != null && horde.IsRunning)
+            {
+                horde.DamageAndKnockbackInRadius(beast.position, BodyRadius, 0f, BodyKnockback, 0, out _,
+                    reportId: state == State.Charging ? reportId : 0, maxPushMass: PushLimit,
+                    pushAxis: forward, pushForward: 1.6f);
+            }
+            else
+            {
+                enemies.DamageAndKnockbackInRadius(beast.position, BodyRadius, 0f, BodyKnockback, 0, out _,
+                    reportId: state == State.Charging ? reportId : 0, maxPushMass: PushLimit);
+            }
         }
 
         // The heaviest enemy it can push: Goblin Runners but not Orc Brutes, until the upgrade.

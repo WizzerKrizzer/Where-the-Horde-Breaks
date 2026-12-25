@@ -24,7 +24,7 @@ namespace TowerDefense.Runtime
         private const int MaxDynamicTargets = 256;
         private const int DynamicTargetCellCapacity = 8;
         private const int MaxDynamicTargetCommands = MaxDynamicTargets * 2;
-        private const int ExtraCombatEventCapacity = 262144;
+        private const int ExtraCombatEventCapacity = 1048576;
         private const float ReadbackInterval = 0.08f;
         public const int DiagnosticsCount = 19;
         private const int XpbdPairsPerBody = 48;
@@ -127,6 +127,8 @@ namespace TowerDefense.Runtime
             public uint Index;
             public float Damage;
             public Vector2 Padding;
+            public float Knockback;
+            public float Lift;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -584,6 +586,8 @@ namespace TowerDefense.Runtime
         private readonly Dictionary<int, float> queuedDamage = new();
         // Where each queued blow came from (x, z), so a kill falls away from it.
         private readonly Dictionary<int, Vector2> queuedDamageFrom = new();
+        // Optional per-target (knockback, lift) impulse for DamageCommand (e.g. Caveman/Chief strikes).
+        private readonly Dictionary<int, Vector2> queuedDamageImpulse = new();
         // HordeSimulation.compute NO_HIT_SOURCE: a blow from nowhere in particular.
         private static readonly Vector2 NoHitSource = new(1e9f, 1e9f);
         private readonly Dictionary<int, StatusCommand> queuedStatus = new();
@@ -620,7 +624,7 @@ namespace TowerDefense.Runtime
         private bool targetReadbackPending;
         private bool eventCountReadbackPending;
         private bool eventDataReadbackPending;
-        private const int ShamanSnapshotCapacity = 64;
+        private const int ShamanSnapshotCapacity = 256;
         private readonly GraphicsBuffer shamanSnapshots;
         private readonly GraphicsBuffer shamanSnapshotCount;
         private readonly bool shamanVisualEnabled;
@@ -1089,6 +1093,7 @@ namespace TowerDefense.Runtime
                     corpseMaterial.SetFloat("_FallTurning", 1f);
                     corpseMaterial.SetFloat("_FallProbe", TopVertex(corpseMesh));
                     corpseMaterial.SetFloat("_StrideMetres", goblin.StrideMetres);
+                    corpseMaterial.SetFloat("_HeldFixed", 0f);
                     corpseTinyMesh = goblin.Tiny.Mesh;
                     corpseVisible = new GraphicsBuffer(GraphicsBuffer.Target.Structured, CorpseCapacity * 3, sizeof(uint));
                     corpseTinyArgs = new GraphicsBuffer(GraphicsBuffer.Target.IndirectArguments | GraphicsBuffer.Target.Raw, 5, sizeof(uint));
@@ -1145,6 +1150,7 @@ namespace TowerDefense.Runtime
                     bruteCorpseMaterial.SetFloat("_FallSlow", BruteFallSlow);
                     bruteCorpseMaterial.SetFloat("_StrideMetres", brute.StrideMetres);
                     bruteCorpseMaterial.SetFloat("_ModelBaseScale", BruteBaseScale);
+                    bruteCorpseMaterial.SetFloat("_HeldFixed", 1f);
                     // Culled like the goblins' (CullBruteCorpses): the GPU writes the instance counts.
                     bruteCorpseArgs = NewCorpseArgs(bruteCorpseMesh);
                     bruteCorpseFarProperties.SetBuffer("_CorpseVisible", bruteCorpseVisible);
@@ -2474,7 +2480,7 @@ namespace TowerDefense.Runtime
             return true;
         }
 
-        public void QueueDamage(int index, float damage, Vector3? from = null)
+        public void QueueDamage(int index, float damage, Vector3? from = null, float knockback = 0f, float lift = 0f)
         {
             if (disposed || index < 0 || index >= capacity || damage <= 0f)
             {
@@ -2485,6 +2491,12 @@ namespace TowerDefense.Runtime
             if (from.HasValue)
             {
                 queuedDamageFrom[index] = new Vector2(from.Value.x, from.Value.z);
+            }
+
+            if (knockback > 0f || lift > 0f)
+            {
+                var prev = queuedDamageImpulse.TryGetValue(index, out var imp) ? imp : Vector2.zero;
+                queuedDamageImpulse[index] = new Vector2(Mathf.Max(prev.x, knockback), Mathf.Max(prev.y, lift));
             }
         }
 
@@ -2544,7 +2556,8 @@ namespace TowerDefense.Runtime
             bool ignoreArmor = false,
             bool heavySlowInsteadOfStun = false,
             uint burnSourceId = 0u,
-            float poisonWeakness = 0f)
+            float poisonWeakness = 0f,
+            bool canHitFlying = true)
         {
             if (disposed || radius <= 0f || queuedAreaEffects.Count >= MaxAreaCommands)
             {
@@ -2574,7 +2587,7 @@ namespace TowerDefense.Runtime
                 PushAxis = new Vector2(pushAxis.x, pushAxis.z).sqrMagnitude > 0.0001f
                     ? new Vector2(pushAxis.x, pushAxis.z).normalized * Mathf.Max(0.1f, pushForward)
                     : Vector2.zero,
-                MarkFlags = (poison ? 1u : 0u) | (ignoreArmor ? 2u : 0u) | (heavySlowInsteadOfStun ? 4u : 0u),
+                MarkFlags = (poison ? 1u : 0u) | (ignoreArmor ? 2u : 0u) | (heavySlowInsteadOfStun ? 4u : 0u) | (!canHitFlying ? 8u : 0u),
                 BurnSourceId = burnSourceId,
                 PoisonWeakness = Mathf.Clamp01(poisonWeakness)
             };
@@ -2606,6 +2619,11 @@ namespace TowerDefense.Runtime
 
         public bool TryDequeueEvent(out int index, out uint type, out float value, out uint generation, out int sourceIndex)
         {
+            return TryDequeueEvent(out index, out type, out value, out generation, out sourceIndex, out _);
+        }
+
+        public bool TryDequeueEvent(out int index, out uint type, out float value, out uint generation, out int sourceIndex, out float padding)
+        {
             if (receivedEvents.Count == 0)
             {
                 index = -1;
@@ -2613,6 +2631,7 @@ namespace TowerDefense.Runtime
                 value = 0f;
                 generation = 0u;
                 sourceIndex = -1;
+                padding = 0f;
                 return false;
             }
 
@@ -2622,6 +2641,7 @@ namespace TowerDefense.Runtime
             value = hordeEvent.Value;
             generation = hordeEvent.Generation;
             sourceIndex = hordeEvent.SourceIndex;
+            padding = hordeEvent.Padding;
             return true;
         }
 
@@ -3146,16 +3166,20 @@ namespace TowerDefense.Runtime
             var count = 0;
             foreach (var pair in queuedDamage)
             {
+                var imp = queuedDamageImpulse.TryGetValue(pair.Key, out var queuedImp) ? queuedImp : Vector2.zero;
                 damageUpload[count++] = new DamageCommand
                 {
                     Index = (uint)pair.Key,
                     Damage = pair.Value,
-                    Padding = queuedDamageFrom.TryGetValue(pair.Key, out var from) ? from : NoHitSource
+                    Padding = queuedDamageFrom.TryGetValue(pair.Key, out var from) ? from : NoHitSource,
+                    Knockback = imp.x,
+                    Lift = imp.y
                 };
             }
 
             queuedDamage.Clear();
             queuedDamageFrom.Clear();
+            queuedDamageImpulse.Clear();
             damageCommands.SetData(damageUpload, 0, 0, count);
             compute.SetInt("_DamageCommandCount", count);
             compute.SetBuffer(damageKernel, "_StatesRead", readStates);

@@ -829,6 +829,8 @@ namespace TowerDefense.UI
                 upgradePanel.SetActive(visible);
             }
 
+            GameAudio.UpgradeMenuOpen = visible;
+
             if (wasVisible && !visible)
             {
                 GameAudio.PlayPanelClose();

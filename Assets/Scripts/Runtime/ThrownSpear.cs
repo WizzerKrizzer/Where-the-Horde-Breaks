@@ -147,7 +147,7 @@ namespace TowerDefense.Runtime
             spear.model = SpearModel.Create(go.transform, "Spear");
             spear.model.gameObject.SetActive(spear.wait <= 0f);
             go.transform.position = spear.start;
-            go.transform.rotation = Quaternion.LookRotation(spear.target - spear.start, Vector3.up);
+            go.transform.rotation = Quaternion.LookRotation(spear.target + Vector3.up * BodyHeight - spear.start, Vector3.up);
             Thrown++;
             Spears.RemoveAll(item => item == null);
             Spears.Add(spear);
@@ -270,12 +270,13 @@ namespace TowerDefense.Runtime
         {
             Hits++;
             onDamage?.Invoke(dealt);
-            GameAudio.PlaySpearHit(crit);
+            GameAudio.PlaySpearHit(crit, at);
             SpecialEffectVisuals.SpawnImpactFlash(at, crit);
             if (crit)
             {
                 Crits++;
                 SpecialEffectVisuals.SpawnCritBurst(at);
+                DynamicLightManager.Flash(at + Vector3.up * 0.65f, new Color(1f, 0.28f, 0.16f, 1f), 4.2f, 1.8f, 0.22f);
             }
         }
 
@@ -294,7 +295,7 @@ namespace TowerDefense.Runtime
             {
                 if (hordeIndex >= 0 && enemies.TryGetHordeAgentPosition(hordeIndex, out _))
                 {
-                    dealt = enemies.DamageHordeTarget(hordeIndex, damage, transform.position - flight * 3f);
+                    dealt = enemies.DamageHordeTarget(hordeIndex, damage, transform.position - flight * 3f, knockback: 2.2f, lift: 0.6f);
                 }
                 else if (actor != null && actor.IsAlive)
                 {
@@ -316,6 +317,11 @@ namespace TowerDefense.Runtime
             if (dealt > 0f)
             {
                 Hit(dealt, WasCrit, target);
+                if (dealt < damage * 0.85f)
+                {
+                    GameAudio.PlayArmorCrack(target);
+                    SpecialEffectVisuals.SpawnArmorSparks(target + Vector3.up * 0.45f, -flight, 5);
+                }
             }
 
             // A precise strike goes on through the goblins behind at full damage (user, 2026-11-28).
@@ -330,8 +336,9 @@ namespace TowerDefense.Runtime
             if (settings.SplashRadius > 0f && settings.SplashFraction > 0f && settings.SplashTargets > 0)
             {
                 Shocks++;
-                GameAudio.PlaySpearHit(true);
+                GameAudio.PlaySpearHit(true, target);
                 SpecialEffectVisuals.SpawnSpearShock(target, settings.SplashRadius);
+                DynamicLightManager.Flash(target + Vector3.up * 0.6f, new Color(1f, 0.88f, 0.52f, 1f), 3.2f, 1.25f, 0.22f);
                 if (enemies != null)
                 {
                     enemies.DamageInRadius(target, settings.SplashRadius, settings.Damage * settings.SplashFraction, settings.SplashTargets, out _, hordeIndex,

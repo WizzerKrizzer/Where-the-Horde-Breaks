@@ -11,7 +11,7 @@ Shader "TowerDefense/WeatheredRoad"
     }
     SubShader
     {
-        Tags { "RenderType"="Opaque" "Queue"="Geometry" }
+        Tags { "RenderType"="Opaque" "Queue"="Geometry-20" }
         Pass
         {
             Tags { "LightMode"="ForwardBase" }
@@ -29,6 +29,9 @@ Shader "TowerDefense/WeatheredRoad"
             float4 _WorldRect;
             fixed4 _DirtColor;
             float _DirtAmount;
+            float4 _TdLightPosRadius[8];
+            float4 _TdLightColor[8];
+            int _TdLightCount;
 
             float Hash(float2 p)
             {
@@ -118,6 +121,19 @@ Shader "TowerDefense/WeatheredRoad"
 
                 float3 colour = lerp(groundColour, roadColour, road);
                 colour *= lerp(0.66, 1.0, SHADOW_ATTENUATION(i));
+
+                for (int li = 0; li < 8; li++)
+                {
+                    if (li >= _TdLightCount) break;
+                    float3 toLight = _TdLightPosRadius[li].xyz - i.world;
+                    float dist = length(toLight);
+                    float atten = saturate(1.0 - dist / max(0.01, _TdLightPosRadius[li].w));
+                    atten *= atten;
+                    float ndl = saturate(toLight.y / max(0.25, dist) * 0.55 + 0.45);
+                    float3 lightRgb = _TdLightColor[li].rgb * (_TdLightColor[li].a * atten);
+                    colour += colour * lightRgb * ndl + lightRgb * 0.16;
+                }
+
                 return fixed4(colour, 1);
             }
             ENDCG

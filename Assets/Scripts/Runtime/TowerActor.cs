@@ -405,9 +405,16 @@ namespace TowerDefense.Runtime
                     continue;
                 }
 
-                if (hasLast && Time.deltaTime > 0f)
+                if (hasLast && Time.deltaTime > 0.004f && Time.timeScale >= 0.5f)
                 {
-                    velocity = Vector3.Lerp(velocity, (position - last) / Time.deltaTime, 0.3f);
+                    var sampleVel = (position - last) / Time.deltaTime;
+                    sampleVel.y = 0f;
+                    // Guard against async GPU readback / hitstop dt spikes sending lead aim off-road.
+                    if (sampleVel.sqrMagnitude > 100f)
+                    {
+                        sampleVel = sampleVel.normalized * 10f;
+                    }
+                    velocity = Vector3.Lerp(velocity, sampleVel, 0.3f);
                 }
 
                 last = position;
@@ -564,12 +571,14 @@ namespace TowerDefense.Runtime
             if (definition.projectilePattern == ProjectilePattern.ArcSplash)
             {
                 var duration = GetHordeShotDuration(targetPosition);
+                GameAudio.PlayBoulderLaunch(ShotStart);
                 if (EffectsQuality.SkipAnimations)
                 {
                     ApplyHordeSplashNow(targetPosition, damage);
                 }
                 else
                 {
+                    GameAudio.PlayFallingWhistle(targetPosition);
                     StartCoroutine(ApplyDelayedHordeSplash(targetPosition, damage, duration));
                     SpawnHordeShotVisual(targetPosition, duration);
                 }
@@ -590,9 +599,10 @@ namespace TowerDefense.Runtime
             if (definition.pierce <= 0)
             {
                 var duration = GetHordeShotDuration(targetPosition);
+                GameAudio.PlaySlingThrow(ShotStart);
                 if (EffectsQuality.SkipAnimations)
                 {
-                    RecordDamage(enemies.ResolveReservedHordeDamage(targetIndex, damage, ShotStart));
+                    RecordDamage(enemies.ResolveReservedHordeDamage(targetIndex, damage, ShotStart, knockback: 1.1f));
                     ApplyStoneSpecials(targetIndex, damage, targetPosition);
                 }
                 else
@@ -650,9 +660,10 @@ namespace TowerDefense.Runtime
                 return false;
             }
             var duration = GetHordeShotDuration(targetPosition);
+            GameAudio.PlaySlingThrow(ShotStart);
             if (EffectsQuality.SkipAnimations)
             {
-                RecordDamage(enemies.ResolveReservedHordeDamage(targetIndex, damage, ShotStart));
+                RecordDamage(enemies.ResolveReservedHordeDamage(targetIndex, damage, ShotStart, knockback: 1.1f));
                 ApplyStoneSpecials(targetIndex, damage, targetPosition);
             }
             else
@@ -673,7 +684,17 @@ namespace TowerDefense.Runtime
                 yield break;
             }
 
-            RecordDamage(enemies.ResolveReservedHordeDamage(targetIndex, damage, from));
+            var dealt = enemies.ResolveReservedHordeDamage(targetIndex, damage, from, knockback: 1.1f);
+            RecordDamage(dealt);
+            if (dealt > 0f && !EffectsQuality.SkipAnimations)
+            {
+                var hitDir = impactPosition - from;
+                hitDir.y = 0f;
+                hitDir = hitDir.sqrMagnitude > 0.001f ? hitDir.normalized : Vector3.forward;
+                SpecialEffectVisuals.SpawnDustPuff(impactPosition + Vector3.up * 0.25f, hitDir * 1.4f + Vector3.up * 0.5f, 0.45f, 2);
+                SpecialEffectVisuals.SpawnArmorSparks(impactPosition + Vector3.up * 0.4f, -hitDir, 3);
+                GameAudio.PlaySlingHit(impactPosition);
+            }
             ApplyStoneSpecials(targetIndex, damage, impactPosition);
         }
 
@@ -702,6 +723,8 @@ namespace TowerDefense.Runtime
             if (definition.stunChance > 0f && definition.stunSeconds > 0f && Random.value < definition.stunChance)
             {
                 enemies.StunHordeTarget(targetIndex, definition.stunSeconds);
+                GameAudio.PlaySlingStun(impactPosition);
+                SpecialEffectVisuals.SpawnSpearShock(impactPosition, GroupSpecialRadius);
                 // The goblins around it are stunned with it (user, 2026-11-28).
                 if (definition.stunTargets > 0)
                 {
@@ -893,6 +916,7 @@ namespace TowerDefense.Runtime
         private void SpawnHordePiercingShot(int reservedTargetIndex, Vector3 targetPosition, Vector3 targetVelocity, float damage)
         {
             var start = TakeNextThrow();
+            GameAudio.PlaySpearWhoosh(start);
             var targetDuration = Vector3.Distance(start, targetPosition + Vector3.up * 0.45f) /
                                  Mathf.Max(0.01f, definition.projectileSpeed);
             var predictedTarget = EffectsQuality.SkipAnimations
@@ -906,7 +930,11 @@ namespace TowerDefense.Runtime
             }
             flatDirection.Normalize();
 
-            var travelDistance = Mathf.Max(definition.range * 1.5f, Vector3.Distance(start, predictedTarget) + 2f);
+            var targetFlatDistance = Vector3.Distance(
+                new Vector3(start.x, 0f, start.z),
+                new Vector3(predictedTarget.x, 0f, predictedTarget.z));
+            var followThrough = definition.pierce > 0 ? 3.5f : 1.4f;
+            var travelDistance = Mathf.Clamp(targetFlatDistance + followThrough, targetFlatDistance + 0.8f, definition.range * 1.25f);
             var end = start + flatDirection * travelDistance;
             end.y = predictedTarget.y;
             var duration = travelDistance / Mathf.Max(0.01f, definition.projectileSpeed);
@@ -997,7 +1025,12 @@ namespace TowerDefense.Runtime
         private static Vector3 PredictHordeImpactPosition(Vector3 targetPosition, Vector3 targetVelocity, float duration)
         {
             targetVelocity.y = 0f;
-            return targetPosition + targetVelocity * Mathf.Max(0f, duration);
+            var lead = targetVelocity * Mathf.Max(0f, duration);
+            if (lead.sqrMagnitude > 12.25f)
+            {
+                lead = lead.normalized * 3.5f;
+            }
+            return targetPosition + lead;
         }
 
         private IEnumerator ApplyDelayedHordeSplash(Vector3 targetPosition, float damage, float delay)
@@ -1018,21 +1051,36 @@ namespace TowerDefense.Runtime
             var burnRate = definition.appliesFire ? definition.fireTicksPerSecond : 0f;
             var burnDuration = definition.appliesFire ? definition.fireDuration : 0f;
             var burnStacks = definition.appliesFire ? definition.fireMaxStacks : 0;
-            var queued = enemies.QueueHordeProjectile(
-                transform.position,
+            var knockback = Mathf.Max(definition.knockbackDistance, 1.15f) * 3.8f;
+            var launch = definition.knockbackLaunch > 0f ? definition.knockbackLaunch : 0.85f;
+            enemies.DamageAndKnockbackInRadius(
                 targetPosition,
                 radius,
                 damage,
-                definition.knockbackDistance,
-                160,
-                definition.canHitFlying,
-                splash: true,
-                burnDamage * burnRate,
+                knockback,
+                out _,
+                this,
+                burnDamage,
+                burnRate,
                 burnDuration,
-                burnStacks);
-            if (queued)
+                burnStacks,
+                launch: launch,
+                canHitFlying: definition.canHitFlying,
+                onDealt: RecordDamage);
+
+            if (!EffectsQuality.SkipAnimations)
             {
-                RecordDamage(damage);
+                RockDebris.Burst(targetPosition + Vector3.up * 0.2f, Mathf.Clamp(radius * 0.35f, 0.35f, 0.75f), null);
+                SpecialEffectVisuals.SpawnDustRing(targetPosition, radius, 12);
+                SpecialEffectVisuals.SpawnGroundCrater(targetPosition, radius * 0.85f, 9f);
+                DynamicLightManager.Flash(
+                    targetPosition + Vector3.up * 0.6f,
+                    definition.appliesFire ? new Color(1f, 0.55f, 0.18f, 1f) : new Color(0.95f, 0.82f, 0.55f, 1f),
+                    radius * 2.2f,
+                    1.4f,
+                    0.22f);
+                GroundTremor.Kick(targetPosition, Vector3.down, 0.28f, 0.016f);
+                GameAudio.PlayRockImpact(targetPosition);
             }
         }
 
@@ -1043,7 +1091,7 @@ namespace TowerDefense.Runtime
             var distance = Vector3.Distance(start, end);
             return definition.projectilePattern == ProjectilePattern.ArcSplash
                 ? Mathf.Max(0.32f, distance / Mathf.Max(0.01f, definition.projectileSpeed) * Mathf.Max(1f, definition.arcFlightTimeMultiplier))
-                : Mathf.Clamp(distance / Mathf.Max(0.01f, definition.projectileSpeed), 0.06f, 0.28f);
+                : Mathf.Max(0.06f, distance / Mathf.Max(0.01f, definition.projectileSpeed));
         }
 
         private void SpawnHordeShotVisual(Vector3 targetPosition, float duration)

@@ -72,6 +72,10 @@ namespace TowerDefense.Runtime
         private static Kind loaded;
         private static bool tried;
         private static Material smokeMaterial;
+        private static GameObject riderPrefab;
+        private static Material riderMaterial;
+        private static AnimationClip riderThrowClip;
+        private static bool triedRider;
 
         private BeastCharge beast;
         private Kind kind;
@@ -86,12 +90,18 @@ namespace TowerDefense.Runtime
         private float previousTime;
         private float blend = 1f;
         private Vector3 lastPosition;
+        private float lastYaw;
+        private float smoothBank;
         private bool wasScooping;
         private int scoopHalf;
         private float scoopTime;
         private bool wasFalling;
         private Transform pivot;
         private ParticleSystem smoke;
+        private readonly List<GameObject> riderObjects = new();
+        private int mountedRiderCount;
+        private int lastRiderVolleys;
+        private float riderRecoilTimer;
 
         // The death being played: its clip, the turn it takes, and how far the body slides (in the
         // beast's own space) so that it lands inside the road.
@@ -167,6 +177,7 @@ namespace TowerDefense.Runtime
             outward.y = 0f;
             var facing = outward.sqrMagnitude > 1e-6f ? outward.normalized : Vector3.forward;
             penPivot.transform.SetPositionAndRotation(gate - facing * PenWidth * 0.5f, Quaternion.LookRotation(facing, Vector3.up));
+            GroundContactShadow.AttachDisc(penPivot.transform, Vector3.zero, (PenWidth * 0.58f) / scale, (PenWidth * 0.58f) / scale, 1.05f, 0.022f / scale);
             return penPivot.gameObject;
         }
 
@@ -393,7 +404,114 @@ namespace TowerDefense.Runtime
             AnimationPlayableOutput.Create(graph, "Mammoth", animator).SetSourcePlayable(mixer);
             clip = "Scoop";
             clipTime = 0f;
+            lastYaw = transform.eulerAngles.y;
             smoke = CreateSmoke(transform);
+            SyncRiders(0f);
+        }
+
+        private static bool TryLoadRiderAssets()
+        {
+            if (triedRider)
+            {
+                return riderPrefab != null;
+            }
+
+            triedRider = true;
+            riderPrefab = Resources.Load<GameObject>("Mixamo/stonehide");
+            var shader = Shader.Find("TowerDefense/StyleSkinned");
+            if (riderPrefab == null || shader == null)
+            {
+                riderPrefab = null;
+                return false;
+            }
+
+            riderMaterial = new Material(shader) { name = "MammothRider" };
+            var tex = Resources.Load<Texture2D>("Meshy/stonehide-tex");
+            if (tex != null)
+            {
+                riderMaterial.SetTexture("_MainTex", tex);
+            }
+            riderMaterial.SetFloat("_ShadowStrength", 0f);
+            foreach (var c in Resources.LoadAll<AnimationClip>("Mixamo/stonehide"))
+            {
+                if (c == null || c.name.StartsWith("__preview__")) continue;
+                var bar = c.name.LastIndexOf('|');
+                var clean = bar >= 0 ? c.name.Substring(bar + 1) : c.name;
+                if (clean == "Throw")
+                {
+                    riderThrowClip = c;
+                    break;
+                }
+            }
+
+            return true;
+        }
+
+        private void SyncRiders(float dt)
+        {
+            if (beast == null || pivot == null)
+            {
+                return;
+            }
+
+            var want = beast.IsFalling ? 0 : beast.RiderCount;
+            if (want != mountedRiderCount)
+            {
+                foreach (var obj in riderObjects)
+                {
+                    if (obj != null) Destroy(obj);
+                }
+                riderObjects.Clear();
+                mountedRiderCount = want;
+
+                if (want > 0 && TryLoadRiderAssets())
+                {
+                    var saddleParent = Find(model.transform, "Chest") ?? pivot;
+                    var invParentScale = 1f / Mathf.Max(0.01f, saddleParent.lossyScale.x);
+                    for (var i = 0; i < want; i++)
+                    {
+                        var holder = new GameObject($"MammothRider_{i}");
+                        holder.transform.SetParent(pivot, false);
+                        var side = want == 1 ? 0f : (i == 0 ? -0.26f : 0.26f);
+                        var back = want == 1 ? 0.06f : (i == 0 ? 0.14f : -0.10f);
+                        holder.transform.localPosition = Quaternion.Inverse(kind.Turn) * new Vector3(side / kind.Scale, (Height * 0.80f - kind.Lift) / kind.Scale, back / kind.Scale);
+                        holder.transform.localRotation = Quaternion.Inverse(kind.Turn);
+                        holder.transform.localScale = Vector3.one * (0.62f / Mathf.Max(0.01f, kind.Scale));
+
+                        var rider = Instantiate(riderPrefab, holder.transform, false);
+                        foreach (var r in rider.GetComponentsInChildren<Renderer>(true))
+                        {
+                            r.sharedMaterial = riderMaterial;
+                            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                        }
+                        if (riderThrowClip != null)
+                        {
+                            riderThrowClip.SampleAnimation(rider, 0f);
+                        }
+                        riderObjects.Add(holder);
+                    }
+                }
+            }
+
+            if (beast.RiderVolleys != lastRiderVolleys)
+            {
+                lastRiderVolleys = beast.RiderVolleys;
+                riderRecoilTimer = 0.26f;
+            }
+
+            if (riderRecoilTimer > 0f && riderObjects.Count > 0)
+            {
+                riderRecoilTimer = Mathf.Max(0f, riderRecoilTimer - dt);
+                var phase = 1f - riderRecoilTimer / 0.26f;
+                var pitch = Mathf.Sin(phase * Mathf.PI) * 18f;
+                for (var i = 0; i < riderObjects.Count; i++)
+                {
+                    if (riderObjects[i] != null)
+                    {
+                        riderObjects[i].transform.localRotation = Quaternion.Inverse(kind.Turn) * Quaternion.Euler(pitch, 0f, 0f);
+                    }
+                }
+            }
         }
 
         private void LateUpdate()
@@ -421,6 +539,7 @@ namespace TowerDefense.Runtime
                 if (!wasFalling)
                 {
                     BeginDeath();
+                    GameAudio.PlayMammothDeath(transform.position);
                 }
 
                 deathAge += dt;
@@ -433,8 +552,42 @@ namespace TowerDefense.Runtime
                 if (!crashed && clipTime >= death.ImpactSeconds)
                 {
                     crashed = true;
-                    GroundTremor.Shake(TremorStrength, TremorSeconds);
+                    SpecialEffectVisuals.SpawnDustRing(transform.position, 3.2f, 18);
+                    GroundTremor.Kick(transform.position, Vector3.down, 0.5f, 0.026f);
+                    TimeFeedback.Pulse(0.15f, 0.04f);
                 }
+            }
+            else if (beast.IsWindingUp)
+            {
+                // Anticipation crouch & head-drop before bursting into charge.
+                Play(kind.Clips.ContainsKey("Idle") ? "Idle" : "Scoop");
+                clipTime += dt * 1.4f;
+                wasScooping = false;
+                var wp = beast.WindUpProgress;
+                var crouch = Mathf.Sin(wp * Mathf.PI * 0.85f);
+                pivot.localPosition = new Vector3(0f, kind.Lift - 0.06f * crouch, -0.16f * crouch);
+                pivot.localRotation = Quaternion.Euler(11f * crouch, 0f, 0f) * kind.Turn;
+            }
+            else if (beast.IsSlamWindingUp)
+            {
+                // Rear up (Rage clip) -> rapid stomp pitch curve before Slam() detonates.
+                if (kind.Clips.ContainsKey("Rage"))
+                {
+                    if (clip != "Rage") Play("Rage");
+                    clipTime += dt * 1.6f;
+                }
+                else
+                {
+                    Play("Scoop");
+                    clipTime = 0f;
+                }
+                wasScooping = false;
+                var sp = beast.SlamWindUpProgress;
+                var slamPitch = sp < 0.72f
+                    ? Mathf.Lerp(0f, -18f, sp / 0.72f)
+                    : Mathf.Lerp(-18f, 10f, (sp - 0.72f) / 0.28f);
+                pivot.localPosition = new Vector3(0f, kind.Lift, 0f);
+                pivot.localRotation = Quaternion.Euler(slamPitch, 0f, 0f) * kind.Turn;
             }
             else if (beast.IsRoaring)
             {
@@ -446,6 +599,8 @@ namespace TowerDefense.Runtime
 
                 clipTime += dt / BeastCharge.RoarStretch;
                 wasScooping = false;
+                pivot.localPosition = new Vector3(0f, kind.Lift, 0f);
+                pivot.localRotation = kind.Turn;
             }
             else if (beast.IsFighting)
             {
@@ -462,14 +617,24 @@ namespace TowerDefense.Runtime
                 scoopTime = Mathf.Min(ScoopHalfSeconds, scoopTime + dt * beast.ScoopClipSpeed);
                 Play("Scoop");
                 clipTime = scoopHalf * ScoopHalfSeconds + scoopTime;
+                var skidPitch = beast.IsCollisionSkidding ? 6f * beast.CollisionSkidProgress : 0f;
+                pivot.localPosition = new Vector3(0f, kind.Lift, 0f);
+                pivot.localRotation = Quaternion.Euler(skidPitch, 0f, 0f) * kind.Turn;
             }
-            else if (beast.IsOut && speed > 0.3f)
+            else if (speed > 0.08f)
             {
-                // The run's feet keep pace with the ground.
+                // The run's feet keep pace with the ground (including pen walk, fixing moonwalking).
                 Play("Run");
                 var cycle = kind.Clips["Run"].length;
                 var groundSpeed = RunGroundPerCycle * kind.Scale / Mathf.Max(0.01f, cycle);
-                clipTime += dt * Mathf.Clamp(speed / Mathf.Max(0.01f, groundSpeed), 0.4f, 2.2f);
+                clipTime += dt * Mathf.Clamp(speed / Mathf.Max(0.01f, groundSpeed), 0.35f, 2.2f);
+                var yawNow = transform.eulerAngles.y;
+                var yawRate = dt > 0.0001f ? Mathf.DeltaAngle(lastYaw, yawNow) / dt : 0f;
+                var targetBank = beast.IsCharging ? Mathf.Clamp(-yawRate * 0.045f, -9f, 9f) : 0f;
+                smoothBank = Mathf.Lerp(smoothBank, targetBank, 1f - Mathf.Exp(-10f * dt));
+                var chargePitch = beast.IsCharging ? -7f : 0f;
+                pivot.localPosition = new Vector3(0f, kind.Lift, 0f);
+                pivot.localRotation = Quaternion.Euler(chargePitch, 0f, smoothBank) * kind.Turn;
             }
             else if ((!beast.IsOut || beast.IsWaiting) && kind.Clips.ContainsKey("Idle"))
             {
@@ -477,6 +642,9 @@ namespace TowerDefense.Runtime
                 Play("Idle");
                 clipTime += dt;
                 wasScooping = false;
+                smoothBank = Mathf.Lerp(smoothBank, 0f, 1f - Mathf.Exp(-10f * dt));
+                pivot.localPosition = new Vector3(0f, kind.Lift, 0f);
+                pivot.localRotation = kind.Turn;
             }
             else
             {
@@ -484,8 +652,11 @@ namespace TowerDefense.Runtime
                 Play("Scoop");
                 clipTime = 0f;
                 wasScooping = false;
+                pivot.localPosition = new Vector3(0f, kind.Lift, 0f);
+                pivot.localRotation = kind.Turn;
             }
 
+            lastYaw = transform.eulerAngles.y;
             if (!beast.IsFalling && wasFalling)
             {
                 // The next mammoth, upright again.
@@ -494,6 +665,7 @@ namespace TowerDefense.Runtime
             }
 
             wasFalling = beast.IsFalling;
+            SyncRiders(dt);
             UpdateSmoke();
             Evaluate(dt);
         }

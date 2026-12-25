@@ -1,0 +1,1377 @@
+{
+  "project": "Where the Horde Breaks",
+  "era": "Prehistoric Era Vertical Slice (Levels 1-4 + Boss)",
+  "license_policy": "Commercial-safe CC0 / Public Domain only",
+  "entries": [
+    {
+      "asset_path": "Assets/Resources/Audio/ambient_horde_01.wav",
+      "cue_key": "ambient_horde",
+      "source_name": "Horde War Drums Loop (CC0)",
+      "source_url": "https://opengameart.org/content/horde-war-drums-loop",
+      "author": "william-hector",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Seamless equal-power crossfaded CC0 distant low-passed 340Hz war-drum + rumble bed for density-driven horde tension (actual 8800ms, 44.1kHz stereo PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/ambient_wind_01.wav",
+      "cue_key": "ambient_wind",
+      "source_name": "Wind (CC0)",
+      "source_url": "https://opengameart.org/content/wind1",
+      "author": "lukerustltd",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Seamless equal-power crossfaded CC0 prehistoric valley wind loop, warm LPF 3.2kHz, -6 dBFS (actual 8800ms, 44.1kHz stereo PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/armor_crack_01.wav",
+      "cue_key": "armor_crack",
+      "source_name": "75 CC0 breaking / falling / hit sfx",
+      "source_url": "https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 wood/stone fracture takes for prehistoric bone/stone armor crack (actual 202ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/armor_crack_02.wav",
+      "cue_key": "armor_crack",
+      "source_name": "75 CC0 breaking / falling / hit sfx",
+      "source_url": "https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 wood/stone fracture takes for prehistoric bone/stone armor crack (actual 225ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/armor_crack_03.wav",
+      "cue_key": "armor_crack",
+      "source_name": "75 CC0 breaking / falling / hit sfx",
+      "source_url": "https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 wood/stone fracture takes for prehistoric bone/stone armor crack (actual 225ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/battle_start_01.wav",
+      "cue_key": "battle_start",
+      "source_name": "Horde War Drums Loop (CC0)",
+      "source_url": "https://opengameart.org/content/horde-war-drums-loop",
+      "author": "william-hector",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 war drums + deep prehistoric war horn for battle start (actual 1322ms, 44.1kHz stereo PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/battle_start_02.wav",
+      "cue_key": "battle_start",
+      "source_name": "Horde War Drums Loop (CC0)",
+      "source_url": "https://opengameart.org/content/horde-war-drums-loop",
+      "author": "william-hector",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 war drums + deep prehistoric war horn for battle start (actual 1334ms, 44.1kHz stereo PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/boss_slam_01.wav",
+      "cue_key": "boss_slam",
+      "source_name": "100 CC0 SFX",
+      "source_url": "https://opengameart.org/content/100-cc0-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 sub-60Hz seismic boom + thunder + rock rubble for boss ground slam (actual 580ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/boss_slam_02.wav",
+      "cue_key": "boss_slam",
+      "source_name": "100 CC0 SFX",
+      "source_url": "https://opengameart.org/content/100-cc0-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 sub-60Hz seismic boom + thunder + rock rubble for boss ground slam (actual 580ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/boss_slam_03.wav",
+      "cue_key": "boss_slam",
+      "source_name": "100 CC0 SFX",
+      "source_url": "https://opengameart.org/content/100-cc0-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 sub-60Hz seismic boom + thunder + rock rubble for boss ground slam (actual 571ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/boss_spawn_01.wav",
+      "cue_key": "boss_spawn",
+      "source_name": "Monster Sound Effects 2 (CC0)",
+      "source_url": "https://opengameart.org/content/monster-sound-effects-2",
+      "author": "ogrebane",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 deep war horn + titan roar + seismic thunder for Tier 1 boss spawn (actual 1139ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/boss_spawn_02.wav",
+      "cue_key": "boss_spawn",
+      "source_name": "Monster Sound Effects 2 (CC0)",
+      "source_url": "https://opengameart.org/content/monster-sound-effects-2",
+      "author": "ogrebane",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 deep war horn + titan roar + seismic thunder for Tier 1 boss spawn (actual 1141ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/boulder_launch_01.wav",
+      "cue_key": "boulder_launch",
+      "source_name": "100 CC0 SFX",
+      "source_url": "https://opengameart.org/content/100-cc0-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 timber slam + low air heave for prehistoric catapult launch (actual 230ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/boulder_launch_02.wav",
+      "cue_key": "boulder_launch",
+      "source_name": "100 CC0 SFX",
+      "source_url": "https://opengameart.org/content/100-cc0-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 timber slam + low air heave for prehistoric catapult launch (actual 230ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/boulder_launch_03.wav",
+      "cue_key": "boulder_launch",
+      "source_name": "100 CC0 SFX",
+      "source_url": "https://opengameart.org/content/100-cc0-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 timber slam + low air heave for prehistoric catapult launch (actual 232ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/branch_max_01.wav",
+      "cue_key": "branch_max",
+      "source_name": "Horde War Drums Loop (CC0)",
+      "source_url": "https://opengameart.org/content/horde-war-drums-loop",
+      "author": "william-hector",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 tribal war drums + triumphant horn + resonant gong for maxed branch (actual 1185ms, 44.1kHz stereo PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/branch_max_02.wav",
+      "cue_key": "branch_max",
+      "source_name": "Horde War Drums Loop (CC0)",
+      "source_url": "https://opengameart.org/content/horde-war-drums-loop",
+      "author": "william-hector",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 tribal war drums + triumphant horn + resonant gong for maxed branch (actual 1169ms, 44.1kHz stereo PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/branch_unlock_01.wav",
+      "cue_key": "branch_unlock",
+      "source_name": "100 CC0 SFX",
+      "source_url": "https://opengameart.org/content/100-cc0-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 resonant tribal gong + war drums + warm chimes for branch unlock (actual 853ms, 44.1kHz stereo PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/branch_unlock_02.wav",
+      "cue_key": "branch_unlock",
+      "source_name": "100 CC0 SFX",
+      "source_url": "https://opengameart.org/content/100-cc0-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 resonant tribal gong + war drums + warm chimes for branch unlock (actual 806ms, 44.1kHz stereo PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/brute_kill_01.wav",
+      "cue_key": "brute_kill",
+      "source_name": "80 CC0 creature SFX #2",
+      "source_url": "https://opengameart.org/content/80-cc0-creture-sfx-2",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 deep brute death groan + heavy body-drop slam (actual 305ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/brute_kill_02.wav",
+      "cue_key": "brute_kill",
+      "source_name": "80 CC0 creature SFX #2",
+      "source_url": "https://opengameart.org/content/80-cc0-creture-sfx-2",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 deep brute death groan + heavy body-drop slam (actual 349ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/brute_kill_03.wav",
+      "cue_key": "brute_kill",
+      "source_name": "80 CC0 creature SFX #2",
+      "source_url": "https://opengameart.org/content/80-cc0-creture-sfx-2",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 deep brute death groan + heavy body-drop slam (actual 355ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/caveman_hit_01.wav",
+      "cue_key": "caveman_hit",
+      "source_name": "100 CC0 Metal and Wood SFX",
+      "source_url": "https://opengameart.org/content/100-cc0-metal-and-wood-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 heavy wooden club slam + flesh impact for caveman melee hit (actual 130ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/caveman_hit_02.wav",
+      "cue_key": "caveman_hit",
+      "source_name": "100 CC0 Metal and Wood SFX",
+      "source_url": "https://opengameart.org/content/100-cc0-metal-and-wood-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 heavy wooden club slam + flesh impact for caveman melee hit (actual 136ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/caveman_hit_03.wav",
+      "cue_key": "caveman_hit",
+      "source_name": "100 CC0 Metal and Wood SFX",
+      "source_url": "https://opengameart.org/content/100-cc0-metal-and-wood-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 heavy wooden club slam + flesh impact for caveman melee hit (actual 129ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/caveman_hit_04.wav",
+      "cue_key": "caveman_hit",
+      "source_name": "100 CC0 Metal and Wood SFX",
+      "source_url": "https://opengameart.org/content/100-cc0-metal-and-wood-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 heavy wooden club slam + flesh impact for caveman melee hit (actual 130ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/click_01.wav",
+      "cue_key": "click",
+      "source_name": "UI Sound Effects (CC0)",
+      "source_url": "https://opengameart.org/content/ui-sound-effects-button-clicks-user-feedback-notifications",
+      "author": "robin-lamb",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 tactile click + organic wood body for prehistoric UI click (actual 72ms, 44.1kHz stereo PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/click_02.wav",
+      "cue_key": "click",
+      "source_name": "UI Sound Effects (CC0)",
+      "source_url": "https://opengameart.org/content/ui-sound-effects-button-clicks-user-feedback-notifications",
+      "author": "robin-lamb",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 tactile click + organic wood body for prehistoric UI click (actual 72ms, 44.1kHz stereo PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/click_03.wav",
+      "cue_key": "click",
+      "source_name": "UI Sound Effects (CC0)",
+      "source_url": "https://opengameart.org/content/ui-sound-effects-button-clicks-user-feedback-notifications",
+      "author": "robin-lamb",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 tactile click + organic wood body for prehistoric UI click (actual 72ms, 44.1kHz stereo PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/defeat_01.wav",
+      "cue_key": "defeat",
+      "source_name": "Their Coming - Generic Horn Sound (CC0)",
+      "source_url": "https://opengameart.org/content/their-coming-generic-horn-sound",
+      "author": "stumpystrust",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 deep low drum + mournful low-pitched war horn + dark gong for defeat (actual 1419ms, 44.1kHz stereo PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/defeat_02.wav",
+      "cue_key": "defeat",
+      "source_name": "Their Coming - Generic Horn Sound (CC0)",
+      "source_url": "https://opengameart.org/content/their-coming-generic-horn-sound",
+      "author": "stumpystrust",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 deep low drum + mournful low-pitched war horn + dark gong for defeat (actual 1413ms, 44.1kHz stereo PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/error_01.wav",
+      "cue_key": "error",
+      "source_name": "100 CC0 SFX",
+      "source_url": "https://opengameart.org/content/100-cc0-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Double low hollow CC0 wood-knock for organic prehistoric UI error (actual 155ms, 44.1kHz stereo PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/error_02.wav",
+      "cue_key": "error",
+      "source_name": "100 CC0 SFX",
+      "source_url": "https://opengameart.org/content/100-cc0-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Double low hollow CC0 wood-knock for organic prehistoric UI error (actual 153ms, 44.1kHz stereo PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/falling_whistle_01.wav",
+      "cue_key": "falling_whistle",
+      "source_name": "100 CC0 SFX #2",
+      "source_url": "https://opengameart.org/content/100-cc0-sfx-2",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "CC0 organic rushing air shaped for descending boulder wind-whistle (actual 380ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/falling_whistle_02.wav",
+      "cue_key": "falling_whistle",
+      "source_name": "100 CC0 SFX #2",
+      "source_url": "https://opengameart.org/content/100-cc0-sfx-2",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "CC0 organic rushing air shaped for descending boulder wind-whistle (actual 380ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/falling_whistle_03.wav",
+      "cue_key": "falling_whistle",
+      "source_name": "100 CC0 SFX #2",
+      "source_url": "https://opengameart.org/content/100-cc0-sfx-2",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "CC0 organic rushing air shaped for descending boulder wind-whistle (actual 380ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/horde_kill_01.wav",
+      "cue_key": "horde_kill",
+      "source_name": "80 CC0 creature SFX",
+      "source_url": "https://opengameart.org/content/80-cc0-creature-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 feral goblin grunt + soft flesh thud for aggregated horde kills (actual 128ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/horde_kill_02.wav",
+      "cue_key": "horde_kill",
+      "source_name": "80 CC0 creature SFX",
+      "source_url": "https://opengameart.org/content/80-cc0-creature-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 feral goblin grunt + soft flesh thud for aggregated horde kills (actual 125ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/horde_kill_03.wav",
+      "cue_key": "horde_kill",
+      "source_name": "80 CC0 creature SFX",
+      "source_url": "https://opengameart.org/content/80-cc0-creature-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 feral goblin grunt + soft flesh thud for aggregated horde kills (actual 131ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/horde_kill_04.wav",
+      "cue_key": "horde_kill",
+      "source_name": "80 CC0 creature SFX",
+      "source_url": "https://opengameart.org/content/80-cc0-creature-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 feral goblin grunt + soft flesh thud for aggregated horde kills (actual 124ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/hover_01.wav",
+      "cue_key": "hover",
+      "source_name": "80 CC0 RPG SFX",
+      "source_url": "https://opengameart.org/content/80-cc0-rpg-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Crisp CC0 soft wood tick for tactile UI hover (actual 47ms, 44.1kHz stereo PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/hover_02.wav",
+      "cue_key": "hover",
+      "source_name": "80 CC0 RPG SFX",
+      "source_url": "https://opengameart.org/content/80-cc0-rpg-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Crisp CC0 soft wood tick for tactile UI hover (actual 46ms, 44.1kHz stereo PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/hover_03.wav",
+      "cue_key": "hover",
+      "source_name": "80 CC0 RPG SFX",
+      "source_url": "https://opengameart.org/content/80-cc0-rpg-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Crisp CC0 soft wood tick for tactile UI hover (actual 46ms, 44.1kHz stereo PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/life_lost_01.wav",
+      "cue_key": "life_lost",
+      "source_name": "100 CC0 Metal and Wood SFX",
+      "source_url": "https://opengameart.org/content/100-cc0-metal-and-wood-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 urgent low drum thud + tense timber/bone crack for Tier 1 life lost (actual 266ms, 44.1kHz stereo PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/life_lost_02.wav",
+      "cue_key": "life_lost",
+      "source_name": "100 CC0 Metal and Wood SFX",
+      "source_url": "https://opengameart.org/content/100-cc0-metal-and-wood-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 urgent low drum thud + tense timber/bone crack for Tier 1 life lost (actual 265ms, 44.1kHz stereo PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/life_lost_03.wav",
+      "cue_key": "life_lost",
+      "source_name": "100 CC0 Metal and Wood SFX",
+      "source_url": "https://opengameart.org/content/100-cc0-metal-and-wood-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 urgent low drum thud + tense timber/bone crack for Tier 1 life lost (actual 273ms, 44.1kHz stereo PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/mammoth_charge_01.wav",
+      "cue_key": "mammoth_charge",
+      "source_name": "80 CC0 RPG SFX",
+      "source_url": "https://opengameart.org/content/80-cc0-rpg-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 mammoth roar + war drums + horn surge for mammoth charge (actual 760ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/mammoth_charge_02.wav",
+      "cue_key": "mammoth_charge",
+      "source_name": "80 CC0 RPG SFX",
+      "source_url": "https://opengameart.org/content/80-cc0-rpg-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 mammoth roar + war drums + horn surge for mammoth charge (actual 761ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/mammoth_death_01.wav",
+      "cue_key": "mammoth_death",
+      "source_name": "80 CC0 creature SFX #2",
+      "source_url": "https://opengameart.org/content/80-cc0-creture-sfx-2",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 deep falling bellow + delayed seismic collapse for mammoth death (actual 825ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/mammoth_death_02.wav",
+      "cue_key": "mammoth_death",
+      "source_name": "80 CC0 creature SFX #2",
+      "source_url": "https://opengameart.org/content/80-cc0-creture-sfx-2",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 deep falling bellow + delayed seismic collapse for mammoth death (actual 864ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/mammoth_roar_01.wav",
+      "cue_key": "mammoth_roar",
+      "source_name": "80 CC0 RPG SFX",
+      "source_url": "https://opengameart.org/content/80-cc0-rpg-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 deep beast roar + high-pitched primal horn trumpet for woolly mammoth roar (actual 728ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/mammoth_roar_02.wav",
+      "cue_key": "mammoth_roar",
+      "source_name": "80 CC0 RPG SFX",
+      "source_url": "https://opengameart.org/content/80-cc0-rpg-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 deep beast roar + high-pitched primal horn trumpet for woolly mammoth roar (actual 778ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/mammoth_roar_03.wav",
+      "cue_key": "mammoth_roar",
+      "source_name": "80 CC0 RPG SFX",
+      "source_url": "https://opengameart.org/content/80-cc0-rpg-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 deep beast roar + high-pitched primal horn trumpet for woolly mammoth roar (actual 742ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/mammoth_slam_01.wav",
+      "cue_key": "mammoth_slam",
+      "source_name": "100 CC0 SFX",
+      "source_url": "https://opengameart.org/content/100-cc0-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 seismic sub slam + earth debris for mammoth ground-slam (actual 470ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/mammoth_slam_02.wav",
+      "cue_key": "mammoth_slam",
+      "source_name": "100 CC0 SFX",
+      "source_url": "https://opengameart.org/content/100-cc0-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 seismic sub slam + earth debris for mammoth ground-slam (actual 478ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/mammoth_slam_03.wav",
+      "cue_key": "mammoth_slam",
+      "source_name": "100 CC0 SFX",
+      "source_url": "https://opengameart.org/content/100-cc0-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 seismic sub slam + earth debris for mammoth ground-slam (actual 447ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/mammoth_step_01.wav",
+      "cue_key": "mammoth_step",
+      "source_name": "100 CC0 SFX #2",
+      "source_url": "https://opengameart.org/content/100-cc0-sfx-2",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 sub earth-thump + heavy footstep for mammoth marching stride (actual 150ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/mammoth_step_02.wav",
+      "cue_key": "mammoth_step",
+      "source_name": "100 CC0 SFX #2",
+      "source_url": "https://opengameart.org/content/100-cc0-sfx-2",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 sub earth-thump + heavy footstep for mammoth marching stride (actual 166ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/mammoth_step_03.wav",
+      "cue_key": "mammoth_step",
+      "source_name": "100 CC0 SFX #2",
+      "source_url": "https://opengameart.org/content/100-cc0-sfx-2",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 sub earth-thump + heavy footstep for mammoth marching stride (actual 154ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/mammoth_step_04.wav",
+      "cue_key": "mammoth_step",
+      "source_name": "100 CC0 SFX #2",
+      "source_url": "https://opengameart.org/content/100-cc0-sfx-2",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 sub earth-thump + heavy footstep for mammoth marching stride (actual 154ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/mammoth_windup_01.wav",
+      "cue_key": "mammoth_windup",
+      "source_name": "Monster Sound Effects 2 (CC0)",
+      "source_url": "https://opengameart.org/content/monster-sound-effects-2",
+      "author": "ogrebane",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 beast snort + primal tusk-horn windup for mammoth charge telegraph (actual 518ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/mammoth_windup_02.wav",
+      "cue_key": "mammoth_windup",
+      "source_name": "Monster Sound Effects 2 (CC0)",
+      "source_url": "https://opengameart.org/content/monster-sound-effects-2",
+      "author": "ogrebane",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 beast snort + primal tusk-horn windup for mammoth charge telegraph (actual 495ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/panel_close_01.wav",
+      "cue_key": "panel_close",
+      "source_name": "80 CC0 RPG SFX",
+      "source_url": "https://opengameart.org/content/80-cc0-rpg-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "CC0 warm downward hide/parchment tuck for UI panel close (actual 126ms, 44.1kHz stereo PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/panel_close_02.wav",
+      "cue_key": "panel_close",
+      "source_name": "80 CC0 RPG SFX",
+      "source_url": "https://opengameart.org/content/80-cc0-rpg-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "CC0 warm downward hide/parchment tuck for UI panel close (actual 125ms, 44.1kHz stereo PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/panel_open_01.wav",
+      "cue_key": "panel_open",
+      "source_name": "80 CC0 RPG SFX",
+      "source_url": "https://opengameart.org/content/80-cc0-rpg-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "CC0 parchment/hide rustle + soft wood settle for UI panel open (actual 114ms, 44.1kHz stereo PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/panel_open_02.wav",
+      "cue_key": "panel_open",
+      "source_name": "80 CC0 RPG SFX",
+      "source_url": "https://opengameart.org/content/80-cc0-rpg-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "CC0 parchment/hide rustle + soft wood settle for UI panel open (actual 94ms, 44.1kHz stereo PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/rock_impact_01.wav",
+      "cue_key": "rock_impact",
+      "source_name": "100 CC0 SFX",
+      "source_url": "https://opengameart.org/content/100-cc0-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 heavy slam + uniform sub-80Hz thud + rock debris crunch (actual 441ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/rock_impact_02.wav",
+      "cue_key": "rock_impact",
+      "source_name": "100 CC0 SFX",
+      "source_url": "https://opengameart.org/content/100-cc0-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 heavy slam + uniform sub-80Hz thud + rock debris crunch (actual 440ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/rock_impact_03.wav",
+      "cue_key": "rock_impact",
+      "source_name": "100 CC0 SFX",
+      "source_url": "https://opengameart.org/content/100-cc0-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 heavy slam + uniform sub-80Hz thud + rock debris crunch (actual 440ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/rock_quake_01.wav",
+      "cue_key": "rock_quake",
+      "source_name": "100 CC0 SFX #2",
+      "source_url": "https://opengameart.org/content/100-cc0-sfx-2",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 seismic thunder rumble + heavy slam + rock crunch (actual 610ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/rock_quake_02.wav",
+      "cue_key": "rock_quake",
+      "source_name": "100 CC0 SFX #2",
+      "source_url": "https://opengameart.org/content/100-cc0-sfx-2",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 seismic thunder rumble + heavy slam + rock crunch (actual 610ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/rock_quake_03.wav",
+      "cue_key": "rock_quake",
+      "source_name": "100 CC0 SFX #2",
+      "source_url": "https://opengameart.org/content/100-cc0-sfx-2",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 seismic thunder rumble + heavy slam + rock crunch (actual 610ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/rock_shatter_01.wav",
+      "cue_key": "rock_shatter",
+      "source_name": "75 CC0 breaking / falling / hit sfx",
+      "source_url": "https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "3 distinct CC0 stone shatter & rock debris takes (actual 390ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/rock_shatter_02.wav",
+      "cue_key": "rock_shatter",
+      "source_name": "75 CC0 breaking / falling / hit sfx",
+      "source_url": "https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "3 distinct CC0 stone shatter & rock debris takes (actual 390ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/rock_shatter_03.wav",
+      "cue_key": "rock_shatter",
+      "source_name": "75 CC0 breaking / falling / hit sfx",
+      "source_url": "https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "3 distinct CC0 stone shatter & rock debris takes (actual 386ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/shaman_heal_01.wav",
+      "cue_key": "shaman_heal",
+      "source_name": "Magic Words / Healing Sound Effect (CC0)",
+      "source_url": "https://opengameart.org/content/magic-words-healing-sound-effect",
+      "author": "spring-spring",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 warm organic healing chime + soft primal spirit swell for shaman heal (actual 491ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/shaman_heal_02.wav",
+      "cue_key": "shaman_heal",
+      "source_name": "Magic Words / Healing Sound Effect (CC0)",
+      "source_url": "https://opengameart.org/content/magic-words-healing-sound-effect",
+      "author": "spring-spring",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 warm organic healing chime + soft primal spirit swell for shaman heal (actual 490ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/shaman_heal_03.wav",
+      "cue_key": "shaman_heal",
+      "source_name": "Magic Words / Healing Sound Effect (CC0)",
+      "source_url": "https://opengameart.org/content/magic-words-healing-sound-effect",
+      "author": "spring-spring",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 warm organic healing chime + soft primal spirit swell for shaman heal (actual 491ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/shaman_zap_01.wav",
+      "cue_key": "shaman_zap",
+      "source_name": "80 CC0 RPG SFX",
+      "source_url": "https://opengameart.org/content/80-cc0-rpg-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 primal fire-burst + dry bone crackle for shaman zap (actual 171ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/shaman_zap_02.wav",
+      "cue_key": "shaman_zap",
+      "source_name": "80 CC0 RPG SFX",
+      "source_url": "https://opengameart.org/content/80-cc0-rpg-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 primal fire-burst + dry bone crackle for shaman zap (actual 180ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/shaman_zap_03.wav",
+      "cue_key": "shaman_zap",
+      "source_name": "80 CC0 RPG SFX",
+      "source_url": "https://opengameart.org/content/80-cc0-rpg-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 primal fire-burst + dry bone crackle for shaman zap (actual 163ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/sling_hit_01.wav",
+      "cue_key": "sling_hit",
+      "source_name": "75 CC0 breaking / falling / hit sfx",
+      "source_url": "https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Distinct CC0 stone/impact takes, HPF 140Hz, pain-band tamed (actual 79ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/sling_hit_02.wav",
+      "cue_key": "sling_hit",
+      "source_name": "75 CC0 breaking / falling / hit sfx",
+      "source_url": "https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Distinct CC0 stone/impact takes, HPF 140Hz, pain-band tamed (actual 99ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/sling_hit_03.wav",
+      "cue_key": "sling_hit",
+      "source_name": "75 CC0 breaking / falling / hit sfx",
+      "source_url": "https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Distinct CC0 stone/impact takes, HPF 140Hz, pain-band tamed (actual 100ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/sling_hit_04.wav",
+      "cue_key": "sling_hit",
+      "source_name": "75 CC0 breaking / falling / hit sfx",
+      "source_url": "https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Distinct CC0 stone/impact takes, HPF 140Hz, pain-band tamed (actual 100ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/sling_stun_01.wav",
+      "cue_key": "sling_stun",
+      "source_name": "100 CC0 SFX",
+      "source_url": "https://opengameart.org/content/100-cc0-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Blended CC0 hollow wood resonance + wood/bone knock for cohesive stun bonk (actual 148ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/sling_stun_02.wav",
+      "cue_key": "sling_stun",
+      "source_name": "100 CC0 SFX",
+      "source_url": "https://opengameart.org/content/100-cc0-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Blended CC0 hollow wood resonance + wood/bone knock for cohesive stun bonk (actual 149ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/sling_stun_03.wav",
+      "cue_key": "sling_stun",
+      "source_name": "100 CC0 SFX",
+      "source_url": "https://opengameart.org/content/100-cc0-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Blended CC0 hollow wood resonance + wood/bone knock for cohesive stun bonk (actual 155ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/sling_throw_01.wav",
+      "cue_key": "sling_throw",
+      "source_name": "Air Whoosh (CC0)",
+      "source_url": "https://opengameart.org/content/air-whoosh",
+      "author": "pyranostudios",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 air whoosh + taut sinew/wood snap, HPF 200Hz, pain-band tamed (actual 94ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/sling_throw_02.wav",
+      "cue_key": "sling_throw",
+      "source_name": "Air Whoosh (CC0)",
+      "source_url": "https://opengameart.org/content/air-whoosh",
+      "author": "pyranostudios",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 air whoosh + taut sinew/wood snap, HPF 200Hz, pain-band tamed (actual 96ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/sling_throw_03.wav",
+      "cue_key": "sling_throw",
+      "source_name": "Air Whoosh (CC0)",
+      "source_url": "https://opengameart.org/content/air-whoosh",
+      "author": "pyranostudios",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 air whoosh + taut sinew/wood snap, HPF 200Hz, pain-band tamed (actual 95ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/sling_throw_04.wav",
+      "cue_key": "sling_throw",
+      "source_name": "Air Whoosh (CC0)",
+      "source_url": "https://opengameart.org/content/air-whoosh",
+      "author": "pyranostudios",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 air whoosh + taut sinew/wood snap, HPF 200Hz, pain-band tamed (actual 96ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/spear_hit_01.wav",
+      "cue_key": "spear_hit",
+      "source_name": "100 CC0 SFX",
+      "source_url": "https://opengameart.org/content/100-cc0-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Distinct CC0 impact + wood/flint transient bite, 180Hz punch, pain-band tamed (actual 155ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/spear_hit_02.wav",
+      "cue_key": "spear_hit",
+      "source_name": "100 CC0 SFX",
+      "source_url": "https://opengameart.org/content/100-cc0-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Distinct CC0 impact + wood/flint transient bite, 180Hz punch, pain-band tamed (actual 156ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/spear_hit_03.wav",
+      "cue_key": "spear_hit",
+      "source_name": "100 CC0 SFX",
+      "source_url": "https://opengameart.org/content/100-cc0-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Distinct CC0 impact + wood/flint transient bite, 180Hz punch, pain-band tamed (actual 151ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/spear_hit_04.wav",
+      "cue_key": "spear_hit",
+      "source_name": "100 CC0 SFX",
+      "source_url": "https://opengameart.org/content/100-cc0-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Distinct CC0 impact + wood/flint transient bite, 180Hz punch, pain-band tamed (actual 155ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/spear_special_01.wav",
+      "cue_key": "spear_special",
+      "source_name": "100 CC0 SFX",
+      "source_url": "https://opengameart.org/content/100-cc0-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 heavy impact + bone/wood crunch for big-game crit (actual 224ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/spear_special_02.wav",
+      "cue_key": "spear_special",
+      "source_name": "100 CC0 SFX",
+      "source_url": "https://opengameart.org/content/100-cc0-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 heavy impact + bone/wood crunch for big-game crit (actual 255ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/spear_special_03.wav",
+      "cue_key": "spear_special",
+      "source_name": "100 CC0 SFX",
+      "source_url": "https://opengameart.org/content/100-cc0-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 heavy impact + bone/wood crunch for big-game crit (actual 222ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/spear_throw_01.wav",
+      "cue_key": "spear_throw",
+      "source_name": "Air Whoosh (CC0)",
+      "source_url": "https://opengameart.org/content/air-whoosh",
+      "author": "pyranostudios",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 air whoosh + wooden shaft transient, consistent 240Hz+ pocket (actual 139ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/spear_throw_02.wav",
+      "cue_key": "spear_throw",
+      "source_name": "Air Whoosh (CC0)",
+      "source_url": "https://opengameart.org/content/air-whoosh",
+      "author": "pyranostudios",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 air whoosh + wooden shaft transient, consistent 240Hz+ pocket (actual 140ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/spear_throw_03.wav",
+      "cue_key": "spear_throw",
+      "source_name": "Air Whoosh (CC0)",
+      "source_url": "https://opengameart.org/content/air-whoosh",
+      "author": "pyranostudios",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 air whoosh + wooden shaft transient, consistent 240Hz+ pocket (actual 138ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/spear_throw_04.wav",
+      "cue_key": "spear_throw",
+      "source_name": "Air Whoosh (CC0)",
+      "source_url": "https://opengameart.org/content/air-whoosh",
+      "author": "pyranostudios",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 air whoosh + wooden shaft transient, consistent 240Hz+ pocket (actual 138ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/spear_whoosh_01.wav",
+      "cue_key": "spear_whoosh",
+      "source_name": "100 CC0 SFX #2",
+      "source_url": "https://opengameart.org/content/100-cc0-sfx-2",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "CC0 air cut shaped for sleek flint spear flyby, uniform 480Hz-8.2kHz pocket (actual 135ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/spear_whoosh_02.wav",
+      "cue_key": "spear_whoosh",
+      "source_name": "100 CC0 SFX #2",
+      "source_url": "https://opengameart.org/content/100-cc0-sfx-2",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "CC0 air cut shaped for sleek flint spear flyby, uniform 480Hz-8.2kHz pocket (actual 135ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/spear_whoosh_03.wav",
+      "cue_key": "spear_whoosh",
+      "source_name": "100 CC0 SFX #2",
+      "source_url": "https://opengameart.org/content/100-cc0-sfx-2",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "CC0 air cut shaped for sleek flint spear flyby, uniform 480Hz-8.2kHz pocket (actual 135ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/tower_place_01.wav",
+      "cue_key": "tower_place",
+      "source_name": "100 CC0 Metal and Wood SFX",
+      "source_url": "https://opengameart.org/content/100-cc0-metal-and-wood-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 wooden stake thump + dry stone settle for prehistoric tower placement (actual 212ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/tower_place_02.wav",
+      "cue_key": "tower_place",
+      "source_name": "100 CC0 Metal and Wood SFX",
+      "source_url": "https://opengameart.org/content/100-cc0-metal-and-wood-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 wooden stake thump + dry stone settle for prehistoric tower placement (actual 215ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/tower_place_03.wav",
+      "cue_key": "tower_place",
+      "source_name": "100 CC0 Metal and Wood SFX",
+      "source_url": "https://opengameart.org/content/100-cc0-metal-and-wood-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 wooden stake thump + dry stone settle for prehistoric tower placement (actual 208ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/tower_remove_01.wav",
+      "cue_key": "tower_remove",
+      "source_name": "100 CC0 Metal and Wood SFX",
+      "source_url": "https://opengameart.org/content/100-cc0-metal-and-wood-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 falling wood + light timber unseat for tower removal/sell (actual 158ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/tower_remove_02.wav",
+      "cue_key": "tower_remove",
+      "source_name": "100 CC0 Metal and Wood SFX",
+      "source_url": "https://opengameart.org/content/100-cc0-metal-and-wood-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 falling wood + light timber unseat for tower removal/sell (actual 159ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/tower_remove_03.wav",
+      "cue_key": "tower_remove",
+      "source_name": "100 CC0 Metal and Wood SFX",
+      "source_url": "https://opengameart.org/content/100-cc0-metal-and-wood-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 falling wood + light timber unseat for tower removal/sell (actual 149ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/tower_select_01.wav",
+      "cue_key": "tower_select",
+      "source_name": "80 CC0 RPG SFX",
+      "source_url": "https://opengameart.org/content/80-cc0-rpg-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Crisp CC0 organic wood tap for tower selection, stereo UI (actual 95ms, 44.1kHz stereo PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/tower_select_02.wav",
+      "cue_key": "tower_select",
+      "source_name": "80 CC0 RPG SFX",
+      "source_url": "https://opengameart.org/content/80-cc0-rpg-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Crisp CC0 organic wood tap for tower selection, stereo UI (actual 95ms, 44.1kHz stereo PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/tower_select_03.wav",
+      "cue_key": "tower_select",
+      "source_name": "80 CC0 RPG SFX",
+      "source_url": "https://opengameart.org/content/80-cc0-rpg-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Crisp CC0 organic wood tap for tower selection, stereo UI (actual 95ms, 44.1kHz stereo PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/unit_death_01.wav",
+      "cue_key": "unit_death",
+      "source_name": "80 CC0 creature SFX",
+      "source_url": "https://opengameart.org/content/80-cc0-creature-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 warrior grunt + body fall thud for allied caveman death (actual 186ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/unit_death_02.wav",
+      "cue_key": "unit_death",
+      "source_name": "80 CC0 creature SFX",
+      "source_url": "https://opengameart.org/content/80-cc0-creature-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 warrior grunt + body fall thud for allied caveman death (actual 180ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/unit_death_03.wav",
+      "cue_key": "unit_death",
+      "source_name": "80 CC0 creature SFX",
+      "source_url": "https://opengameart.org/content/80-cc0-creature-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 warrior grunt + body fall thud for allied caveman death (actual 192ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/unit_death_heavy_01.wav",
+      "cue_key": "unit_death_heavy",
+      "source_name": "80 CC0 creature SFX",
+      "source_url": "https://opengameart.org/content/80-cc0-creature-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 deep chief groan + heavy body collapse for chief unit death (actual 315ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/unit_death_heavy_02.wav",
+      "cue_key": "unit_death_heavy",
+      "source_name": "80 CC0 creature SFX",
+      "source_url": "https://opengameart.org/content/80-cc0-creature-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 deep chief groan + heavy body collapse for chief unit death (actual 309ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/unit_death_heavy_03.wav",
+      "cue_key": "unit_death_heavy",
+      "source_name": "80 CC0 creature SFX",
+      "source_url": "https://opengameart.org/content/80-cc0-creature-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 deep chief groan + heavy body collapse for chief unit death (actual 304ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/upgrade_max_01.wav",
+      "cue_key": "upgrade_max",
+      "source_name": "UI Sound Effects (CC0)",
+      "source_url": "https://opengameart.org/content/ui-sound-effects-button-clicks-user-feedback-notifications",
+      "author": "robin-lamb",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 warm chimes + tribal war drum flourish for maxed upgrade node (actual 625ms, 44.1kHz stereo PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/upgrade_max_02.wav",
+      "cue_key": "upgrade_max",
+      "source_name": "UI Sound Effects (CC0)",
+      "source_url": "https://opengameart.org/content/ui-sound-effects-button-clicks-user-feedback-notifications",
+      "author": "robin-lamb",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 warm chimes + tribal war drum flourish for maxed upgrade node (actual 624ms, 44.1kHz stereo PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/upgrade_refund_01.wav",
+      "cue_key": "upgrade_refund",
+      "source_name": "UI Sound Effects (CC0)",
+      "source_url": "https://opengameart.org/content/ui-sound-effects-button-clicks-user-feedback-notifications",
+      "author": "robin-lamb",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Soft muted CC0 warm low chime + wood tap for upgrade refund (actual 184ms, 44.1kHz stereo PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/upgrade_step_01.wav",
+      "cue_key": "upgrade_step",
+      "source_name": "UI Sound Effects (CC0)",
+      "source_url": "https://opengameart.org/content/ui-sound-effects-button-clicks-user-feedback-notifications",
+      "author": "robin-lamb",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Warm tonal CC0 bone/marimba chime + wood attack for pentatonic upgrade scaling (actual 220ms, 44.1kHz stereo PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/victory_01.wav",
+      "cue_key": "victory",
+      "source_name": "Victory Fanfare (CC0)",
+      "source_url": "https://opengameart.org/content/victory-fanfare",
+      "author": "aroachifoundonmypillow",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 tribal war drums + warmly low-passed 3.2kHz horn fanfare + gong for victory (actual 1730ms, 44.1kHz stereo PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/victory_02.wav",
+      "cue_key": "victory",
+      "source_name": "Victory Fanfare (CC0)",
+      "source_url": "https://opengameart.org/content/victory-fanfare",
+      "author": "aroachifoundonmypillow",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 tribal war drums + warmly low-passed 3.2kHz horn fanfare + gong for victory (actual 1725ms, 44.1kHz stereo PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/wall_break_01.wav",
+      "cue_key": "wall_break",
+      "source_name": "100 CC0 Metal and Wood SFX",
+      "source_url": "https://opengameart.org/content/100-cc0-metal-and-wood-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 timber collapse + stone rubble + deep structural slam for Tier 1 wall break (actual 506ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/wall_break_02.wav",
+      "cue_key": "wall_break",
+      "source_name": "100 CC0 Metal and Wood SFX",
+      "source_url": "https://opengameart.org/content/100-cc0-metal-and-wood-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 timber collapse + stone rubble + deep structural slam for Tier 1 wall break (actual 630ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/wall_break_03.wav",
+      "cue_key": "wall_break",
+      "source_name": "100 CC0 Metal and Wood SFX",
+      "source_url": "https://opengameart.org/content/100-cc0-metal-and-wood-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 timber collapse + stone rubble + deep structural slam for Tier 1 wall break (actual 610ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/wall_hit_01.wav",
+      "cue_key": "wall_hit",
+      "source_name": "100 CC0 Metal and Wood SFX",
+      "source_url": "https://opengameart.org/content/100-cc0-metal-and-wood-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 heavy timber hit + wood structural creak for palisade wall hit (actual 212ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/wall_hit_02.wav",
+      "cue_key": "wall_hit",
+      "source_name": "100 CC0 Metal and Wood SFX",
+      "source_url": "https://opengameart.org/content/100-cc0-metal-and-wood-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 heavy timber hit + wood structural creak for palisade wall hit (actual 229ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/wall_hit_03.wav",
+      "cue_key": "wall_hit",
+      "source_name": "100 CC0 Metal and Wood SFX",
+      "source_url": "https://opengameart.org/content/100-cc0-metal-and-wood-sfx",
+      "author": "rubberduck",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 heavy timber hit + wood structural creak for palisade wall hit (actual 230ms, 44.1kHz mono PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/wave_clear_01.wav",
+      "cue_key": "wave_clear",
+      "source_name": "Victory Fanfare (CC0)",
+      "source_url": "https://opengameart.org/content/victory-fanfare",
+      "author": "aroachifoundonmypillow",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 warm horn fanfare + tribal war-drum resolve for Tier 1 wave clear (actual 1424ms, 44.1kHz stereo PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/wave_clear_02.wav",
+      "cue_key": "wave_clear",
+      "source_name": "Victory Fanfare (CC0)",
+      "source_url": "https://opengameart.org/content/victory-fanfare",
+      "author": "aroachifoundonmypillow",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 warm horn fanfare + tribal war-drum resolve for Tier 1 wave clear (actual 1426ms, 44.1kHz stereo PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/wave_start_01.wav",
+      "cue_key": "wave_start",
+      "source_name": "Horde War Drums Loop (CC0)",
+      "source_url": "https://opengameart.org/content/horde-war-drums-loop",
+      "author": "william-hector",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 horde war drums + deep war horn call for Tier 1 wave start (actual 1150ms, 44.1kHz stereo PCM16, RMS-matched)"
+    },
+    {
+      "asset_path": "Assets/Resources/Audio/wave_start_02.wav",
+      "cue_key": "wave_start",
+      "source_name": "Horde War Drums Loop (CC0)",
+      "source_url": "https://opengameart.org/content/horde-war-drums-loop",
+      "author": "william-hector",
+      "license": "CC0 1.0 Universal (Public Domain)",
+      "date_acquired": "2026-12-24",
+      "processing_notes": "Layered CC0 horde war drums + deep war horn call for Tier 1 wave start (actual 1150ms, 44.1kHz stereo PCM16, RMS-matched)"
+    }
+  ]
+}

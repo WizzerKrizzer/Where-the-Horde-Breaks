@@ -45,7 +45,7 @@ float GoblinHeld(uint agentIndex)
 // along its normal by that many mesh units.
 float3 GoblinLocal(uint agentIndex, uint vertexID, float2 held, float3 normal, float outline,
     float animationDistance, float locomotionSpeed, float2 facing, float scale,
-    bool fighting, float attackTimer, float attackInterval, uint flags, out bool hidden)
+    bool fighting, float attackTimer, float attackInterval, uint flags, float mass, out bool hidden)
 {
     float holding = _HeldFixed > 0.5 ? _HeldFixed
         : (_HeldFixed < -0.5 ? 1.0 + floor(GoblinHash(agentIndex, 31.7171) * 2.999) : GoblinHeld(agentIndex));
@@ -117,10 +117,33 @@ float3 GoblinLocal(uint agentIndex, uint vertexID, float2 held, float3 normal, f
     local = float3(local.x * forward.y + local.z * forward.x, local.y, -local.x * forward.x + local.z * forward.y);
     // The first pose's normals, turned with the body: near enough for the outline.
     float3 turned = float3(normal.x * forward.y + normal.z * forward.x, normal.y, -normal.x * forward.x + normal.z * forward.y);
+    // Directional hit flinch: damped 10-14 deg torso lean back along blow direction, scaled by 1/mass.
+    uint hitBits = (flags >> 16u) & 255u;
+    if (hitBits > 0u)
+    {
+        float hitFrac = (float)hitBits / 255.0;
+        float flinch = sin(hitFrac * 3.14159265) * hitFrac;
+        float hitAngle = ((float)((flags >> 24u) & 255u) / 255.0) * 6.2831853 - 3.14159265;
+        float2 hitDir = float2(cos(hitAngle), sin(hitAngle));
+        float invMass = 1.0 / max(1.0, mass);
+        float lean = radians(13.0) * flinch * invMass;
+        float h = max(0.0, local.y);
+        local.xz += hitDir * (sin(lean) * h + 0.06 * flinch * invMass);
+        local.y -= (1.0 - cos(lean)) * h * 0.5;
+    }
     // Drawn a little off its spot in the simulation, the same way every frame: the solver packs a
     // crowd into even rows, and up to 0.16 m each way breaks them up (user, 2026-11-14).
     float2 nudge = (float2(GoblinHash(agentIndex, 23.1406), GoblinHash(agentIndex, 64.8213)) - 0.5) * (0.32 / max(scale, 0.01));
     return local + turned * outline + float3(nudge.x, 0.0, nudge.y);
+}
+
+float3 GoblinLocal(uint agentIndex, uint vertexID, float2 held, float3 normal, float outline,
+    float animationDistance, float locomotionSpeed, float2 facing, float scale,
+    bool fighting, float attackTimer, float attackInterval, uint flags, out bool hidden)
+{
+    return GoblinLocal(agentIndex, vertexID, held, normal, outline,
+        animationDistance, locomotionSpeed, facing, scale,
+        fighting, attackTimer, attackInterval, flags, 1.0, hidden);
 }
 
 #endif

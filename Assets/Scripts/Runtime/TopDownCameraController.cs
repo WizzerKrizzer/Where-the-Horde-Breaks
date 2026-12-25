@@ -114,9 +114,16 @@ namespace TowerDefense.Runtime
                 targetHeight = controlledCamera.transform.position.y;
             }
 
+            var previousTarget = targetHeight;
             var closeZoomScale = Mathf.Clamp(targetHeight / 12f, 0.12f, 1f);
             targetHeight = Mathf.Clamp(targetHeight - wheel * zoomSpeed * closeZoomScale, minHeight, maxHeight);
             zoomScreenPoint = screenPoint;
+            if (Mathf.Abs(targetHeight - previousTarget) > 0.01f)
+            {
+                GameAudio.PlayCameraZoom(
+                    targetHeight < previousTarget,
+                    Mathf.InverseLerp(minHeight, maxHeight, targetHeight));
+            }
         }
 
         // One frame of the glide: a little closer to the wanted height, with the pitch for the new
@@ -196,6 +203,18 @@ namespace TowerDefense.Runtime
             var tremor = GroundTremor.Offset(controlledCamera.transform);
             presentationOffset += tremor;
             controlledCamera.transform.position += tremor;
+            var zoomMul = GroundTremor.OrthoZoomMultiplier();
+            if (zoomMul < 0.9999f)
+            {
+                if (controlledCamera.orthographic)
+                {
+                    controlledCamera.orthographicSize *= zoomMul;
+                }
+                else
+                {
+                    controlledCamera.fieldOfView *= zoomMul;
+                }
+            }
         }
 
         public void PlayMeteorImpact(Vector3 worldPosition, float impactRadius)
@@ -221,6 +240,7 @@ namespace TowerDefense.Runtime
                 Mathf.Lerp(0.05f, 0.48f, strength) *
                 Mathf.Lerp(0.7f, 1.25f, controlledCamera.transform.position.y / Mathf.Max(1f, maxHeight)));
             impactZoomAmount = Mathf.Max(impactZoomAmount, authoredFieldOfView * 0.027f * strength);
+            GroundTremor.Kick(worldPosition, Vector3.zero, Mathf.Lerp(0.25f, 0.72f, strength), 0.024f * strength);
         }
 
         private void ApplyImpactFeedback()

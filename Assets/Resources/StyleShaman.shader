@@ -8,7 +8,7 @@ Shader "TowerDefense/StyleShaman"
     {
         _MainTex ("Texture", 2D) = "white" {}
         _Color ("Tint", Color) = (1, 1, 1, 1)
-        _ShadowStrength ("Shadow Strength", Range(0, 1)) = 0.42
+        _ShadowStrength ("Shadow Strength", Range(0, 1)) = 0.38
         _ShadowPlane ("Shadow Plane Height", Float) = 0
         _OutlineWidth ("Outline Width (metres)", Float) = 0.022
         _OutlineFullAt ("Outline Full Distance", Float) = 11
@@ -20,6 +20,7 @@ Shader "TowerDefense/StyleShaman"
         _StunColor ("Stunned Overlay", Color) = (1, 0.9, 0.45, 1)
         _CrystalGlow ("Crystal Glow Strength", Float) = 0
         _HealGlow ("Heal Cast Green Glow", Float) = 0
+        _HitFlash ("Hit Flash", Range(0, 1)) = 0
     }
 
     CGINCLUDE
@@ -39,8 +40,28 @@ Shader "TowerDefense/StyleShaman"
     float4 _StunColor;
     float _CrystalGlow;
     float _HealGlow;
+    float _HitFlash;
+    float4 _TdLightPosRadius[8];
+    float4 _TdLightColor[8];
+    int _TdLightCount;
 
-    static const float3 ShadowDirection = float3(-0.147, 0.985, 0.093);
+    static const float3 LightDirection = float3(-0.533, 0.775, 0.339);
+    static const float3 ShadowDirection = float3(-0.24, 0.955, 0.155);
+
+    float3 EvaluateDynamicLights(float3 worldPos)
+    {
+        float3 acc = float3(0.0, 0.0, 0.0);
+        int count = min(_TdLightCount, 8);
+        [loop]
+        for (int i = 0; i < count; i++)
+        {
+            float3 delta = _TdLightPosRadius[i].xyz - worldPos;
+            float radius = max(0.01, _TdLightPosRadius[i].w);
+            float atten = saturate(1.0 - length(delta) / radius);
+            acc += _TdLightColor[i].rgb * (_TdLightColor[i].a * atten * atten);
+        }
+        return acc;
+    }
 
     float OutlineWidthAt(float3 worldPos, float width)
     {
@@ -64,23 +85,29 @@ Shader "TowerDefense/StyleShaman"
             ZWrite Off
             Blend SrcAlpha OneMinusSrcAlpha
             Offset -1, -1
-            Stencil { Ref 1 Comp NotEqual Pass Replace }
+            Stencil { Ref 64 ReadMask 64 WriteMask 64 Comp NotEqual Pass Replace }
             CGPROGRAM
             #pragma vertex VertShadow
             #pragma fragment FragShadow
 
             float4 VertShadow(float4 vertex : POSITION) : SV_POSITION
             {
+                if (_ShadowStrength <= 0.001)
+                {
+                    return float4(0.0, 0.0, -1.0, 1.0);
+                }
+
                 float3 world = mul(unity_ObjectToWorld, vertex).xyz;
-                float above = max(0.0, world.y - _ShadowPlane);
+                float plane = _ShadowPlane <= 0.001 ? 0.028 : _ShadowPlane + 0.012;
+                float above = max(0.0, world.y - plane);
                 world.xz -= ShadowDirection.xz / ShadowDirection.y * above;
-                world.y = _ShadowPlane + 0.012;
+                world.y = plane;
                 return mul(UNITY_MATRIX_VP, float4(world, 1.0));
             }
 
             fixed4 FragShadow() : SV_Target
             {
-                return float4(0.05, 0.03, 0.06, _ShadowStrength);
+                return float4(0.06, 0.05, 0.07, _ShadowStrength);
             }
             ENDCG
         }
@@ -116,7 +143,7 @@ Shader "TowerDefense/StyleShaman"
             {
                 float3 facet = normalize(cross(ddy(i.world), ddx(i.world)));
                 if (dot(facet, _WorldSpaceCameraPos - i.world) < 0.0) facet = -facet;
-                float facetLight = 0.48 + 0.60 * saturate(dot(facet, normalize(float3(0.35, 0.8, 0.25))));
+                float facetLight = 0.48 + 0.60 * saturate(dot(facet, LightDirection));
 
                 float2 uv = i.uv;
                 if (_PixelGrid > 1.0)
@@ -125,7 +152,7 @@ Shader "TowerDefense/StyleShaman"
                 }
 
                 float3 albedo = tex2D(_MainTex, uv).rgb * _Color.rgb;
-                float3 lit = albedo * facetLight;
+                float3 lit = albedo * (facetLight + EvaluateDynamicLights(i.world));
 
                 // Subtle cyan glow on the staff's crystal (brighter while charging/firing).
                 if (_CrystalGlow > 0.001)
@@ -152,6 +179,7 @@ Shader "TowerDefense/StyleShaman"
                     lit = lerp(lit, _Burn > 1.5 ? _PoisonColor.rgb : _BurnColor.rgb, 0.62);
                 }
 
+                lit = lerp(lit, float3(1.0, 0.96, 0.86), saturate(_HitFlash) * 0.72);
                 return float4(lit, 1.0);
             }
             ENDCG

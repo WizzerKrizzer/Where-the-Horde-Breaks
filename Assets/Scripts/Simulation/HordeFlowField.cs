@@ -69,7 +69,9 @@ namespace TowerDefense.Simulation
             IReadOnlyList<float> secondaryWaypointHalfWidths = null,
             IReadOnlyList<Vector3> tertiaryRoute = null,
             IReadOnlyList<float> tertiaryWaypointHalfWidths = null,
-            bool useSquareCorners = false)
+            bool useSquareCorners = false,
+            IReadOnlyList<Vector3> quaternaryRoute = null,
+            IReadOnlyList<float> quaternaryWaypointHalfWidths = null)
         {
             if (primaryRoute == null || primaryRoute.Count < 2)
             {
@@ -83,7 +85,9 @@ namespace TowerDefense.Simulation
                     GetMaximumHalfWidth(primaryWaypointHalfWidths, roadHalfWidth),
                     Mathf.Max(
                         GetMaximumHalfWidth(secondaryWaypointHalfWidths, roadHalfWidth),
-                        GetMaximumHalfWidth(tertiaryWaypointHalfWidths, roadHalfWidth))));
+                        Mathf.Max(
+                            GetMaximumHalfWidth(tertiaryWaypointHalfWidths, roadHalfWidth),
+                            GetMaximumHalfWidth(quaternaryWaypointHalfWidths, roadHalfWidth)))));
             primaryStart = primaryRoute[0];
             entrances = BuildEntrances(primaryRoute, secondaryRoute, tertiaryRoute);
             startForward = FlatDirection(primaryRoute[0], primaryRoute[1]);
@@ -105,6 +109,7 @@ namespace TowerDefense.Simulation
             IncludeBounds(primaryRoute, ref min, ref max);
             IncludeBounds(secondaryRoute, ref min, ref max);
             IncludeBounds(tertiaryRoute, ref min, ref max);
+            IncludeBounds(quaternaryRoute, ref min, ref max);
             var padding = corridorHalfWidth + cellSize * 2f;
             min -= Vector2.one * padding;
             max += Vector2.one * padding;
@@ -125,11 +130,13 @@ namespace TowerDefense.Simulation
             RasterizeRoute(primaryRoute, roadHalfWidth, primaryWaypointHalfWidths, useSquareCorners);
             RasterizeRoute(secondaryRoute, roadHalfWidth, secondaryWaypointHalfWidths, useSquareCorners);
             RasterizeRoute(tertiaryRoute, roadHalfWidth, tertiaryWaypointHalfWidths, useSquareCorners);
+            RasterizeRoute(quaternaryRoute, roadHalfWidth, quaternaryWaypointHalfWidths, useSquareCorners);
             if (useSquareCorners)
             {
                 RasterizeSquareCorners(primaryRoute, roadHalfWidth, primaryWaypointHalfWidths);
                 RasterizeSquareCorners(secondaryRoute, roadHalfWidth, secondaryWaypointHalfWidths);
                 RasterizeSquareCorners(tertiaryRoute, roadHalfWidth, tertiaryWaypointHalfWidths);
+                RasterizeSquareCorners(quaternaryRoute, roadHalfWidth, quaternaryWaypointHalfWidths);
             }
             BuildClearance();
             BuildIntegration();

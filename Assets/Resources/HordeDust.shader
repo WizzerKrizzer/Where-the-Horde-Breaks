@@ -9,7 +9,7 @@ Shader "TowerDefense/HordeDust"
     Properties
     {
         _MainTex ("Puff", 2D) = "white" {}
-        _DustColor ("Dust Color", Color) = (0.62, 0.62, 0.63, 1)
+        _DustColor ("Dust Color", Color) = (0.72, 0.64, 0.52, 1)
         _DustAlpha ("Dust Strength", Range(0, 1)) = 0.65
     }
 
